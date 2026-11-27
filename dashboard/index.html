@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>War room dự án SCP</title>
+<style>
+  :root {
+    --ink:#1f2933; --muted:#5b6774; --line:#e6e2d8; --bg:#faf8f3; --card:#ffffff; --gold:#8a6400; --band:#f5efe0;
+    --ok:#1e7a4c; --warn:#a86400; --bad:#b42318; --idle:#7b8794; --bar:#c9a227; --track:#efe9da;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: Arial, Helvetica, sans-serif; color:var(--ink); background:var(--bg); font-size:14px; line-height:1.45; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 20px; display:flex; flex-wrap:wrap; gap:8px 20px; align-items:baseline; justify-content:space-between; position:sticky; top:0; z-index:5; }
+  header h1 { margin:0; font-size:20px; font-weight:600; }
+  header .sub { color:var(--muted); font-size:13px; }
+  nav { display:flex; gap:6px; flex-wrap:wrap; }
+  nav a { font-size:13px; color:var(--gold); text-decoration:none; padding:4px 10px; border:1px solid var(--line); border-radius:14px; background:#fff; }
+  main { padding:16px 20px 40px; max-width:1500px; margin:0 auto; }
+  .banner { background:#fff4d6; border:1px solid #f0d58a; border-radius:8px; padding:8px 12px; margin-bottom:14px; font-size:13px; }
+  .banner.err { background:#fdecea; border-color:#f1b3ad; }
+  h2 { font-size:15px; font-weight:600; color:var(--gold); margin:26px 0 10px; letter-spacing:.2px; }
+  .grid { display:grid; gap:12px; }
+  .kpis { grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .kpi .l { color:var(--muted); font-size:13px; }
+  .kpi .v { font-size:30px; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .kpi .s { color:var(--muted); font-size:12px; }
+  .kpi.bad .v { color:var(--bad); } .kpi.warn .v { color:var(--warn); }
+  .comps { grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); }
+  .comp { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .comp h3 { margin:0 0 6px; font-size:16px; font-weight:600; }
+  .bar { height:10px; background:var(--track); border-radius:5px; overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--bar); border-radius:5px; }
+  .meta { display:flex; gap:14px; flex-wrap:wrap; color:var(--muted); font-size:13px; margin:8px 0; }
+  .meta b { font-weight:600; color:var(--ink); }
+  .list { margin:6px 0 0; padding:0; list-style:none; }
+  .list li { padding:6px 0; border-top:1px solid #f1eee6; font-size:13px; display:flex; gap:8px; justify-content:space-between; }
+  .two { grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; font-weight:600; color:var(--muted); padding:7px 8px; border-bottom:1px solid var(--line); background:var(--band); white-space:nowrap; }
+  td { padding:7px 8px; border-bottom:1px solid #f1eee6; vertical-align:top; }
+  td:first-child { white-space:nowrap; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .pill { display:inline-block; font-size:12px; padding:1px 8px; border-radius:10px; border:1px solid currentColor; white-space:nowrap; }
+  .st-ok { color:var(--ok); } .st-warn { color:var(--warn); } .st-bad { color:var(--bad); } .st-idle { color:var(--idle); }
+  .mini { display:flex; align-items:center; gap:8px; min-width:120px; } .mini .bar { flex:1; height:8px; }
+  .day { font-weight:600; font-size:13px; margin:10px 0 4px; color:var(--ink); }
+  .day.today { color:var(--gold); }
+  .ev { display:grid; grid-template-columns:52px 1fr; gap:8px; padding:5px 0; border-top:1px solid #f1eee6; font-size:13px; }
+  .ev .t { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .ev .x { color:var(--muted); font-size:12px; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  select, input[type=search] { font:inherit; font-size:13px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  input[type=search] { min-width:200px; }
+  .empty { color:var(--muted); font-size:13px; padding:8px 0; }
+  footer { color:var(--muted); font-size:12px; margin-top:28px; }
+  @media (max-width:640px) { .two { grid-template-columns:1fr; } main { padding:12px; } header { padding:12px; } .kpi .v { font-size:26px; } }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>War room dự án SCP</h1><div class="sub" id="upd">Đang tải dữ liệu…</div></div>
+  <nav><a href="#tongquan">Tổng quan</a><a href="#canxuly">Cần xử lý</a><a href="#tieuban">Tiểu ban</a><a href="#lich">Lịch</a><a href="#dauviec">Đầu việc</a><a href="#xacnhan">Xác nhận</a></nav>
+</header>
+<main>
+  <div id="banner"></div>
+  <section id="tongquan">
+    <div class="grid kpis" id="kpis"></div>
+    <h2>Ba cấu phần: Quy trình – Dữ liệu – Số hóa</h2>
+    <div class="grid comps" id="comps"></div>
+  </section>
+  <section id="canxuly">
+    <h2>Cần xử lý</h2>
+    <div class="grid two">
+      <div class="panel"><div class="day">Đầu việc quá hạn</div><div id="overdue"></div></div>
+      <div class="panel"><div class="day">Yêu cầu xác nhận đang chờ</div><div id="pending"></div></div>
+    </div>
+  </section>
+  <section id="tieuban"><h2>Theo tiểu ban</h2><div class="panel" id="tbs"></div></section>
+  <section id="lich"><h2>Lịch 14 ngày tới</h2><div class="panel" id="cal"></div></section>
+  <section id="dauviec">
+    <h2>Danh sách đầu việc</h2>
+    <div class="panel">
+      <div class="filters">
+        <select id="fCP"><option value="">Tất cả cấu phần</option><option>Quy trình</option><option>Dữ liệu</option><option>Số hóa</option></select>
+        <select id="fTB"><option value="">Tất cả tiểu ban</option></select>
+        <select id="fST"><option value="">Tất cả trạng thái</option><option>Chưa bắt đầu</option><option>Đang làm</option><option>Chờ nghiệm thu</option><option>Hoàn thành</option><option>Tạm dừng</option><option value="__qh">Quá hạn</option></select>
+        <input type="search" id="fQ" placeholder="Tìm mã hoặc tên đầu việc">
+      </div>
+      <div id="dvs"></div>
+    </div>
+  </section>
+  <section id="xacnhan"><h2>Xác nhận (mã XN)</h2><div class="panel" id="xns"></div></section>
+  <footer>
+    Nguồn: Google Sheet "SCP War Room – Public" do Tổ Thư ký dự án SCP cập nhật; hệ thống tự làm mới mỗi giờ và sau mỗi lần gửi Form.
+    Trang tự tải lại dữ liệu mỗi 10 phút. Dashboard chỉ hiển thị số liệu theo tiểu ban và đầu việc; đánh giá đóng góp cá nhân chỉ gửi Ban Triển khai.
+  </footer>
+</main>
+<script>
+(function () {
+  var P = new URLSearchParams(location.search);
+  var SHEET_ID = P.get('sheet') || ''; // ID file "SCP War Room – Public"
+  var LOCAL = P.get('src') === 'local' || !SHEET_ID;
+  var TABS = ['P_TongQuan', 'P_DauViec', 'P_XacNhan', 'P_Lich', 'P_TieuBan'];
+  var THU = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  var D = {}, $ = function (id) { return document.getElementById(id); };
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function parseCSV(t) {
+    var rows = [], row = [], f = '', q = false;
+    for (var i = 0; i < t.length; i++) {
+      var c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+      else f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    var h = rows.shift() || [];
+    return rows.filter(function (r) { return r.some(function (x) { return x !== ''; }); })
+      .map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = r[i] == null ? '' : r[i]; }); return o; });
+  }
+  function url(tab) {
+    return LOCAL ? 'data/' + tab + '.csv?v=' + Date.now()
+      : 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) + '/gviz/tq?tqx=out:csv&sheet=' + tab + '&t=' + Date.now();
+  }
+  function load() {
+    return Promise.all(TABS.map(function (t) {
+      return fetch(url(t), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(t + ': HTTP ' + r.status); return r.text(); })
+        .then(function (x) { D[t] = parseCSV(x); });
+    }));
+  }
+  function num(x) { var n = Number(String(x).replace(',', '.')); return isFinite(n) ? n : 0; }
+  function pct(a, b) { return b ? Math.round(100 * a / b) : 0; }
+  function stClass(s, qh) {
+    if (qh === 'Có') return 'st-bad';
+    if (s === 'Hoàn thành' || s === 'Đã xác nhận đủ') return 'st-ok';
+    if (s === 'Chờ nghiệm thu' || /^Chờ/.test(s) || s === 'Đủ (có mặc nhiên)') return 'st-warn';
+    if (s === 'Có ý kiến không đồng ý' || s === 'Chuyển Ban GĐ dự án') return 'st-bad';
+    return 'st-idle';
+  }
+  function pill(s, qh) { return '<span class="pill ' + stClass(s, qh) + '">' + esc(qh === 'Có' ? 'Quá hạn · ' + s : s) + '</span>'; }
+  function bar(p) { return '<div class="bar"><i style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div>'; }
+  function table(head, rows, numeric) {
+    if (!rows.length) return '<div class="empty">Không có.</div>';
+    return '<table><thead><tr>' + head.map(function (h, i) { return '<th' + (numeric && numeric.indexOf(i) >= 0 ? ' style="text-align:right"' : '') + '>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td' + (numeric && numeric.indexOf(i) >= 0 ? ' class="n"' : '') + '>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+  }
+  function dmy2ymd(s) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s || ''); return m ? m[3] + m[2] + m[1] : '99999999'; }
+
+  function render() {
+    var tq = {}; (D.P_TongQuan || []).forEach(function (r) { tq[r['Khóa']] = r['Giá trị']; });
+    $('upd').textContent = 'Cập nhật lúc ' + (tq.capNhatLuc || '—') + (LOCAL ? ' · DỮ LIỆU MẪU' : '');
+    $('banner').innerHTML = LOCAL ? '<div class="banner">Đang hiển thị dữ liệu mẫu. Mở trang với <code>?sheet=&lt;ID file SCP War Room – Public&gt;</code> để xem dữ liệu thật.</div>' : '';
+    var dv = D.P_DauViec || [], xn = D.P_XacNhan || [], tb = D.P_TieuBan || [], lich = D.P_Lich || [];
+    var done = dv.filter(function (v) { return v.trangThai === 'Hoàn thành'; }).length;
+    var qh = dv.filter(function (v) { return v.quaHan === 'Có'; });
+    var cho = xn.filter(function (x) { return /^Chờ/.test(x.tinhTrang); });
+    var avg = dv.length ? Math.round(dv.reduce(function (a, v) { return a + num(v.pct); }, 0) / dv.length) : 0;
+    var nt = dv.filter(function (v) { return v.trangThai === 'Chờ nghiệm thu'; }).length;
+    $('kpis').innerHTML = [
+      ['Tiến độ chung', avg + '%', dv.length + ' đầu việc', ''],
+      ['Đã hoàn thành', done + '/' + dv.length, pct(done, dv.length) + '% số đầu việc', ''],
+      ['Quá hạn', qh.length, 'đầu việc chưa xong đã quá hạn', qh.length ? 'bad' : ''],
+      ['Chờ nghiệm thu', nt, 'đầu việc chờ Trưởng tiểu ban', nt ? 'warn' : ''],
+      ['Mã XN đang chờ', cho.length, 'yêu cầu xác nhận chưa đủ', cho.length ? 'warn' : ''],
+    ].map(function (k) { return '<div class="kpi ' + k[3] + '"><div class="l">' + k[0] + '</div><div class="v">' + k[1] + '</div><div class="s">' + k[2] + '</div></div>'; }).join('');
+
+    $('comps').innerHTML = ['Quy trình', 'Dữ liệu', 'Số hóa'].map(function (cp) {
+      var L = dv.filter(function (v) { return v.cauPhan === cp; });
+      var p = L.length ? Math.round(L.reduce(function (a, v) { return a + num(v.pct); }, 0) / L.length) : 0;
+      var lq = L.filter(function (v) { return v.quaHan === 'Có'; });
+      var top = (lq.length ? lq : L.filter(function (v) { return v.trangThai !== 'Hoàn thành'; })).slice(0, 4);
+      return '<div class="comp"><h3>' + cp + '</h3>' + bar(p) +
+        '<div class="meta"><span><b>' + p + '%</b> tiến độ</span><span><b>' + L.length + '</b> đầu việc</span><span><b>' + L.filter(function (v) { return v.trangThai === 'Hoàn thành'; }).length + '</b> hoàn thành</span><span' + (lq.length ? ' class="st-bad"' : '') + '><b>' + lq.length + '</b> quá hạn</span></div>' +
+        (top.length ? '<ul class="list">' + top.map(function (v) { return '<li><span>' + esc(v.ma) + ' · ' + esc(v.ten) + '</span>' + pill(v.trangThai, v.quaHan) + '</li>'; }).join('') + '</ul>' : '<div class="empty">Chưa có đầu việc.</div>') + '</div>';
+    }).join('');
+
+    $('overdue').innerHTML = table(['Mã', 'Đầu việc', 'Tiểu ban', 'Hạn', 'Tiến độ'],
+      qh.sort(function (a, b) { return dmy2ymd(a.han) < dmy2ymd(b.han) ? -1 : 1; })
+        .map(function (v) { return [esc(v.ma), esc(v.ten), esc(v.tieuBan), esc(v.han), esc(v.pct) + '%']; }));
+    $('pending').innerHTML = table(['Mã XN', 'Nội dung', 'Tiểu ban', 'Hạn', 'Tình trạng'],
+      xn.filter(function (x) { return x.tinhTrang !== 'Đã xác nhận đủ' && x.tinhTrang !== 'Đủ (có mặc nhiên)'; })
+        .map(function (x) { return [esc(x.ma), esc(x.tieuDe), esc(x.tieuBan), esc(x.han || 'Chưa gửi'), pill(x.tinhTrang)]; }));
+
+    $('tbs').innerHTML = table(['Tiểu ban', 'Cấu phần', 'Đầu việc', 'Hoàn thành', 'Quá hạn', 'Tiến độ', 'XN tiểu ban đang phải trả lời', 'Tỷ lệ dự họp'],
+      tb.map(function (t) {
+        return [esc(t.ten), esc(t.cauPhan), esc(t.soDV), esc(t.hoanThanh), num(t.quaHan) ? '<span class="st-bad">' + esc(t.quaHan) + '</span>' : '0',
+          '<div class="mini">' + bar(num(t.pctTB)) + '<span>' + Math.round(num(t.pctTB)) + '%</span></div>', esc(t.xnCho), t.tyLeDuHop === '' ? '—' : Math.round(num(t.tyLeDuHop)) + '%'];
+      }), [2, 3, 4, 6, 7]);
+
+    var today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10), by = {};
+    lich.forEach(function (l) { (by[l.ngay] = by[l.ngay] || []).push(l); });
+    var days = Object.keys(by).sort();
+    $('cal').innerHTML = days.length ? days.map(function (d) {
+      var p = d.split('-'), w = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay();
+      return '<div class="day' + (d === today ? ' today' : '') + '">' + THU[w] + ' ' + p[2] + '/' + p[1] + (d === today ? ' · hôm nay' : '') + '</div>' +
+        by[d].sort(function (a, b) { return a.gio < b.gio ? -1 : 1; }).map(function (l) {
+          return '<div class="ev"><span class="t">' + esc(l.gio) + '</span><span>' + esc(l.noiDung) + '<br><span class="x">' + esc(l.loai) + ' · ' + esc(l.tieuBan) + (l.diaDiem ? ' · ' + esc(l.diaDiem) : '') + '</span></span></div>';
+        }).join('');
+    }).join('') : '<div class="empty">Chưa có lịch đăng ký.</div>';
+
+    var sel = $('fTB'), cur = sel.value;
+    sel.innerHTML = '<option value="">Tất cả tiểu ban</option>' + tb.map(function (t) { return '<option value="' + esc(t.ma) + '">' + esc(t.ten) + '</option>'; }).join('');
+    sel.value = cur;
+    renderDV();
+    $('xns').innerHTML = table(['Mã XN', 'Loại', 'Nội dung', 'Tiểu ban', 'Hạn', 'Tình trạng'],
+      xn.map(function (x) { return [esc(x.ma), esc(x.loai), esc(x.tieuDe), esc(x.tieuBan), esc(x.han || 'Chưa gửi'), pill(x.tinhTrang)]; }));
+  }
+  function renderDV() {
+    var cp = $('fCP').value, tbv = $('fTB').value, st = $('fST').value, q = $('fQ').value.trim().toLowerCase();
+    var L = (D.P_DauViec || []).filter(function (v) {
+      return (!cp || v.cauPhan === cp) && (!tbv || v.maTB === tbv) && (!st || (st === '__qh' ? v.quaHan === 'Có' : v.trangThai === st)) &&
+        (!q || (v.ma + ' ' + v.ten).toLowerCase().indexOf(q) >= 0);
+    });
+    $('dvs').innerHTML = table(['Mã', 'Đầu việc', 'Cấu phần', 'Tiểu ban', 'Hạn', 'Tiến độ', 'Trạng thái', 'Mã XN'],
+      L.map(function (v) { return [esc(v.ma), esc(v.ten), esc(v.cauPhan), esc(v.tieuBan), esc(v.han), '<div class="mini">' + bar(num(v.pct)) + '<span>' + esc(v.pct) + '%</span></div>', pill(v.trangThai, v.quaHan), esc(v.maXN)]; }));
+  }
+  ['fCP', 'fTB', 'fST'].forEach(function (id) { $(id).addEventListener('change', renderDV); });
+  $('fQ').addEventListener('input', renderDV);
+  function refresh() {
+    load().then(render).catch(function (e) {
+      $('banner').innerHTML = '<div class="banner err">Không tải được dữ liệu (' + esc(e.message) + '). Kiểm tra file Public đã chia sẻ "Bất kỳ ai có đường liên kết – Người xem" và ID trong đường dẫn.</div>';
+      if (!D.P_DauViec) $('upd').textContent = 'Chưa có dữ liệu';
+    });
+  }
+  refresh();
+  setInterval(refresh, 10 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
