@@ -190,6 +190,12 @@
     }
     const backBtn = clone.querySelector('#btnBackToSheet');
     if (backBtn) backBtn.style.display = 'none';
+    const syncBtn = clone.querySelector('#btnSyncToSheet');
+    if (syncBtn) syncBtn.style.display = 'none';
+    const syncModal = clone.querySelector('#syncSheetModal');
+    if (syncModal) syncModal.classList.remove('open');
+    const syncKeyInp = clone.querySelector('#syncKeyInput');
+    if (syncKeyInp) syncKeyInp.setAttribute('value', '');
     const searchInp = clone.querySelector('#searchInput');
     if (searchInp) searchInp.setAttribute('value', '');
     return clone.innerHTML.trim();

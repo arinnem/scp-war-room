@@ -66,6 +66,8 @@
       sourceMode: sheetId ? 'loading' : 'offline',
       sourceLabel: sheetId ? 'Đang tải Google Sheet…' : 'Mẫu chuẩn v4',
       loadError: '',
+      webAppUrl: '',
+      pendingSyncLabel: '',
     };
 
     const tooltip = document.getElementById('tooltip');
@@ -82,6 +84,20 @@
     const sourceModePill = document.getElementById('sourceModePill');
     const sourceModeText = document.getElementById('sourceModeText');
     const btnBackToSheet = document.getElementById('btnBackToSheet');
+    const btnSyncToSheet = document.getElementById('btnSyncToSheet');
+    const syncSheetModal = document.getElementById('syncSheetModal');
+    const syncSummaryBox = document.getElementById('syncSummaryBox');
+    const syncWebAppWrap = document.getElementById('syncWebAppWrap');
+    const syncWebAppInput = document.getElementById('syncWebAppInput');
+    const syncKeyInput = document.getElementById('syncKeyInput');
+    const syncOverwriteStatus = document.getElementById('syncOverwriteStatus');
+    const syncErrorBox = document.getElementById('syncErrorBox');
+    const btnConfirmSyncSheet = document.getElementById('btnConfirmSyncSheet');
+    const btnCancelSyncSheet = document.getElementById('btnCancelSyncSheet');
+    const btnCloseSyncModal = document.getElementById('btnCloseSyncModal');
+
+    const SYNC_KEY_SESSION = 'scp_gantt_sync_key_session';
+    const SYNC_URL_SESSION = 'scp_gantt_webapp_url_session';
 
     let toastTimer = null;
     let refreshTimer = null;
@@ -113,6 +129,10 @@
         btnBackToSheet.style.display = showBack ? 'inline-flex' : 'none';
         btnBackToSheet.textContent = state.loadError ? '↺ Thử tải lại Google Sheet' : '↺ Quay lại Google Sheet';
       }
+      if (btnSyncToSheet) {
+        const showSync = Boolean(sheetId && !isStandalone && state.sourceMode === 'offline' && !state.loadError && window.GanttSync);
+        btnSyncToSheet.style.display = showSync ? 'inline-flex' : 'none';
+      }
     }
 
     function switchToOfflineMode(label) {
@@ -122,6 +142,7 @@
       }
       state.sourceMode = 'offline';
       state.sourceLabel = label || 'Bản chỉnh sửa cục bộ';
+      state.pendingSyncLabel = label || 'Bản chỉnh sửa cục bộ';
       state.loadError = '';
       renderModeUI();
     }
@@ -1344,6 +1365,113 @@
       });
     }
 
+    function readSessionValue(key) {
+      if (typeof sessionStorage === 'undefined') return '';
+      try { return sessionStorage.getItem(key) || ''; } catch (err) {
+        console.warn('sessionStorage read unavailable:', err);
+        return '';
+      }
+    }
+
+    function writeSessionValue(key, val) {
+      if (typeof sessionStorage === 'undefined') return;
+      try {
+        if (val) sessionStorage.setItem(key, val);
+        else sessionStorage.removeItem(key);
+      } catch (err) {
+        console.warn('sessionStorage write unavailable:', err);
+      }
+    }
+
+    function showSyncError(msg) {
+      if (!syncErrorBox) return;
+      if (msg) {
+        syncErrorBox.textContent = msg;
+        syncErrorBox.classList.add('show');
+      } else {
+        syncErrorBox.textContent = '';
+        syncErrorBox.classList.remove('show');
+      }
+    }
+
+    function closeSyncModal() {
+      if (syncSheetModal) syncSheetModal.classList.remove('open');
+      showSyncError('');
+    }
+
+    function openSyncModal(sourceLabel) {
+      if (!syncSheetModal || !window.GanttSync || isStandalone || !sheetId) return;
+      const phasesCount = data.items.filter(function (x) { return x.type === 'phase'; }).length;
+      const tasksCount = data.items.filter(function (x) { return x.type === 'task'; }).length;
+      const srcName = sourceLabel || state.pendingSyncLabel || 'dữ liệu hiện tại';
+      if (syncSummaryBox) {
+        syncSummaryBox.innerHTML =
+          `<strong>Nguồn:</strong> ${esc(srcName)}<br>` +
+          `<strong>Nội dung sẽ ghi vào Google Sheet:</strong> ${phasesCount} Nhóm · ${tasksCount} Việc · ${data.meetings.length} Lịch họp · ${data.blocksRef.length} Block trọng tâm.<br>` +
+          `Sau khi lưu, toàn bộ <strong>Trang Tổng quan (Dashboard)</strong> và <strong>Biểu đồ Gantt</strong> sẽ đồng bộ dữ liệu mới ngay lập tức.`;
+      }
+      const effectiveUrl = state.webAppUrl || readSessionValue(SYNC_URL_SESSION);
+      if (syncWebAppWrap && syncWebAppInput) {
+        if (effectiveUrl && window.GanttSync.isValidWebAppUrl(effectiveUrl)) {
+          syncWebAppWrap.style.display = 'none';
+          syncWebAppInput.value = effectiveUrl;
+        } else {
+          syncWebAppWrap.style.display = 'block';
+          syncWebAppInput.value = effectiveUrl || '';
+        }
+      }
+      if (syncKeyInput) {
+        syncKeyInput.value = readSessionValue(SYNC_KEY_SESSION);
+      }
+      if (syncOverwriteStatus) syncOverwriteStatus.checked = false;
+      if (!effectiveUrl) {
+        showSyncError('Google Sheet chưa có WEB_APP_URL trong P_TongQuan. Hãy dán link Ứng dụng web Apps Script (https://script.google.com/macros/s/.../exec) vào ô trên hoặc triển khai Web App rồi chạy "Cập nhật dashboard & Gantt ngay" trong Google Sheet.');
+      } else {
+        showSyncError('');
+      }
+      syncSheetModal.classList.add('open');
+      if (syncKeyInput && !syncKeyInput.value && effectiveUrl) {
+        setTimeout(function () { syncKeyInput.focus(); }, 30);
+      }
+    }
+
+    async function performSyncToSheet() {
+      if (!window.GanttSync || !btnConfirmSyncSheet) return;
+      const webAppUrl = (syncWebAppInput && syncWebAppInput.value.trim()) || state.webAppUrl || '';
+      const syncKey = syncKeyInput ? syncKeyInput.value.trim() : '';
+      const overwriteStatus = Boolean(syncOverwriteStatus && syncOverwriteStatus.checked);
+      showSyncError('');
+
+      const origText = btnConfirmSyncSheet.textContent;
+      btnConfirmSyncSheet.disabled = true;
+      btnConfirmSyncSheet.textContent = 'Đang đồng bộ lên Google Sheet…';
+      try {
+        const res = await window.GanttSync.pushGanttToSheet({
+          webAppUrl,
+          syncKey,
+          data,
+          overwriteStatus,
+        });
+        writeSessionValue(SYNC_KEY_SESSION, syncKey);
+        if (!state.webAppUrl) {
+          state.webAppUrl = webAppUrl;
+          writeSessionValue(SYNC_URL_SESSION, webAppUrl);
+        }
+        closeSyncModal();
+        await loadFromPublicSheet(true);
+        state.sourceMode = 'live';
+        if (res.updatedAt) state.sourceLabel = res.updatedAt;
+        state.pendingSyncLabel = '';
+        renderModeUI();
+        showToast(`Đã đồng bộ ${res.items} hạng mục & ${res.meetings} lịch họp lên Google Sheet — toàn bộ War Room đã cập nhật!`);
+      } catch (err) {
+        showSyncError(err && err.message ? err.message : 'Không đồng bộ được lên Google Sheet.');
+      } finally {
+        btnConfirmSyncSheet.disabled = false;
+        btnConfirmSyncSheet.textContent = origText;
+      }
+    }
+
     async function handleExcelFile(file) {
       if (!file) return;
       try {
@@ -1360,9 +1488,16 @@
         state.picFilter = 'all';
         state.activeBlock = '';
         state.openMeetingIds.clear();
-        switchToOfflineMode(file.name);
+        const isLiveLinked = Boolean(sheetId && !isStandalone);
+        switchToOfflineMode(isLiveLinked ? (file.name + ' (chưa lưu lên Sheet)') : file.name);
+        state.pendingSyncLabel = file.name;
         renderAll(imported.importWarnings);
-        showToast(`Đã nạp ${data.items.length} hạng mục & ${data.meetings.length} lịch họp từ ${file.name}`);
+        if (isLiveLinked && window.GanttSync) {
+          showToast(`Đã đọc ${data.items.length} hạng mục từ ${file.name} — xác nhận để đồng bộ lên Google Sheet.`);
+          openSyncModal(file.name);
+        } else {
+          showToast(`Đã nạp ${data.items.length} hạng mục & ${data.meetings.length} lịch họp từ ${file.name}`);
+        }
       } catch (err) {
         showToast(err && err.message ? err.message : 'Lỗi đọc file Excel. Vui lòng kiểm tra định dạng .xlsx.', true);
       }
@@ -1412,6 +1547,8 @@
         );
         applyDataset(imported);
         state.loadError = '';
+        state.pendingSyncLabel = '';
+        if (imported.webAppUrl) state.webAppUrl = imported.webAppUrl;
         if (isLocalCsv) {
           state.sourceMode = 'offline';
           state.sourceLabel = 'Dữ liệu đồng bộ · ' + (imported.updatedAt || 'cục bộ');
@@ -1443,6 +1580,38 @@
     if (btnBackToSheet) {
       btnBackToSheet.addEventListener('click', function () {
         loadFromPublicSheet(false);
+      });
+    }
+    if (btnSyncToSheet) {
+      btnSyncToSheet.addEventListener('click', function () {
+        openSyncModal(state.pendingSyncLabel);
+      });
+    }
+    if (btnConfirmSyncSheet) {
+      btnConfirmSyncSheet.addEventListener('click', function () {
+        performSyncToSheet();
+      });
+    }
+    if (btnCancelSyncSheet) {
+      btnCancelSyncSheet.addEventListener('click', function () {
+        closeSyncModal();
+        showToast('Đang xem tạm trên trình duyệt — bấm "↑ Lưu lên Google Sheet" khi muốn đồng bộ lên War Room.', true);
+      });
+    }
+    if (btnCloseSyncModal) {
+      btnCloseSyncModal.addEventListener('click', closeSyncModal);
+    }
+    if (syncSheetModal) {
+      syncSheetModal.addEventListener('click', function (e) {
+        if (e.target === syncSheetModal) closeSyncModal();
+      });
+    }
+    if (syncKeyInput) {
+      syncKeyInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          performSyncToSheet();
+        }
       });
     }
 

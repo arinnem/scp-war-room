@@ -10,6 +10,7 @@
   <script defer src="gantt-core.js"></script>
   <script defer src="gantt-xlsx.js"></script>
   <script defer src="gantt-offline.js"></script>
+  <script defer src="gantt-sync.js"></script>
   <script defer src="gantt-app.js"></script>
 </head>
 <body>
@@ -41,6 +42,7 @@
       <div class="blocks-left" id="blocksLeft"></div>
       <div class="ribbon-actions no-print">
         <span class="mode-pill mode-offline" id="sourceModePill" title="Nguồn dữ liệu hiện tại"><span class="mode-dot"></span><span id="sourceModeText">Offline · Mẫu chuẩn v4</span></span>
+        <button type="button" class="sync-pill-btn" id="btnSyncToSheet" style="display:none;" title="Đồng bộ dữ liệu hiện tại lên Google Sheet SCP War Room (cập nhật cả Dashboard &amp; Gantt)">↑ Lưu lên Google Sheet</button>
         <button type="button" class="ghost-btn" id="btnBackToSheet" style="display:none;" title="Tải lại dữ liệu mới nhất từ Google Sheet">↺ Quay lại Google Sheet</button>
         <a class="home-link" id="homeLink" href="../dashboard/" title="Quay lại trang Tổng quan SCP War Room">← Tổng quan</a>
         <button type="button" class="ghost-btn" id="btnToggleWeeklyBar">
@@ -200,6 +202,36 @@
     </div>
     <div id="dpBody" class="drawer-body"></div>
   </aside>
+
+  <!-- GOOGLE SHEET SYNC MODAL -->
+  <div id="syncSheetModal" class="sync-modal-backdrop no-print" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <div class="sync-modal-card">
+      <div class="sync-modal-head">
+        <h3 id="syncModalTitle">Đồng bộ dữ liệu lên Google Sheet War Room</h3>
+        <button type="button" id="btnCloseSyncModal" class="drawer-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <div id="syncSummaryBox" class="sync-summary-box"></div>
+        <div id="syncWebAppWrap" style="display:none;">
+          <label class="sync-field-lbl" for="syncWebAppInput">Apps Script Web App URL (chưa có trong P_TongQuan)</label>
+          <input id="syncWebAppInput" type="url" class="edit-field" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+        </div>
+        <div>
+          <label class="sync-field-lbl" for="syncKeyInput">Mã đồng bộ (<code>GANTT_SYNC_KEY</code> trong tab <code>CauHinh</code> của Google Sheet)</label>
+          <input id="syncKeyInput" type="password" class="edit-field" placeholder="Nhập mã đồng bộ nội bộ..." autocomplete="off" />
+        </div>
+        <label class="sync-check-row">
+          <input id="syncOverwriteStatus" type="checkbox" />
+          <span>Ghi đè cả Trạng thái &amp; % hoàn thành từ file Excel (mặc định giữ nguyên tiến độ vận hành theo khóa <code>WBS</code>)</span>
+        </label>
+        <div id="syncErrorBox" class="sync-alert" role="alert"></div>
+      </div>
+      <div class="sync-modal-foot">
+        <button type="button" id="btnCancelSyncSheet" class="ghost-btn">Chỉ xem tạm offline</button>
+        <button type="button" id="btnConfirmSyncSheet" class="btn-primary">Đồng bộ lên Google Sheet</button>
+      </div>
+    </div>
+  </div>
 
   <!-- TOAST & DRAG-DROP OVERLAY -->
   <div id="toast" role="status" aria-live="polite"></div>

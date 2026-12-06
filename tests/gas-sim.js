@@ -161,6 +161,13 @@ function load(opts = {}) {
       createTemplateFromFile: (n) => { const t = { name: n, evaluate: () => { const o = { tpl: t, setTitle: () => o, addMetaTag: () => o, setXFrameOptionsMode: () => o, setWidth: () => o, setHeight: () => o }; return o; } }; return t; },
       createHtmlOutputFromFile: (n) => { const o = { name: n, setTitle: () => o, setWidth: () => o, setHeight: () => o }; return o; },
     },
+    ContentService: {
+      MimeType: { JSON: 'application/json', TEXT: 'text/plain' },
+      createTextOutput: (content) => {
+        const out = { content: String(content || ''), mimeType: 'text/plain', getContent: () => out.content, getMimeType: () => out.mimeType, setMimeType: (m) => { out.mimeType = m; return out; } };
+        return out;
+      },
+    },
     Logger: { log: () => {} },
   };
   vm.createContext(ctx);

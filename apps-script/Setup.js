@@ -381,6 +381,7 @@ function ensureDefaultConfig_() {
     ['DASHBOARD_URL', 'https://arinnem.github.io/scp-war-room/dashboard/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
     ['GANTT_URL', 'https://arinnem.github.io/scp-war-room/gantt/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
     ['WEB_APP_URL', '', 'Tự lấy sau khi Triển khai ứng dụng web; chỉ điền tay nếu cần'],
+    ['GANTT_SYNC_KEY', token_(), 'Mã bí mật đồng bộ Gantt từ web War Room lên Google Sheet (CHỈ lưu nội bộ, KHÔNG công khai)'],
   ];
   var missing = defaults.filter(function (r) { return existing[r[0]] === undefined; });
   if (missing.length) {

@@ -742,6 +742,52 @@ function doGet(e) {
   return tpl.evaluate().setTitle('SCP – Xác nhận').addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
+function safeEqual_(a, b) {
+  var s1 = String(a || ''), s2 = String(b || '');
+  var diff = s1.length ^ s2.length;
+  var len = Math.max(s1.length, s2.length);
+  for (var i = 0; i < len; i++) {
+    diff |= (s1.charCodeAt(i) || 0) ^ (s2.charCodeAt(i) || 0);
+  }
+  return diff === 0 && s1.length > 0;
+}
+function jsonOut_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+/**
+ * Nhận dữ liệu Gantt từ trang web War Room (/gantt/) qua HTTP POST (Content-Type: text/plain).
+ * Xác thực bằng mã bí mật GANTT_SYNC_KEY lưu riêng trong tab CauHinh (tuyệt đối không xuất ra Public).
+ */
+function doPost(e) {
+  try {
+    var raw = e && e.postData && e.postData.contents ? String(e.postData.contents) : '';
+    if (!raw) return jsonOut_({ ok: false, error: 'Thiếu nội dung JSON gửi lên.' });
+    var body;
+    try {
+      body = JSON.parse(raw);
+    } catch (parseErr) {
+      return jsonOut_({ ok: false, error: 'Dữ liệu gửi lên không phải JSON hợp lệ.' });
+    }
+    if (!body || body.action !== 'syncGantt') {
+      return jsonOut_({ ok: false, error: 'Hành động không được hỗ trợ.' });
+    }
+    var expectedKey = String(cfg_()['GANTT_SYNC_KEY'] || '').trim();
+    if (!expectedKey) {
+      return jsonOut_({ ok: false, error: 'Chưa thiết lập GANTT_SYNC_KEY trong tab CauHinh của Google Sheet.' });
+    }
+    var providedKey = String(body.syncKey || '').trim();
+    if (!safeEqual_(providedKey, expectedKey)) {
+      return jsonOut_({ ok: false, error: 'Mã đồng bộ (GANTT_SYNC_KEY) không chính xác.' });
+    }
+    if (!body.dataset || !Array.isArray(body.dataset.items) || !body.dataset.items.length) {
+      return jsonOut_({ ok: false, error: 'Dữ liệu đồng bộ thiếu danh sách hạng mục Gantt_Database.' });
+    }
+    var res = importGanttPayload(body.dataset);
+    return jsonOut_({ ok: true, items: res.items, meetings: res.meetings, updatedAt: res.updatedAt });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
 function findByToken_(t) {
   if (!/^[0-9a-f]{32}$/.test(t)) return null;
   return read_(SH.XAC_NHAN).filter(function (r) { return r['Token'] === t; })[0] || null;
@@ -1045,8 +1091,11 @@ function publishPublic() {
     s.getRange(1, 1, all.length, head.length).setNumberFormat('@').setValues(all.map(function (r) { return r.map(function (c) { return c == null ? '' : String(c); }); }));
   };
 
-  // 1. P_TongQuan
-  put('P_TongQuan', ['Khóa', 'Giá trị'], [['capNhatLuc', snap.tongQuan.capNhatLuc], ['duAn', 'Sun Construction Platform (SCP)']]);
+  // 1. P_TongQuan (chỉ xuất webAppUrl công khai để /gantt/ gọi đồng bộ; tuyệt đối KHÔNG xuất GANTT_SYNC_KEY)
+  var tqRows = [['capNhatLuc', snap.tongQuan.capNhatLuc], ['duAn', 'Sun Construction Platform (SCP)']];
+  var wUrl = webUrl_();
+  if (wUrl) tqRows.push(['webAppUrl', wUrl]);
+  put('P_TongQuan', ['Khóa', 'Giá trị'], tqRows);
 
   // 2. P_Gantt_Database (đọc chung cho cả Dashboard và Gantt — tuyệt đối không chứa mã TV/email/tên cá nhân/link nội bộ)
   var shG = sheet_(SH.GANTT_DB);

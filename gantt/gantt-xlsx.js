@@ -1266,6 +1266,7 @@
     let blocksRef = base.blocksRef;
     let meetings = base.meetings;
     let updatedAt = '';
+    let webAppUrl = '';
 
     if (src.tongQuanCsv) {
       const tqRows = csvTextToObjects(src.tongQuanCsv);
@@ -1273,6 +1274,7 @@
         const key = String(tqRows[i]['Khóa'] || tqRows[i].Key || '').trim();
         const val = String(tqRows[i]['Giá trị'] || tqRows[i].Value || '').trim();
         if (key === 'capNhatLuc' && val) updatedAt = val;
+        if (key === 'webAppUrl' && val) webAppUrl = val;
       }
     }
     if (src.configCsv) {
@@ -1300,6 +1302,7 @@
       meetings,
       items,
       updatedAt,
+      webAppUrl,
       importWarnings: [],
       sheetNames: ['P_Gantt_Database', 'P_Weekly_Meetings', 'P_Prioritized_Blocks_Ref', 'P_Config_Metadata'],
     };

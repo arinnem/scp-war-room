@@ -490,4 +490,119 @@ test('AC-33 Config_Metadata!E3:E10 phải để ô trống thật (không ghi ch
   }
 });
 
+test('AC-34 setup() sinh GANTT_SYNC_KEY bảo mật trong CauHinh; publishPublic() xuất webAppUrl vào P_TongQuan và TUYỆT ĐỐI không lộ GANTT_SYNC_KEY ra Public', () => {
+  const g = boot();
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  assert.match(String(cfg.GANTT_SYNC_KEY || ''), /^[0-9a-f]{32}$/, 'GANTT_SYNC_KEY phải là chuỗi 32 hex ngẫu nhiên');
+
+  const pub = g.files[cfg.PUBLIC_SHEET_ID];
+  const tq = Object.fromEntries(pub.getSheetByName('P_TongQuan').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  assert.equal(tq.webAppUrl, 'https://script.google.com/macros/s/TEST/exec', 'P_TongQuan phải chứa webAppUrl để trang /gantt/ biết endpoint đồng bộ');
+
+  // Kiểm tra bảo mật: GANTT_SYNC_KEY không được xuất hiện ở bất kỳ tab nào của file Public
+  const pubDump = JSON.stringify(pub.sheets.map((s) => s.rows));
+  assert.ok(!pubDump.includes(cfg.GANTT_SYNC_KEY), 'GANTT_SYNC_KEY tuyệt đối không được lộ ra file Public');
+});
+
+test('AC-35 doPost(e) đồng bộ Gantt từ web War Room: chặn sai mã/thiếu mã, nạp đúng dữ liệu mới giữ trạng thái theo khóa WBS và cập nhật Public ngay', () => {
+  const g = boot();
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  const syncKey = cfg.GANTT_SYNC_KEY;
+
+  // Cập nhật tiến độ thật của task 1.1 trước khi đồng bộ file Excel mới từ web
+  g.submit('F_CapNhat', {
+    'Họ tên': 'TV07 – Thành viên mẫu 7',
+    'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
+    'Trạng thái': 'Đang làm',
+    '% hoàn thành': '75',
+    'Link sản phẩm': 'https://sharepoint/live-doc',
+    'Việc đã làm hôm nay': 'Đang hoàn thiện',
+  });
+
+  const post = (payload) => {
+    const out = g.ctx.doPost({ postData: { contents: typeof payload === 'string' ? payload : JSON.stringify(payload) } });
+    assert.equal(out.getMimeType(), 'application/json');
+    return JSON.parse(out.getContent());
+  };
+
+  // Negative cases: sai khóa, thiếu khóa, hành động lạ, JSON lỗi
+  const badKey = post({ action: 'syncGantt', syncKey: '00000000000000000000000000000000', dataset: { items: [{ wbs: '1', type: 'task', name: 'Hack' }] } });
+  assert.equal(badKey.ok, false);
+  assert.match(badKey.error, /GANTT_SYNC_KEY|không chính xác/i);
+  assert.equal(g.sheet('Gantt_Database').table().length, 16, 'yêu cầu sai khóa tuyệt đối không được sửa dữ liệu');
+
+  const badAction = post({ action: 'dropAll', syncKey });
+  assert.equal(badAction.ok, false);
+
+  const badJson = post('{invalid-json');
+  assert.equal(badJson.ok, false);
+
+  // Happy path: gửi bộ dữ liệu Excel mới có tên dự án mới + thêm task 4.3, giữ nguyên 75% của task 1.1
+  const newItems = g.sheet('Gantt_Database').table().map((r) => ({
+    period: r.Period, wbs: r.WBS, parent: r.Parent, type: r.Row_Type,
+    name: r.WBS === '1.1' ? 'Báo cáo hiện trạng & demo số hóa (Bản Excel mới)' : r.Task_Name,
+    pic: r.PIC, support: r.Support_Units, deliverable: r.Deliverable,
+    blocks: String(r.Focus_Blocks).split(/,\s*/).filter(Boolean),
+    compartment: r.Compartment, layers: r.Layers_Scope,
+    start: Number(r.Start_Day), end: Number(r.End_Day),
+    startDateOverride: '', endDateOverride: '', autoRollup: r.Row_Type === 'phase',
+    mode: r.Mode, priority: r.Priority,
+    deps: String(r.Deps).split(/,\s*/).filter(Boolean),
+    milestone: r.Milestone_Label, showGateLine: r.Show_Gate_Line === 'Có', notes: r.Alignment_Notes,
+  }));
+  newItems.push({
+    period: 'Nhóm 4 · Dự kiến (25n)', wbs: '4.3', parent: '4', type: 'task',
+    name: 'Nghiệm thu UAT toàn trình từ file Excel mới', pic: 'Tiểu ban Số hóa', support: 'Ban Thư ký',
+    deliverable: 'Biên bản UAT', blocks: ['Giá'], compartment: 'Kiểm thử', layers: 'Nội bộ',
+    start: 26, end: 30, startDateOverride: '', endDateOverride: '', autoRollup: false,
+    mode: 'Gối đầu', priority: 'Cao', deps: ['4.2'], milestone: '', showGateLine: false, notes: '',
+    cauPhan: 'Số hóa', maTB: 'TB-SH',
+  });
+
+  const okRes = post({
+    action: 'syncGantt',
+    syncKey,
+    dataset: {
+      overwriteStatus: false,
+      config: {
+        Project_Title: 'Kế hoạch SCP — Cập nhật từ Excel Web',
+        Project_Subtitle: 'Đồng bộ trực tiếp từ /gantt/',
+        Default_Start_Date: '2026-12-07',
+        Weekend_Code: 11,
+        Lead_Badge_Label: 'Đầu mối MVPs',
+        Lead_Badge_Value: 'Tiểu ban Số hóa',
+        Weekly_Heading: 'Lịch họp tuần tới',
+        Weekly_Summary_Goal: 'Chốt MVPs',
+      },
+      holidays: [{ date: '2027-01-01', name: 'Tết Dương lịch 2027' }],
+      blocksRef: g.sheet('Prioritized_Blocks_Ref').table(),
+      meetings: g.sheet('Weekly_Meetings').table().map((m) => ({
+        timeLabel: m.Time_Label, wbsLink: m.WBS_Link, sessionTitle: m.Session_Title,
+        pic: m.PIC, supportUnits: m.Support_Units, deliverableGoal: m.Deliverable_Goal, accent: m.Accent,
+      })),
+      items: newItems,
+    },
+  });
+
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.items, 17);
+  assert.equal(okRes.meetings, 4);
+  assert.ok(okRes.updatedAt);
+
+  // Master sheet giữ nguyên tiến độ 75% của task 1.1 theo khóa WBS và có task mới 4.3
+  const t11 = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
+  assert.equal(t11.Task_Name, 'Báo cáo hiện trạng & demo số hóa (Bản Excel mới)');
+  assert.equal(t11.TrangThai, 'Đang làm');
+  assert.equal(t11.Pct_HoanThanh, 75);
+  assert.equal(t11.Link_SanPham, 'https://sharepoint/live-doc');
+  assert.ok(g.sheet('Gantt_Database').table().some((r) => r.WBS === '4.3'));
+
+  // File Public tự động phản ánh ngay để Dashboard & Gantt đồng nhất 100%
+  const pub = g.files[cfg.PUBLIC_SHEET_ID];
+  assert.equal(pub.getSheetByName('P_Gantt_Database').table().length, 17);
+  assert.ok(pub.getSheetByName('P_Gantt_Database').table().some((r) => r.WBS === '4.3'));
+  assert.ok(pub.getSheetByName('P_Config_Metadata').table().some((r) => r.Key === 'Project_Title' && r.Value === 'Kế hoạch SCP — Cập nhật từ Excel Web'));
+});
+
+
 
