@@ -36,10 +36,15 @@
    - Bấm **"Xuất Offline (HTML + .xlsx)"** để tải về 1 file `SCP_Gantt_Offline_YYYY-MM-DD.zip` chứa đồng thời:
      - `SCP_Gantt_Offline_YYYY-MM-DD.html`: mở trực tiếp trên trình duyệt không cần mạng (`file://`), giữ nguyên giao diện Sun Group Warm Amber, font `SVN-Gilroy` và logo (đã nhúng base64), vẫn xem/lọc/sửa nhanh và nạp/xuất lại `.xlsx` hoặc `.zip`.
      - `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx`: sổ làm việc Excel 5 sheet đầy đủ công thức (`Gantt_Database`, `Weekly_Meetings`, `Prioritized_Blocks_Ref`, `Config_Metadata`, `Summary_Dashboard`) để chỉnh sửa sâu trong Microsoft Excel.
-2. **Nạp ngược file `.xlsx` đã sửa offline lên Google Sheet:**
-   - Mở Google Sheet **"SCP War Room"** → menu **SCP War Room → "Nạp file .xlsx Gantt offline"** (mở sidebar bên phải).
-   - Chọn hoặc kéo-thả file `.xlsx` đã chỉnh sửa → kiểm tra bản xem trước số hạng mục/lịch họp/block → bấm **"Nạp vào Google Sheet & Cập nhật Public"**.
-   - Hệ thống ghi lại 5 tab Gantt kèm công thức động, **tự giữ nguyên** các cột vận hành hiện có (`TrangThai`, `Pct_HoanThanh`, `Link_SanPham`, `PhuTrach_MaTV`, `Ngay_HoanThanh`, `NghiemThu`, `MaXN`) theo đúng khóa `WBS` / `MaHop` (trừ khi bạn tích chọn ghi đè trạng thái), làm mới danh sách Form và tự cập nhật file `"SCP War Room – Public"` ngay lập tức.
+2. **Nạp ngược file `.xlsx` đã sửa offline lên Google Sheet (2 cách, đồng bộ tức thì cả Dashboard & Gantt):**
+   - **Cách A — Trực tiếp ngay trên trang `/gantt/` của War Room (khuyên dùng):**
+     - Mở `/gantt/?sheet=<PUBLIC_SHEET_ID>` → bấm **"Nạp .xlsx"** (hoặc kéo-thả file `.xlsx` mới vào trang, hoặc chỉnh sửa trực tiếp trên Gantt rồi bấm **"↑ Lưu lên Google Sheet"**).
+     - Hộp thoại **Đồng bộ dữ liệu lên Google Sheet War Room** mở tự động → nhập mã bí mật `GANTT_SYNC_KEY` (lấy trong tab `CauHinh` của file Google Sheet chính — chỉ lưu tạm trong phiên tab trình duyệt, không lưu `localStorage` và không công khai) → bấm **"Đồng bộ lên Google Sheet"**.
+     - Yêu cầu điều kiện một lần duy nhất: đã cập nhật `Code.gs`/`Setup.gs` và **Triển khai Ứng dụng web** (Thực thi: Tôi; Ai có quyền truy cập: Bất kỳ ai), sau đó chạy **"Cập nhật dashboard & Gantt ngay"** để `P_TongQuan` có `webAppUrl`.
+   - **Cách B — Từ sidebar ngay trong Google Sheet:**
+     - Mở Google Sheet **"SCP War Room"** → menu **SCP War Room → "Nạp file .xlsx Gantt offline"** (mở sidebar bên phải).
+     - Chọn hoặc kéo-thả file `.xlsx` đã chỉnh sửa → kiểm tra bản xem trước số hạng mục/lịch họp/block → bấm **"Nạp vào Google Sheet & Cập nhật Public"**.
+   - Cả 2 cách đều dùng chung hàm `importGanttPayload`: ghi lại 5 tab Gantt kèm công thức động, **tự giữ nguyên** các cột vận hành hiện có (`TrangThai`, `Pct_HoanThanh`, `Link_SanPham`, `PhuTrach_MaTV`, `Ngay_HoanThanh`, `NghiemThu`, `MaXN`) theo đúng khóa `WBS` / `MaHop` (trừ khi bạn tích chọn ghi đè trạng thái), làm mới danh sách Form và tự cập nhật file `"SCP War Room – Public"` ngay lập tức.
 
 ## 4. Nhịp vận hành
 
