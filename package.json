@@ -1,0 +1,1 @@
+{ "name": "scp-war-room", "private": true, "scripts": { "test": "node --test tests/*.test.js", "mock": "node tools/make-mock.js" } }

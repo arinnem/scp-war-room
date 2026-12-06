@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --ink:#1f2933; --muted:#52606d; --line:#e4e7eb; --gold:#7a5a00; --band:#f8f3e6; --ok:#1e7a4c; --no:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Arial, Helvetica, sans-serif; color:var(--ink); background:#fafaf7; font-size:16px; line-height:1.5; }
+  .wrap { max-width:640px; margin:0 auto; padding:20px 16px 40px; }
+  .brand { font-size:13px; color:var(--gold); letter-spacing:.4px; text-transform:uppercase; }
+  h1 { font-size:20px; font-weight:600; margin:6px 0 14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+  .row { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid #f1f3f5; font-size:15px; }
+  .row:last-child { border-bottom:0; }
+  .k { color:var(--muted); min-width:104px; }
+  .content { white-space:pre-wrap; background:var(--band); border-radius:8px; padding:12px; font-size:15px; margin-top:6px; }
+  .deadline { margin-top:10px; padding:10px 12px; border-left:3px solid #c98a00; background:#fff8e6; font-size:14px; }
+  button { font:inherit; border-radius:8px; padding:14px; width:100%; cursor:pointer; border:1px solid transparent; min-height:48px; }
+  .b-ok { background:var(--ok); color:#fff; margin-bottom:10px; }
+  .b-no { background:#fff; color:var(--no); border-color:var(--no); }
+  .b-send { background:var(--no); color:#fff; margin-top:10px; }
+  textarea { width:100%; min-height:110px; font:inherit; padding:10px; border:1px solid var(--line); border-radius:8px; margin-top:8px; }
+  .msg { font-size:15px; }
+  .state-ok { border-left:4px solid var(--ok); }
+  .state-warn { border-left:4px solid #c98a00; }
+  .state-err { border-left:4px solid var(--no); }
+  .muted { color:var(--muted); font-size:13px; }
+  .hidden { display:none; }
+  .err { color:var(--no); font-size:14px; margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">Dự án SCP · Tổ Thư ký</div>
+  <h1 id="title">Xác nhận nội dung</h1>
+  <div id="app"></div>
+  <p class="muted">Trang này chỉ dành cho người nhận email. Mọi thao tác được ghi lại cùng thời điểm để làm căn cứ.</p>
+</div>
+<script>
+var VM = <?!= vm ?>;
+var T = <?!= JSON.stringify(token) ?>;
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function info(vm){
+  return '<div class="card">' +
+    '<div class="row"><span class="k">Mã</span><span>'+esc(vm.ma)+' · v'+esc(vm.phienBan)+'</span></div>' +
+    '<div class="row"><span class="k">Loại</span><span>'+esc(vm.loai)+'</span></div>' +
+    '<div class="row"><span class="k">Tiêu đề</span><span>'+esc(vm.tieuDe)+'</span></div>' +
+    '<div class="row"><span class="k">Người xác nhận</span><span>'+esc(vm.hoTen)+'</span></div>' +
+    '<div class="content">'+esc(vm.noiDung)+'</div></div>';
+}
+function render(vm){
+  var a = document.getElementById('app'), h = '';
+  if (vm.state === 'none') { h = '<div class="card state-warn msg">Trang xác nhận của dự án SCP. Vui lòng mở bằng link hoặc mã QR trong email Tổ Thư ký đã gửi.</div>'; }
+  else if (vm.state === 'invalid') { h = '<div class="card state-err msg">Link xác nhận không hợp lệ. Vui lòng mở lại đúng link trong email, hoặc liên hệ Tổ Thư ký dự án SCP.</div>'; }
+  else if (vm.state === 'cancelled') { h = info(vm) + '<div class="card state-warn msg">Nội dung này đã được cập nhật phiên bản mới nên link cũ không còn hiệu lực. Vui lòng dùng email mới nhất Tổ Thư ký gửi.</div>'; }
+  else if (vm.state === 'open') {
+    h = info(vm) +
+      '<div class="deadline">Hạn xác nhận: '+esc(vm.han || '(tính từ lúc Tổ Thư ký gửi email)')+'.<br>' +
+      (vm.autoAllowed ? 'Quá hạn mà không có phản hồi, hệ thống tự động ghi nhận ĐỒNG Ý.' : 'Quá hạn mà không có phản hồi, nội dung được chuyển Ban Giám đốc dự án xem xét.') + '</div>' +
+      '<div class="card" style="margin-top:14px">' +
+      '<button class="b-ok" id="bOk">Xác nhận</button>' +
+      '<button class="b-no" id="bNo">Không đồng ý / Góp ý</button>' +
+      '<div id="noBox" class="hidden"><textarea id="ykien" placeholder="Ghi rõ lý do hoặc nội dung góp ý (bắt buộc)"></textarea>' +
+      '<button class="b-send" id="bSend">Gửi ý kiến không đồng ý</button></div><div class="err" id="err"></div></div>';
+  }
+  else if (vm.state === 'done') {
+    var ok = vm.trangThai === 'Đồng ý';
+    h = '<div class="card '+(ok?'state-ok':'state-warn')+' msg">Đã ghi nhận: '+esc(vm.trangThai)+' lúc '+esc(vm.ketQuaLuc)+'.<br>Cảm ơn anh/chị. Anh/chị có thể đóng trang này.</div>' + info(vm);
+  }
+  else if (vm.state === 'expired') {
+    h = '<div class="card state-warn msg">Mã đã hết hạn lúc '+esc(vm.han)+'. ' +
+      (vm.trangThai === 'Đồng ý (mặc nhiên)' ? 'Hệ thống đã ghi nhận ĐỒNG Ý theo cơ chế làm việc của dự án.' : 'Nội dung đã được chuyển Ban Giám đốc dự án xem xét.') + '</div>' + info(vm) +
+      (vm.ykSauHan ? '<div class="card msg">Ý kiến sau hạn đã gửi: '+esc(vm.ykSauHan)+'</div>' :
+      '<div class="card"><div class="msg">Nếu anh/chị có ý kiến khác, gửi tại đây. Ý kiến không tự thay đổi kết quả; Tổ Thư ký sẽ chuyển Ban Triển khai xem xét.</div>' +
+      '<textarea id="ykien" placeholder="Ý kiến sau hạn"></textarea><button class="b-send" id="bLate">Gửi ý kiến sau hạn</button><div class="err" id="err"></div></div>');
+  }
+  a.innerHTML = h;
+  bind();
+}
+function call(decision, text){
+  var btns = document.querySelectorAll('button'); btns.forEach(function(b){ b.disabled = true; });
+  google.script.run.withSuccessHandler(function(vm){ render(vm); window.scrollTo(0,0); })
+    .withFailureHandler(function(e){ btns.forEach(function(b){ b.disabled = false; }); document.getElementById('err').textContent = e.message || String(e); })
+    .respond(T, decision, text || '');
+}
+function bind(){
+  var g = function(id){ return document.getElementById(id); };
+  if (g('bOk')) g('bOk').onclick = function(){ call('dongy'); };
+  if (g('bNo')) g('bNo').onclick = function(){ g('noBox').classList.remove('hidden'); g('ykien').focus(); };
+  if (g('bSend')) g('bSend').onclick = function(){ var t = g('ykien').value.trim(); if (!t) { g('err').textContent = 'Vui lòng ghi rõ lý do.'; return; } call('khong', t); };
+  if (g('bLate')) g('bLate').onclick = function(){ var t = g('ykien').value.trim(); if (!t) { g('err').textContent = 'Vui lòng nhập ý kiến.'; return; } call('sauhan', t); };
+}
+render(VM);
+</script>
+</body>
+</html>

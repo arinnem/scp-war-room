@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; color:#1f2933; font-size:14px; margin:0; padding:12px 16px; }
+  .guide { background:#f8f3e6; border-radius:8px; padding:10px 12px; font-size:13px; line-height:1.5; margin-bottom:12px; }
+  .card { border:1px solid #e4e7eb; border-radius:10px; padding:12px; margin-bottom:16px; }
+  .head { display:flex; justify-content:space-between; gap:8px; align-items:center; margin-bottom:8px; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:10px; background:#e8f0fe; color:#1a4c9c; }
+  .tag.nhac { background:#fff1d6; color:#8a5a00; }
+  .f { display:flex; gap:8px; align-items:center; margin:4px 0; }
+  .f label { width:70px; color:#52606d; font-size:13px; }
+  .f input { flex:1; font:inherit; font-size:13px; padding:6px 8px; border:1px solid #d9dee3; border-radius:6px; }
+  button { font:inherit; font-size:13px; padding:7px 12px; border-radius:6px; border:1px solid #c9ced4; background:#fff; cursor:pointer; }
+  button.primary { background:#1e7a4c; color:#fff; border-color:#1e7a4c; }
+  button.warn { color:#8a5a00; border-color:#c98a00; }
+  .preview { border:1px dashed #d9dee3; border-radius:8px; padding:10px; margin-top:8px; max-height:330px; overflow:auto; background:#fff; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .status { font-size:13px; margin-top:6px; color:#1e7a4c; }
+  .status.err { color:#b42318; }
+  .empty { padding:30px; text-align:center; color:#52606d; }
+</style>
+</head>
+<body>
+<div class="guide">
+  Cách dùng: với mỗi thẻ, mở email mới trên Outlook → bấm <i>Chép người nhận</i>, <i>Chép CC</i>, <i>Chép tiêu đề</i>, <i>Chép nội dung</i> và dán lần lượt → gửi →
+  quay lại bấm <i>Đã gửi từ Outlook</i> (hệ thống bắt đầu tính hạn SLA từ lúc này). Nếu ảnh QR không hiện sau khi dán, bấm <i>Tải QR</i> và chèn ảnh vào email;
+  link dạng chữ trong email vẫn dùng được. Chỉ dùng <i>Google tự gửi</i> khi không gửi được từ Outlook.
+</div>
+<div id="list"><div class="empty">Đang soạn email…</div></div>
+<script>
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function copyText(t, btn){
+  var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+  document.execCommand('copy'); document.body.removeChild(ta); flash(btn);
+}
+function copyRich(el, btn){
+  var r = document.createRange(); r.selectNodeContents(el);
+  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+  document.execCommand('copy'); s.removeAllRanges(); flash(btn);
+}
+function flash(btn){ var o = btn.textContent; btn.textContent = 'Đã chép ✓'; setTimeout(function(){ btn.textContent = o; }, 1200); }
+function card(it, i){
+  return '<div class="card" id="c'+i+'"><div class="head"><div>'+esc(it.ma)+' · '+esc(it.hoTen)+' · hạn '+esc(it.han)+'</div>' +
+    '<span class="tag '+(it.kind==='nhac'?'nhac':'')+'">'+(it.kind==='nhac'?'Email nhắc':'Email mới')+'</span></div>' +
+    '<div class="f"><label>Đến</label><input readonly value="'+esc(it.to)+'"><button data-c="to" data-i="'+i+'">Chép người nhận</button></div>' +
+    '<div class="f"><label>CC</label><input readonly value="'+esc(it.cc)+'"><button data-c="cc" data-i="'+i+'">Chép CC</button></div>' +
+    '<div class="f"><label>Tiêu đề</label><input readonly value="'+esc(it.subject)+'"><button data-c="subject" data-i="'+i+'">Chép tiêu đề</button></div>' +
+    '<div class="preview" id="p'+i+'">'+it.html+'</div>' +
+    '<div class="actions"><button data-c="body" data-i="'+i+'">Chép nội dung</button>' +
+    '<button data-c="qr" data-i="'+i+'">Tải QR</button>' +
+    '<button class="primary" data-c="sent" data-i="'+i+'">Đã gửi từ Outlook</button>' +
+    '<button class="warn" data-c="auto" data-i="'+i+'">Google tự gửi (dự phòng)</button></div>' +
+    '<div class="status" id="s'+i+'"></div></div>';
+}
+var ITEMS = [];
+function done(i, res, kenh){
+  var s = document.getElementById('s'+i);
+  s.className = 'status';
+  s.textContent = 'Đã ghi nhận gửi (' + kenh + ')' + (res && res.han ? ' · hạn ' + res.han : '') + (res && res.note ? ' · ' + res.note : '');
+  document.querySelectorAll('#c'+i+' button[data-c=sent], #c'+i+' button[data-c=auto]').forEach(function(b){ b.disabled = true; });
+}
+function fail(i, e){ var s = document.getElementById('s'+i); s.className = 'status err'; s.textContent = e.message || String(e); }
+document.addEventListener('click', function(ev){
+  var b = ev.target.closest('button[data-c]'); if (!b) return;
+  var i = +b.getAttribute('data-i'), it = ITEMS[i], c = b.getAttribute('data-c');
+  if (c === 'to' || c === 'cc' || c === 'subject') return copyText(it[c], b);
+  if (c === 'body') return copyRich(document.getElementById('p'+i), b);
+  if (c === 'qr') { var img = document.querySelector('#p'+i+' img'); var a = document.createElement('a'); a.href = img.src; a.download = 'QR-'+it.ma+'.gif'; document.body.appendChild(a); a.click(); a.remove(); return; }
+  if (c === 'sent') { b.disabled = true; google.script.run.withSuccessHandler(function(r){ done(i, r, 'Outlook'); }).withFailureHandler(function(e){ b.disabled=false; fail(i,e); }).markSent(it.row, it.kind, 'Outlook – Tổ Thư ký', it.hanIso); }
+  if (c === 'auto') {
+    if (!confirm('Google sẽ tự gửi email này tới ' + it.to + ' (CC ' + it.cc + '). Chỉ dùng khi không gửi được từ Outlook. Tiếp tục?')) return;
+    b.disabled = true; google.script.run.withSuccessHandler(function(r){ done(i, r, 'Google tự gửi'); }).withFailureHandler(function(e){ b.disabled=false; fail(i,e); }).sendAuto(it.row, it.kind);
+  }
+});
+google.script.run.withSuccessHandler(function(d){
+  var l = document.getElementById('list');
+  if (d.error) { l.innerHTML = '<div class="empty">'+esc(d.error)+'</div>'; return; }
+  ITEMS = d.items;
+  l.innerHTML = ITEMS.length ? ITEMS.map(card).join('') : '<div class="empty">Không có email nào cần gửi hoặc nhắc lúc này.</div>';
+}).withFailureHandler(function(e){ document.getElementById('list').innerHTML = '<div class="empty">Lỗi: '+esc(e.message||e)+'</div>'; }).getComposerData();
+</script>
+</body>
+</html>

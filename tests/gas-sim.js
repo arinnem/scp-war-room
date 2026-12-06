@@ -1,0 +1,144 @@
+// Mô phỏng tối thiểu dịch vụ Google Apps Script để chạy Code.js/Setup.js trong Node.
+// Đây là bộ giả lập MÔI TRƯỜNG (Sheets/Forms/Drive…), không giả lập mã cần kiểm thử.
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const crypto = require('crypto');
+
+function makeClock(iso) {
+  const clock = { ms: new Date(iso).getTime() };
+  class FD extends Date {
+    constructor(...a) { if (a.length === 0) super(clock.ms); else super(...a); }
+    static now() { return clock.ms; }
+  }
+  clock.Date = FD;
+  clock.set = (s) => { clock.ms = new Date(s).getTime(); };
+  return clock;
+}
+
+function fmt(date, tz, pattern) {
+  const v = new Date(date.getTime() + 7 * 3600000);
+  const p = (n, l = 2) => String(n).padStart(l, '0');
+  return pattern.replace(/yyyy|MM|dd|HH|mm|ss/g, (t) => ({
+    yyyy: v.getUTCFullYear(), MM: p(v.getUTCMonth() + 1), dd: p(v.getUTCDate()), HH: p(v.getUTCHours()), mm: p(v.getUTCMinutes()), ss: p(v.getUTCSeconds()),
+  })[t]);
+}
+
+class Range {
+  constructor(sh, r, c, nr = 1, nc = 1) { Object.assign(this, { sh, r, c, nr, nc }); }
+  getValues() {
+    const out = [];
+    for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) row.push(this.sh.get(this.r + i, this.c + j)); out.push(row); }
+    return out;
+  }
+  setValues(v) {
+    if (v.length !== this.nr || v.some((r) => r.length !== this.nc)) throw new Error(`setValues kích thước sai ${v.length}x${v[0] && v[0].length} vs ${this.nr}x${this.nc}`);
+    v.forEach((row, i) => row.forEach((x, j) => this.sh.put(this.r + i, this.c + j, x))); return this;
+  }
+  setValue(x) { this.sh.put(this.r, this.c, x); return this; }
+  getRow() { return this.r; }
+  getSheet() { return this.sh; }
+}
+['setFontWeight', 'setBackground', 'setWrap', 'setNumberFormat', 'setDataValidation', 'setFontColor'].forEach((m) => { Range.prototype[m] = function () { return this; }; });
+
+let SID = 1;
+class Sheet {
+  constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; this.id = SID++; }
+  get(r, c) { const row = this.rows[r - 1]; const v = row ? row[c - 1] : undefined; return v === undefined || v === null ? '' : v; }
+  put(r, c, x) { while (this.rows.length < r) this.rows.push([]); this.rows[r - 1][c - 1] = x; }
+  getName() { return this.name; }
+  setName(n) { this.name = n; return this; }
+  getSheetId() { return this.id; }
+  getLastRow() { for (let i = this.rows.length; i > 0; i--) if ((this.rows[i - 1] || []).some((x) => x !== '' && x !== undefined && x !== null)) return i; return 0; }
+  getLastColumn() { return Math.max(0, ...this.rows.map((r) => r.length)); }
+  getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); }
+  deleteRow(r) { this.rows.splice(r - 1, 1); }
+  clear() { this.rows = []; return this; }
+  setFrozenRows() { return this; }
+  getActiveRange() { return new Range(this, this.ss.activeRow || 2, 1); }
+  table() { const [h, ...rest] = this.rows; return rest.filter((r) => r && r.some((x) => x !== '' && x != null)).map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? '' : r[i]]))); }
+}
+class SS {
+  constructor(name) { this.name = name; this.id = 'ss_' + crypto.randomBytes(4).toString('hex'); this.sheets = [new Sheet(this, 'Sheet1')]; }
+  getId() { return this.id; }
+  getSheetByName(n) { return this.sheets.find((s) => s.name === n) || null; }
+  insertSheet(n) { const s = new Sheet(this, n); this.sheets.push(s); return s; }
+  getSheets() { return this.sheets.slice(); }
+  setSpreadsheetTimeZone() { return this; }
+  getActiveSheet() { return this.getSheetByName(this.activeSheet) || this.sheets[0]; }
+}
+
+function load(opts = {}) {
+  const clock = makeClock(opts.now || '2026-11-27T10:00:00+07:00');
+  const files = {}; const mails = []; const triggers = []; const forms = [];
+  const main = new SS('SCP War Room');
+  const ui = { alerts: [] };
+  const builder = () => { const b = { requireValueInList: () => b, setAllowInvalid: () => b, build: () => ({}) }; return b; };
+  const SpreadsheetApp = {
+    getActive: () => main,
+    create: (n) => { const s = new SS(n); files[s.id] = s; return s; },
+    openById: (id) => files[id] || (() => { throw new Error('Không có file ' + id); })(),
+    flush: () => {},
+    newDataValidation: builder,
+    getUi: () => { if (!opts.ui) throw new Error('Cannot call getUi from this context'); return opts.ui; },
+  };
+  const mkItem = (form, type, title) => {
+    const it = { type, title: '', choices: [], getTitle: () => it.title, getType: () => type,
+      setTitle: (t) => { it.title = t; return it; }, setChoiceValues: (c) => { it.choices = c; return it; }, setRequired: () => it,
+      setHelpText: () => it, setValidation: () => it, asListItem: () => it, asCheckboxItem: () => it };
+    form.items.push(it); return it;
+  };
+  const FormApp = {
+    ItemType: { LIST: 'LIST', CHECKBOX: 'CHECKBOX', TEXT: 'TEXT' },
+    DestinationType: { SPREADSHEET: 'SPREADSHEET' },
+    createTextValidation: () => { const v = { requireNumberBetween: () => v, requireTextMatchesPattern: () => v, setHelpText: () => v, build: () => ({}) }; return v; },
+    create: (title) => {
+      const f = { id: 'form_' + forms.length, title, items: [] };
+      const chain = ['setDescription', 'setCollectEmail', 'setAllowResponseEdits', 'setLimitOneResponsePerUser', 'setConfirmationMessage'];
+      chain.forEach((m) => { f[m] = () => f; });
+      f.addListItem = () => mkItem(f, 'LIST'); f.addCheckboxItem = () => mkItem(f, 'CHECKBOX'); f.addTextItem = () => mkItem(f, 'TEXT');
+      f.addParagraphTextItem = () => mkItem(f, 'PARAGRAPH'); f.addDateItem = () => mkItem(f, 'DATE');
+      f.getItems = () => f.items; f.getId = () => f.id; f.getPublishedUrl = () => 'https://docs.google.com/forms/d/' + f.id + '/viewform';
+      f.setDestination = () => { const s = main.insertSheet('Form Responses ' + (forms.length)); s.put(1, 1, 'Dấu thời gian'); f.items.forEach((it, i) => s.put(1, i + 2, it.title)); f.sheet = s; return f; };
+      forms.push(f); return f;
+    },
+    openById: (id) => forms.find((f) => f.id === id),
+  };
+  const ctx = {
+    Date: clock.Date, Math, JSON, String, Number, Object, Array, RegExp, Error, isNaN, isFinite, parseInt, console,
+    SpreadsheetApp, FormApp,
+    Utilities: {
+      formatDate: fmt, getUuid: () => crypto.randomUUID(),
+      base64Decode: (s) => Array.from(Buffer.from(s, 'base64')),
+      newBlob: (bytes, type, name) => ({ bytes, type, name }),
+    },
+    LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
+    ScriptApp: {
+      getService: () => ({ getUrl: () => opts.webUrl === undefined ? 'https://script.google.com/macros/s/TEST/exec' : opts.webUrl }),
+      getProjectTriggers: () => triggers.slice(), deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
+      WeekDay: { FRIDAY: 'FRIDAY' },
+      newTrigger: (fn) => { const t = { fn, getHandlerFunction: () => fn }; const c = new Proxy({}, { get: (_, k) => (k === 'create' ? () => { triggers.push(t); return t; } : () => c) }); return c; },
+    },
+    DriveApp: { Access: { ANYONE_WITH_LINK: 'A' }, Permission: { VIEW: 'V' }, getFileById: (id) => ({ setSharing: (a, p) => { files[id].sharing = a + p; } }) },
+    MailApp: { sendEmail: (m) => mails.push(m) },
+    HtmlService: {
+      XFrameOptionsMode: { DEFAULT: 'D' },
+      createTemplateFromFile: (n) => { const t = { name: n, evaluate: () => { const o = { tpl: t, setTitle: () => o, addMetaTag: () => o, setXFrameOptionsMode: () => o, setWidth: () => o, setHeight: () => o }; return o; } }; return t; },
+    },
+    Logger: { log: () => {} },
+  };
+  vm.createContext(ctx);
+  const dir = path.join(__dirname, '..', 'apps-script');
+  for (const f of ['Core.js', 'Reports.js', 'Qr.js', 'Code.js', 'Setup.js']) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\nif \(typeof module !== 'undefined'\) module\.exports = \w+;\s*$/, '\n');
+    vm.runInContext(src, ctx, { filename: f });
+  }
+  const sheet = (n) => main.getSheetByName(n);
+  const submit = (tab, obj) => {
+    const s = sheet(tab); const head = s.rows[0]; const r = s.getLastRow() + 1;
+    head.forEach((h, i) => s.put(r, i + 1, i === 0 ? new clock.Date() : (obj[h] === undefined ? '' : obj[h])));
+    ctx.onFormSubmitHandler({ range: s.getRange(r, 1, 1, head.length) });
+  };
+  return { ctx, clock, main, files, mails, triggers, forms, sheet, submit, ui };
+}
+module.exports = { load };
