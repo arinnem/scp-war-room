@@ -240,8 +240,9 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   var STC = {}; ST.forEach(function (s) { STC[s.k] = s; });
   var D = {}, $ = function (id) { return document.getElementById(id); };
   var TODAY = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
-  if (SHEET_ID && $('ganttLink')) {
-    $('ganttLink').setAttribute('href', '../gantt/?sheet=' + encodeURIComponent(SHEET_ID));
+  if ($('ganttLink')) {
+    if (SHEET_ID) $('ganttLink').setAttribute('href', '../gantt/?sheet=' + encodeURIComponent(SHEET_ID));
+    else if (LOCAL) $('ganttLink').setAttribute('href', '../gantt/?src=local');
   }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }

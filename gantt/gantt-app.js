@@ -33,8 +33,12 @@
     const isLocalCsv = !isStandalone && !sheetId && params.get('src') === 'local';
 
     const homeLink = document.getElementById('homeLink');
-    if (homeLink && sheetId) {
-      homeLink.setAttribute('href', '../?sheet=' + encodeURIComponent(sheetId));
+    if (homeLink) {
+      if (sheetId) {
+        homeLink.setAttribute('href', '../dashboard/?sheet=' + encodeURIComponent(sheetId));
+      } else if (isLocalCsv) {
+        homeLink.setAttribute('href', '../dashboard/?src=local');
+      }
     }
 
     const data = Core.createDefaultData();
