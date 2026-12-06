@@ -477,3 +477,17 @@ test('AC-32 replaceWithV4Template(): xóa sạch việc cũ + tab cũ, thay bằ
   assert.equal(bare.sheet('Gantt_Database').table().length, 16);
 });
 
+test('AC-33 Config_Metadata!E3:E10 phải để ô trống thật (không ghi chuỗi rỗng "") để WORKDAY.INTL trên Google Sheets không báo #VALUE!', () => {
+  const g = boot();
+  const shCfg = g.sheet('Config_Metadata');
+  // Hàng 2 (index 1) có ngày lễ 2027-01-01 ở cột E (index 4)
+  assert.ok(shCfg.rows[1][4] instanceof Date, 'E2 phải là Date thật');
+  // Các hàng 3..10 (index 2..9) KHÔNG được ghi chuỗi rỗng "" vào cột E (index 4)
+  for (let rIdx = 2; rIdx < 10; rIdx++) {
+    const cellVal = shCfg.rows[rIdx] ? shCfg.rows[rIdx][4] : undefined;
+    assert.notEqual(cellVal, '', `Config_Metadata!E${rIdx + 1} không được chứa chuỗi rỗng "" (gây lỗi #VALUE! trong WORKDAY.INTL)`);
+    assert.equal(cellVal, undefined, `Config_Metadata!E${rIdx + 1} phải là ô trống thật`);
+  }
+});
+
+

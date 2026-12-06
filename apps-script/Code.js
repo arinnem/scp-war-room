@@ -256,25 +256,21 @@ function writeGanttSheets_(payload) {
     ['Weekly_Summary_Goal', cfg.Weekly_Summary_Goal || '', 'Dòng mục tiêu tổng kết tuần đặt cạnh tiêu đề Accordion'],
     ['Holidays', holCsv, 'Danh sách ngày lễ dạng YYYY-MM-DD hoặc bảng Holiday_Date bên phải (E2:E30)'],
   ];
-  var cfgRowCount = Math.max(metaDefs.length, hols.length);
-  var cfgRows = [];
-  for (var ci = 0; ci < cfgRowCount; ci++) {
-    var md = metaDefs[ci];
-    var hl = hols[ci];
-    cfgRows.push([
-      md ? md[0] : '',
-      md ? md[1] : '',
-      md ? md[2] : '',
-      '',
-      hl ? ganttSheetDate_(hl.date) : '',
-      hl ? hl.name : '',
-      hl && ci === 0 ? 'Bỏ qua khi tính ngày làm việc (WORKDAY.INTL, SLA & HTML).' : '',
-    ]);
-  }
-  if (cfgRows.length) {
-    shCfg.getRange(2, 1, cfgRows.length, SH.CONFIG_META.head.length).setValues(cfgRows);
+  // Ghi riêng khối A:C (metadata) và khối E:G (chỉ đúng số dòng ngày lễ) để các ô trống E3:E30 không bị ghi chuỗi rỗng "" gây lỗi #VALUE! trong WORKDAY.INTL trên Google Sheets
+  if (metaDefs.length) {
+    shCfg.getRange(2, 1, metaDefs.length, 3).setValues(metaDefs);
     shCfg.getRange(4, 2).setNumberFormat('yyyy-MM-dd');
-    shCfg.getRange(2, 5, Math.max(1, cfgRows.length), 1).setNumberFormat('yyyy-MM-dd');
+  }
+  if (hols.length) {
+    var holRows = hols.map(function (hl, ci) {
+      return [
+        ganttSheetDate_(hl.date),
+        hl.name,
+        ci === 0 ? 'Bỏ qua khi tính ngày làm việc (WORKDAY.INTL, SLA & HTML).' : '',
+      ];
+    });
+    shCfg.getRange(2, 5, holRows.length, 3).setValues(holRows);
+    shCfg.getRange(2, 5, holRows.length, 1).setNumberFormat('yyyy-MM-dd');
   }
   shCfg.setFrozenRows(1);
 
