@@ -9,7 +9,7 @@
 | Trang xác nhận (ứng dụng web Apps Script) | Người nhận email quét QR / bấm link để Xác nhận hoặc Không đồng ý | Người có link riêng |
 | File **"SCP War Room – Public"** | Snapshot công khai thống nhất 7 tab (`P_TongQuan`, `P_Gantt_Database`, `P_Weekly_Meetings`, `P_Prioritized_Blocks_Ref`, `P_Config_Metadata`, `P_XacNhan`, `P_TieuBan`) — không token, không email, không tên cá nhân, không `PhuTrach_MaTV`/`ThanhPhan_MaTV` | Ai có link (chỉ xem) |
 | File **"SCP War Room – Đóng góp thành viên"** | Điểm đóng góp tuần, ghi nhận chủ động | Chỉ Ban Triển khai + Tiểu ban Thanh tra & KSRR |
-| Cổng War Room / Dashboard / Gantt | `https://arinnem.github.io/scp-war-room/?sheet=ID_FILE_PUBLIC` (tự chuyển `?sheet=` sang cả `dashboard/` và `gantt/`) | Thành viên dự án |
+| Cổng War Room / Dashboard / Gantt | `https://arinnem.github.io/scp-war-room/?sheet=ID_FILE_PUBLIC` (tự chuyển thẳng tới trang Tổng quan `dashboard/?sheet=...`; từ đó bấm `Biểu đồ Gantt ›` và quay lại bằng nút `← Tổng quan`) | Thành viên dự án |
 
 ## 2. Cài đặt (khoảng 15 phút, làm một lần)
 
