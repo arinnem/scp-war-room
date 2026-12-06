@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Kế hoạch Triển khai Dự án Sun Construction Platform (SCP) — MVPs &amp; 30 ngày</title>
+  <link rel="icon" href="../dashboard/assets/favicon-32.png" />
+  <link rel="stylesheet" href="gantt.css" />
+  <script defer src="gantt-core.js"></script>
+  <script defer src="gantt-xlsx.js"></script>
+  <script defer src="gantt-app.js"></script>
+</head>
+<body>
+  <div class="sun-stripe"></div>
+
+  <!-- 1. HEADER -->
+  <header class="app-header">
+    <div class="header-main">
+      <div class="brand-box">
+        <img class="brand-logo" alt="Sun Group" src="../dashboard/assets/sungroup.png" />
+        <div class="title-group">
+          <h1 class="app-title" id="appTitle">Kế hoạch Triển khai Dự án Sun Construction Platform (SCP) — MVPs &amp; 30 ngày</h1>
+          <p class="app-subtitle" id="appSubtitle">Tuần 1: Hiện trạng, Đồng bộ 3 cấu phần, 4 Thư viện &amp; Chốt MVPs  |  Tuần 2–5: Chi tiết 6 Block, Lọc/nạp dữ liệu &amp; Dev/Test</p>
+        </div>
+      </div>
+      <div class="kpi-group tabular-nums">
+        <div class="kpi-pill"><span class="kpi-lbl">Cấu trúc</span><span class="kpi-val" id="kpiPhases">4 Nhóm · 12 Việc</span></div>
+        <div class="kpi-pill"><span class="kpi-lbl">Mốc cổng</span><span class="kpi-val" id="kpiMilestones">4 Mốc ◆</span></div>
+        <div class="kpi-pill"><span class="kpi-lbl">Lộ trình</span><span class="kpi-val" id="kpiDays">30 ngày</span></div>
+        <div class="kpi-pill gold"><span class="kpi-lbl" id="kpiLeadLbl">Đầu mối MVPs</span><span class="kpi-val" id="kpiLeadVal">Tiểu ban Số hóa</span></div>
+        <button type="button" class="kpi-pill warn-pill" id="kpiWarnPill" title="Xem danh sách cảnh báo lịch trình">
+          <span class="kpi-lbl">⚠ Cảnh báo</span><span class="kpi-val" id="kpiWarnVal">0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- DYNAMIC FOCUS BLOCK RIBBON -->
+    <div class="blocks-ribbon" id="blocksRibbon">
+      <div class="blocks-left" id="blocksLeft"></div>
+      <div class="ribbon-actions no-print" style="display:flex;align-items:center;gap:8px;">
+        <a class="home-link" href="../" title="Quay lại trang chủ SCP War Room">← War Room</a>
+        <button type="button" class="ghost-btn" id="btnToggleWeeklyBar">
+          <span id="weeklyBarToggleText">Ẩn lịch họp</span>
+          <span id="weeklyBarToggleIcon">▴</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- APPLE COLLAPSIBLE ACCORDION FOR WEEKLY MEETINGS (100% DATA-DRIVEN) -->
+    <div class="weekly-section" id="weeklySection">
+      <div class="weekly-head">
+        <div class="weekly-head-left">
+          <span class="weekly-heading" id="weeklyHeading">Lịch họp Tuần tới (07/12 – 11/12/2026)</span>
+          <span class="weekly-goal-text" id="weeklyGoalText">Mục tiêu cuối tuần: Chốt kế hoạch MVPs, yêu cầu Master data 4 thư viện &amp; bàn giao Deliverables triển khai</span>
+        </div>
+        <div class="weekly-head-right no-print">
+          <button type="button" class="ghost-btn" id="btnExpandAllMeetings">Mở tất cả</button>
+          <button type="button" class="ghost-btn" id="btnAddMeeting">+ Thêm họp</button>
+        </div>
+      </div>
+      <div class="acc-shell" id="meetingsAccordion"></div>
+    </div>
+  </header>
+
+  <!-- 2. TOOLBAR -->
+  <section class="toolbar no-print">
+    <div class="toolbar-left">
+      <div class="search-wrap">
+        <svg class="search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"/>
+        </svg>
+        <input id="searchInput" type="text" class="search-input" placeholder="Tìm WBS, hạng mục, PIC, đầu ra..." />
+      </div>
+
+      <!-- Dynamic Period Segmented Filter -->
+      <div class="segmented" id="periodSeg"></div>
+
+      <!-- Dynamic PIC / Đơn vị Filter -->
+      <select id="picFilterSelect" class="ctrl-select" aria-label="Lọc theo PIC hoặc Đơn vị phối hợp">
+        <option value="all">PIC / Đơn vị: Tất cả</option>
+      </select>
+
+      <select id="prioritySelect" class="ctrl-select" aria-label="Lọc mức ưu tiên">
+        <option value="all">Ưu tiên: Tất cả</option>
+        <option value="Đường găng">Chỉ Đường găng ★</option>
+        <option value="Cao">Ưu tiên Cao</option>
+        <option value="Trung bình">Trung bình</option>
+        <option value="Dự kiến">Dự kiến</option>
+      </select>
+    </div>
+
+    <div class="toolbar-right">
+      <div class="segmented" id="tableModeSeg">
+        <button type="button" class="seg-btn active" data-mode="compact">Gọn (PIC &amp; Phối hợp)</button>
+        <button type="button" class="seg-btn" data-mode="full">Đầy đủ (+ Đầu ra)</button>
+      </div>
+
+      <div class="segmented" id="zoomSeg">
+        <button type="button" class="seg-btn active" data-zoom="fit">Vừa khung</button>
+        <button type="button" class="seg-btn" data-zoom="day">Ngày</button>
+      </div>
+
+      <div class="segmented" id="timeScaleSeg">
+        <button type="button" class="seg-btn active" data-scale="calendar">Ngày &amp; Thứ</button>
+        <button type="button" class="seg-btn" data-scale="relative">T+x</button>
+      </div>
+
+      <input id="startDateInput" type="date" class="ctrl-date tabular-nums" value="2026-12-07" title="Ngày bắt đầu T+1" />
+
+      <select id="weekendSelect" class="ctrl-select" aria-label="Chế độ ngày nghỉ tuần">
+        <option value="11" selected>Nghỉ CN · 6n/tuần</option>
+        <option value="1">Nghỉ T7–CN · 5n/tuần</option>
+      </select>
+
+      <select id="depSelect" class="ctrl-select" aria-label="Đường phụ thuộc">
+        <option value="crit">Mũi tên: Đường găng</option>
+        <option value="all">Mũi tên: Tất cả</option>
+        <option value="none">Mũi tên: Ẩn</option>
+      </select>
+
+      <div class="text-zoom-group" title="Tăng / giảm cỡ chữ">
+        <button type="button" class="tz-btn" id="btnTextMinus">A−</button>
+        <span class="tz-val tabular-nums" id="textScaleVal">100%</span>
+        <button type="button" class="tz-btn" id="btnTextPlus">A+</button>
+      </div>
+
+      <button type="button" class="action-btn" id="btnAddTask">+ Thêm việc</button>
+      <input id="excelFileInput" type="file" accept=".xlsx,.csv" style="display:none;" />
+      <button type="button" class="action-btn" id="btnImportExcel">Nạp Excel (.xlsx)</button>
+      <button type="button" class="action-btn primary" id="btnExportExcel">Xuất Excel (.xlsx)</button>
+    </div>
+  </section>
+
+  <!-- PERSISTENT WARM-AMBER WARNING BANNER -->
+  <div class="warn-banner no-print" id="warnBanner">
+    <div class="warn-banner-top">
+      <div id="warnSummaryText">⚠ Phát hiện cảnh báo lịch trình.</div>
+      <div class="warn-banner-actions">
+        <button type="button" class="warn-btn" id="btnToggleWarnList">Xem chi tiết</button>
+        <button type="button" class="warn-btn" id="btnAutoRollupAll">Tự động cuộn lại tất cả nhóm cha</button>
+      </div>
+    </div>
+    <ul class="warn-list" id="warnList"></ul>
+  </div>
+
+  <!-- 3. FREEZING ZONE SPLIT-PANE -->
+  <main id="splitContainer">
+    <!-- LEFT FROZEN PANE -->
+    <section id="leftPane">
+      <div class="pane-scroll-x" id="leftScrollX">
+        <div id="leftHeader" class="table-header-row"></div>
+        <div id="leftBody" class="pane-body-y"></div>
+      </div>
+    </section>
+
+    <!-- DRAGGABLE RESIZER -->
+    <div class="resizer" id="resizer" title="Kéo để thay đổi tỷ lệ bảng và timeline"></div>
+
+    <!-- RIGHT TIMELINE PANE -->
+    <section id="rightPane">
+      <div class="pane-scroll-x" id="rightScrollX">
+        <div id="ganttHeader" class="gantt-header"></div>
+        <div id="rightBody" class="pane-body-y">
+          <div id="ganttGrid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 4. FOOTER LEGEND -->
+  <footer class="app-footer no-print">
+    <div class="legend-group">
+      <span class="lg-item"><span class="lg-box" style="background:#5C3A1E;"></span>Nhóm Chính thức</span>
+      <span class="lg-item"><span class="lg-box" style="background:#9A5A17;"></span>Đường găng ★</span>
+      <span class="lg-item"><span class="lg-box" style="background:#D99B26;"></span>Ưu tiên Cao</span>
+      <span class="lg-item"><span class="lg-box" style="background:#DDD2C2;"></span>Trung bình</span>
+      <span class="lg-item"><span class="lg-box" style="background:#F7F2EA;border:1.5px dashed #B9976B;"></span>Dự kiến</span>
+      <span class="lg-item"><span class="lg-diamond"></span>Mốc cổng (Milestone)</span>
+    </div>
+    <div>Nhấp dòng/thanh để xem &amp; chỉnh sửa nhanh · Kéo thả .xlsx để nạp dữ liệu (5 sheet, xử lý trực tiếp trên trình duyệt)</div>
+  </footer>
+
+  <!-- TOOLTIP -->
+  <div id="tooltip"></div>
+
+  <!-- SLIDE-OVER INSPECTOR & QUICK EDIT DRAWER -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="drawerPanel" class="drawer-panel" aria-hidden="true">
+    <div class="drawer-header">
+      <div>
+        <div id="dpCrumb" class="drawer-crumb tabular-nums"></div>
+        <h2 id="dpTitle" class="drawer-title"></h2>
+      </div>
+      <button type="button" id="btnCloseDrawer" class="drawer-close" aria-label="Đóng">✕</button>
+    </div>
+    <div id="dpBody" class="drawer-body"></div>
+  </aside>
+
+  <!-- TOAST & DRAG-DROP OVERLAY -->
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="dropOverlay">Thả file Excel (.xlsx) vào đây để nạp cơ sở dữ liệu Gantt SCP</div>
+</body>
+</html>

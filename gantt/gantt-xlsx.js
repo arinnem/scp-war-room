@@ -1,0 +1,1202 @@
+/**
+ * SCP War Room — Zero-Dependency OOXML (.xlsx) & CSV Reader/Writer for Gantt v4.
+ * Runs identically in modern Browsers (DecompressionStream/CompressionStream) and Node 18+ (zlib).
+ * Supports the full 5-sheet v4 workbook schema including Summary_Dashboard with live Excel formulas.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.GanttXlsx = factory();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const MSG_NOT_XLSX = 'File không đọc được: cần file Excel .xlsx hợp lệ (không phải file hỏng hoặc bị khóa).';
+  const MSG_LEGACY_XLS = 'Định dạng .xls cũ không được hỗ trợ offline. Vui lòng mở bằng Excel và lưu lại dạng .xlsx.';
+  const MSG_EMPTY_DB = 'File Excel không có dữ liệu hợp lệ trong sheet Gantt_Database.';
+
+  const GANTT_HEADERS = [
+    'Period', 'WBS', 'Parent', 'Row_Type', 'Task_Name', 'PIC', 'Support_Units',
+    'Deliverable', 'Focus_Blocks', 'Compartment', 'Layers_Scope',
+    'Start_Day', 'End_Day', 'Duration_Days', 'Start_Date', 'End_Date',
+    'Mode', 'Priority', 'Deps', 'Milestone_Label', 'Show_Gate_Line',
+    'Alignment_Notes', 'Validation_Warning',
+  ];
+
+  const ENC = new TextEncoder();
+  const DEC = new TextDecoder('utf-8');
+
+  // Precomputed IEEE 802.3 CRC-32 table
+  const CRC_TABLE = (function buildCrcTable() {
+    const tbl = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      tbl[n] = c >>> 0;
+    }
+    return tbl;
+  })();
+
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+      c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function getNodeZlib() {
+    if (typeof process !== 'undefined' && process.versions && process.versions.node && typeof require === 'function') {
+      return require('node:zlib');
+    }
+    return null;
+  }
+
+  async function inflateRaw(data) {
+    const zlib = getNodeZlib();
+    if (zlib) {
+      return new Uint8Array(zlib.inflateRawSync(data));
+    }
+    if (typeof DecompressionStream !== 'undefined') {
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    throw new Error('Trình duyệt không hỗ trợ giải nén deflate-raw để đọc file .xlsx.');
+  }
+
+  async function deflateRaw(data) {
+    const zlib = getNodeZlib();
+    if (zlib) {
+      return { method: 8, bytes: new Uint8Array(zlib.deflateRawSync(data)) };
+    }
+    if (typeof CompressionStream !== 'undefined') {
+      const stream = new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      return { method: 8, bytes: new Uint8Array(await new Response(stream).arrayBuffer()) };
+    }
+    // Stored fallback (valid ZIP method 0) when CompressionStream is unavailable
+    return { method: 0, bytes: data };
+  }
+
+  async function unzipBuffer(arrayBuffer) {
+    const ab = arrayBuffer instanceof ArrayBuffer ? arrayBuffer : arrayBuffer.buffer.slice(arrayBuffer.byteOffset, arrayBuffer.byteOffset + arrayBuffer.byteLength);
+    const u = new Uint8Array(ab);
+    if (u.length >= 8 && u[0] === 0xd0 && u[1] === 0xcf && u[2] === 0x11 && u[3] === 0xe0) {
+      throw new Error(MSG_LEGACY_XLS);
+    }
+    if (u.length < 22) throw new Error(MSG_NOT_XLSX);
+    const dv = new DataView(ab);
+    if (dv.getUint32(0, true) !== 0x04034b50) throw new Error(MSG_NOT_XLSX);
+
+    let eocd = -1;
+    for (let i = u.length - 22; i >= Math.max(0, u.length - 65557); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) {
+        eocd = i;
+        break;
+      }
+    }
+    if (eocd < 0) throw new Error(MSG_NOT_XLSX);
+
+    const entryCount = dv.getUint16(eocd + 10, true);
+    let ptr = dv.getUint32(eocd + 16, true);
+    const entries = Object.create(null);
+
+    for (let k = 0; k < entryCount; k++) {
+      if (ptr + 46 > u.length || dv.getUint32(ptr, true) !== 0x02014b50) {
+        throw new Error(MSG_NOT_XLSX);
+      }
+      const method = dv.getUint16(ptr + 10, true);
+      const compSize = dv.getUint32(ptr + 20, true);
+      const nameLen = dv.getUint16(ptr + 28, true);
+      const extraLen = dv.getUint16(ptr + 30, true);
+      const commentLen = dv.getUint16(ptr + 32, true);
+      const localOffset = dv.getUint32(ptr + 42, true);
+      const name = DEC.decode(u.subarray(ptr + 46, ptr + 46 + nameLen));
+      ptr += 46 + nameLen + extraLen + commentLen;
+      entries[name] = { method, compSize, localOffset };
+    }
+
+    async function getText(name) {
+      const f = entries[name];
+      if (!f) return null;
+      if (f.localOffset + 30 > u.length || dv.getUint32(f.localOffset, true) !== 0x04034b50) {
+        throw new Error(MSG_NOT_XLSX);
+      }
+      const nl = dv.getUint16(f.localOffset + 26, true);
+      const xl = dv.getUint16(f.localOffset + 28, true);
+      const start = f.localOffset + 30 + nl + xl;
+      const raw = u.subarray(start, start + f.compSize);
+      const decoded = f.method === 0 ? raw : await inflateRaw(raw);
+      return DEC.decode(decoded).replace(/\r\n?/g, '\n');
+    }
+
+    return { entries, getText };
+  }
+
+  async function zipFiles(fileMap) {
+    const names = Object.keys(fileMap);
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i];
+      const nameBytes = ENC.encode(name);
+      const content = fileMap[name];
+      const rawBytes = typeof content === 'string' ? ENC.encode(content) : content;
+      const crc = crc32(rawBytes);
+      const compressed = await deflateRaw(rawBytes);
+      const compBytes = compressed.bytes;
+      const method = compressed.method;
+
+      // Local file header (30 bytes + name)
+      const lh = new Uint8Array(30 + nameBytes.length);
+      const ldv = new DataView(lh.buffer);
+      ldv.setUint32(0, 0x04034b50, true);
+      ldv.setUint16(4, 20, true);          // version needed: 2.0
+      ldv.setUint16(6, 0x0800, true);      // UTF-8 filename flag
+      ldv.setUint16(8, method, true);
+      ldv.setUint16(10, 0, true);          // mod time
+      ldv.setUint16(12, 0x5921, true);     // mod date (deterministic)
+      ldv.setUint32(14, crc, true);
+      ldv.setUint32(18, compBytes.length, true);
+      ldv.setUint32(22, rawBytes.length, true);
+      ldv.setUint16(26, nameBytes.length, true);
+      ldv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+
+      localParts.push(lh, compBytes);
+
+      // Central directory header (46 bytes + name)
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cdv = new DataView(ch.buffer);
+      cdv.setUint32(0, 0x02014b50, true);
+      cdv.setUint16(4, 20, true);
+      cdv.setUint16(6, 20, true);
+      cdv.setUint16(8, 0x0800, true);
+      cdv.setUint16(10, method, true);
+      cdv.setUint16(12, 0, true);
+      cdv.setUint16(14, 0x5921, true);
+      cdv.setUint32(16, crc, true);
+      cdv.setUint32(20, compBytes.length, true);
+      cdv.setUint32(24, rawBytes.length, true);
+      cdv.setUint16(28, nameBytes.length, true);
+      cdv.setUint16(30, 0, true);
+      cdv.setUint16(32, 0, true);
+      cdv.setUint16(34, 0, true);
+      cdv.setUint16(36, 0, true);
+      cdv.setUint32(38, 0, true);
+      cdv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centralParts.push(ch);
+
+      offset += lh.length + compBytes.length;
+    }
+
+    let cdSize = 0;
+    for (let i = 0; i < centralParts.length; i++) cdSize += centralParts[i].length;
+
+    const eocd = new Uint8Array(22);
+    const edv = new DataView(eocd.buffer);
+    edv.setUint32(0, 0x06054b50, true);
+    edv.setUint16(4, 0, true);
+    edv.setUint16(6, 0, true);
+    edv.setUint16(8, names.length, true);
+    edv.setUint16(10, names.length, true);
+    edv.setUint32(12, cdSize, true);
+    edv.setUint32(16, offset, true);
+    edv.setUint16(20, 0, true);
+
+    const totalLen = offset + cdSize + 22;
+    const out = new Uint8Array(totalLen);
+    let pos = 0;
+    for (let i = 0; i < localParts.length; i++) {
+      out.set(localParts[i], pos);
+      pos += localParts[i].length;
+    }
+    for (let i = 0; i < centralParts.length; i++) {
+      out.set(centralParts[i], pos);
+      pos += centralParts[i].length;
+    }
+    out.set(eocd, pos);
+    return out.buffer;
+  }
+
+  function xmlUnescape(str) {
+    return String(str).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, function (_m, code) {
+      if (code[0] === '#') {
+        const isHex = code[1] === 'x' || code[1] === 'X';
+        return String.fromCodePoint(isHex ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10));
+      }
+      const map = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+      return map[code.toLowerCase()] || _m;
+    });
+  }
+
+  function xmlEscape(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function getXmlAttr(attrStr, attrName) {
+    const escaped = attrName.replace(/[:.]/g, '\\$&');
+    const re = new RegExp('(?:^|\\s)' + escaped + '="([^"]*)"');
+    const m = re.exec(attrStr);
+    return m ? xmlUnescape(m[1]) : null;
+  }
+
+  function extractTextRuns(xml) {
+    let out = '';
+    const cleaned = xml.replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, '');
+    cleaned.replace(/<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?t>|<(?:\w+:)?t(?:\s[^>]*)?\/>/g, function (_m, t) {
+      if (t) out += xmlUnescape(t);
+      return '';
+    });
+    return out;
+  }
+
+  function colLettersToIndex(ref) {
+    let idx = 0;
+    for (let i = 0; i < ref.length; i++) {
+      const code = ref.charCodeAt(i);
+      if (code < 65 || code > 90) break;
+      idx = idx * 26 + (code - 64);
+    }
+    return idx - 1;
+  }
+
+  function colIndexToLetters(index) {
+    let n = index + 1;
+    let s = '';
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      s = String.fromCharCode(65 + rem) + s;
+      n = Math.floor((n - 1) / 26);
+    }
+    return s;
+  }
+
+  function parseWorksheetXml(xml, sharedStrings) {
+    const rows = [];
+    const cells = Object.create(null);
+    let maxCol = -1;
+    const bodyMatch = /<(?:\w+:)?sheetData\b[^>]*>([\s\S]*?)<\/(?:\w+:)?sheetData>/.exec(xml);
+    const body = bodyMatch ? bodyMatch[1] : '';
+
+    body.replace(/<(?:\w+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?row>)/g, function (_m, rowAttrs, rowContent) {
+      const rAttr = getXmlAttr(rowAttrs, 'r');
+      const ri = rAttr ? Number(rAttr) - 1 : rows.length;
+      const rowArr = rows[ri] || (rows[ri] = []);
+      let autoCol = 0;
+      (rowContent || '').replace(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g, function (_m2, cAttrs, cBody) {
+        const ref = getXmlAttr(cAttrs, 'r');
+        const ci = ref ? colLettersToIndex(ref) : autoCol;
+        autoCol = ci + 1;
+        if (ci > maxCol) maxCol = ci;
+        const addr = ref || `${colIndexToLetters(ci)}${ri + 1}`;
+        const t = getXmlAttr(cAttrs, 't');
+        const inner = cBody || '';
+        const fMatch = /<(?:\w+:)?f(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?f>/.exec(inner);
+        const f = fMatch ? xmlUnescape(fMatch[1]) : null;
+        const vMatch = /<(?:\w+:)?v>([\s\S]*?)<\/(?:\w+:)?v>/.exec(inner);
+        let v = null;
+        if (t === 'inlineStr') {
+          const txt = extractTextRuns(inner);
+          v = txt === '' ? null : txt;
+        } else if (vMatch) {
+          const raw = xmlUnescape(vMatch[1]);
+          if (t === 's') {
+            v = sharedStrings[Number(raw)] !== undefined ? sharedStrings[Number(raw)] : '';
+          } else if (t === 'b') {
+            v = raw === '1';
+          } else if (t === 'str' || t === 'e') {
+            v = raw;
+          } else {
+            v = raw === '' ? null : Number(raw);
+          }
+        }
+        const cellObj = { r: addr, v, f };
+        rowArr[ci] = cellObj;
+        cells[addr] = cellObj;
+        return '';
+      });
+      return '';
+    });
+
+    for (let i = 0; i < rows.length; i++) {
+      if (!rows[i]) rows[i] = [];
+      for (let c = 0; c <= maxCol; c++) {
+        if (rows[i][c] === undefined) rows[i][c] = null;
+      }
+    }
+    return { rows, cells };
+  }
+
+  async function readXlsxBuffer(arrayBuffer) {
+    const z = await unzipBuffer(arrayBuffer);
+    const wbXml = await z.getText('xl/workbook.xml');
+    if (!wbXml) throw new Error(MSG_NOT_XLSX);
+
+    const relsXml = (await z.getText('xl/_rels/workbook.xml.rels')) || '';
+    const targets = Object.create(null);
+    relsXml.replace(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g, function (_m, attrs) {
+      const id = getXmlAttr(attrs, 'Id');
+      const target = getXmlAttr(attrs, 'Target');
+      if (id && target) targets[id] = target;
+      return '';
+    });
+
+    const ssXml = await z.getText('xl/sharedStrings.xml');
+    const sharedStrings = [];
+    if (ssXml) {
+      ssXml.replace(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>|<(?:\w+:)?si\b[^>]*\/>/g, function (_m, body) {
+        sharedStrings.push(body ? extractTextRuns(body) : '');
+        return '';
+      });
+    }
+
+    const sheetNames = [];
+    const sheets = Object.create(null);
+    const sheetDefs = [];
+    wbXml.replace(/<(?:\w+:)?sheet\b([^>]*?)\/?>/g, function (_m, attrs) {
+      const name = getXmlAttr(attrs, 'name');
+      const rid = getXmlAttr(attrs, 'r:id') || getXmlAttr(attrs, 'id');
+      if (name && rid) sheetDefs.push({ name, rid });
+      return '';
+    });
+
+    for (let i = 0; i < sheetDefs.length; i++) {
+      const def = sheetDefs[i];
+      let target = targets[def.rid] || '';
+      target = target.replace(/^\/+/, '');
+      if (!target.startsWith('xl/')) {
+        target = 'xl/' + target.replace(/^\.\//, '');
+      }
+      const xml = await z.getText(target);
+      if (xml != null) {
+        sheetNames.push(def.name);
+        sheets[def.name] = parseWorksheetXml(xml, sharedStrings);
+      }
+    }
+
+    return { sheetNames, sheets };
+  }
+
+  function sheetToObjects(sheet) {
+    if (!sheet || !sheet.rows || sheet.rows.length < 2) return [];
+    const headerRow = sheet.rows[0] || [];
+    const headers = headerRow.map(function (cell, idx) {
+      return cell && cell.v != null ? String(cell.v).trim() : `__col_${idx}`;
+    });
+    const out = [];
+    for (let r = 1; r < sheet.rows.length; r++) {
+      const row = sheet.rows[r] || [];
+      let hasAny = false;
+      const obj = { _rowNum: r + 1, _cells: Object.create(null) };
+      for (let c = 0; c < headers.length; c++) {
+        const cell = row[c];
+        const val = cell ? cell.v : null;
+        if (val != null && val !== '') hasAny = true;
+        obj[headers[c]] = val == null ? '' : val;
+        if (cell) obj._cells[headers[c]] = cell;
+      }
+      if (hasAny) out.push(obj);
+    }
+    return out;
+  }
+
+  function parseGanttRows(gRows, config, holidays, core) {
+    const sheetHasDateFormulas = gRows.some(function (r) {
+      const sc = r._cells && r._cells.Start_Date;
+      const ec = r._cells && r._cells.End_Date;
+      return Boolean((sc && sc.f) || (ec && ec.f));
+    });
+
+    const parsed = [];
+    for (let i = 0; i < gRows.length; i++) {
+      const r = gRows[i];
+      const wbs = String(r.WBS == null ? '' : r.WBS).trim();
+      if (!wbs) continue;
+
+      const rawType = String(r.Row_Type || r.Type || 'task').trim().toLowerCase();
+      const type = rawType === 'phase' ? 'phase' : 'task';
+      const startDay = parseInt(r.Start_Day, 10) || 1;
+      const endDay = parseInt(r.End_Day, 10) || startDay;
+
+      const sDateStr = core.normalizeExcelDate(r.Start_Date);
+      const eDateStr = core.normalizeExcelDate(r.End_Date);
+      const expectedS = core.toISODate(core.getWorkingDate(startDay, config, holidays));
+      const expectedE = core.toISODate(core.getWorkingDate(endDay, config, holidays));
+      const sDateCell = r._cells && r._cells.Start_Date;
+      const eDateCell = r._cells && r._cells.End_Date;
+      const sManualLiteral = Boolean(sheetHasDateFormulas && sDateStr && sDateCell && !sDateCell.f);
+      const eManualLiteral = Boolean(sheetHasDateFormulas && eDateStr && eDateCell && !eDateCell.f);
+      const startDateOverride = (sDateStr && (sDateStr !== expectedS || sManualLiteral)) ? sDateStr : '';
+      const endDateOverride = (eDateStr && (eDateStr !== expectedE || eManualLiteral)) ? eDateStr : '';
+
+      let autoRollup = type === 'phase';
+      if (type === 'phase') {
+        const startCell = r._cells && r._cells.Start_Day;
+        const endCell = r._cells && r._cells.End_Day;
+        if ((startCell && !startCell.f) || (endCell && !endCell.f) || startDateOverride || endDateOverride) {
+          autoRollup = false;
+        }
+      }
+
+      const rawPri = String(r.Priority || 'Trung bình').trim();
+      const priority = rawPri === 'Định khung' ? 'Dự kiến' : rawPri;
+      const showGateLine = /^(có|co|yes|true|1)$/i.test(String(r.Show_Gate_Line == null ? '' : r.Show_Gate_Line).trim());
+      const blocks = String(r.Focus_Blocks == null ? '' : r.Focus_Blocks)
+        .split(/[,;]/)
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean);
+      const deps = String(r.Deps == null ? '' : r.Deps)
+        .split(/[,;]/)
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean);
+
+      parsed.push({
+        wbs,
+        parent: String(r.Parent == null ? '' : r.Parent).trim(),
+        type,
+        period: String(r.Period || 'Kế hoạch chính').trim(),
+        name: String(r.Task_Name || r.Name || '').trim(),
+        compartment: String(r.Compartment == null ? '' : r.Compartment).trim(),
+        layers: String(r.Layers_Scope || r.Layers || '').trim(),
+        start: startDay,
+        end: endDay,
+        startDateOverride,
+        endDateOverride,
+        autoRollup,
+        mode: String(r.Mode == null ? '' : r.Mode).trim(),
+        priority,
+        styleType: priority === 'Dự kiến' ? 'Dự kiến' : 'Chính thức',
+        showGateLine,
+        deps,
+        blocks,
+        milestone: String(r.Milestone_Label || r.Milestone || '').trim(),
+        pic: String(r.PIC == null ? '' : r.PIC).trim(),
+        support: String(r.Support_Units || r.Support || '').trim(),
+        deliverable: String(r.Deliverable == null ? '' : r.Deliverable).trim(),
+        notes: String(r.Alignment_Notes || r.Notes || '').trim(),
+      });
+    }
+    return parsed;
+  }
+
+  async function importWorkbookBuffer(arrayBuffer, core) {
+    const book = await readXlsxBuffer(arrayBuffer);
+    const base = core.createDefaultData();
+    const config = base.config;
+    let holidays = base.holidays;
+    let meetings = base.meetings;
+    let blocksRef = base.blocksRef;
+    const importWarnings = [];
+
+    // 1. Config_Metadata (Key/Value + Holiday_Date/Holiday_Name + Holidays CSV)
+    if (book.sheets['Config_Metadata']) {
+      const cfgRows = sheetToObjects(book.sheets['Config_Metadata']);
+      const parsedHolidays = [];
+      for (let i = 0; i < cfgRows.length; i++) {
+        const r = cfgRows[i];
+        const k = String(r.Key == null ? '' : r.Key).trim();
+        const v = r.Value;
+        if (k && v !== '' && v != null) {
+          if (k === 'Default_Start_Date') {
+            const dNorm = core.normalizeExcelDate(v);
+            if (dNorm) config.Default_Start_Date = dNorm;
+          } else if (k === 'Weekend_Code') {
+            config.Weekend_Code = Number(v) === core.WEEKEND_SAT_SUN ? core.WEEKEND_SAT_SUN : core.WEEKEND_SUN_ONLY;
+          } else if (k === 'Holidays') {
+            String(v).split(/[,;]/).forEach(function (part) {
+              const dt = core.normalizeExcelDate(part);
+              if (dt) parsedHolidays.push({ date: dt, name: 'Ngày nghỉ lễ' });
+            });
+          } else if (Object.prototype.hasOwnProperty.call(config, k)) {
+            config[k] = String(v).trim();
+          }
+        }
+        const hDate = core.normalizeExcelDate(r.Holiday_Date);
+        if (hDate) {
+          parsedHolidays.push({
+            date: hDate,
+            name: String(r.Holiday_Name || 'Ngày nghỉ lễ').trim(),
+          });
+        }
+      }
+      if (parsedHolidays.length) {
+        const byDate = new Map();
+        parsedHolidays.forEach(function (h) {
+          const prev = byDate.get(h.date);
+          if (!prev || (prev.name === 'Ngày nghỉ lễ' && h.name !== 'Ngày nghỉ lễ')) {
+            byDate.set(h.date, h);
+          }
+        });
+        holidays = Array.from(byDate.values());
+      }
+    }
+
+    // 2. Weekly_Meetings (supports v4 and backward-compatible Chair_Note/Time aliases)
+    if (book.sheets['Weekly_Meetings']) {
+      const mRows = sheetToObjects(book.sheets['Weekly_Meetings']);
+      meetings = mRows.map(function (r, idx) {
+        return {
+          id: 'm_imp_' + idx,
+          timeLabel: String(r.Time_Label || r.Time || r['Thời gian'] || '').trim(),
+          wbsLink: String(r.WBS_Link || r.WBS || '').trim(),
+          sessionTitle: String(r.Session_Title || r.Session || r['Nội dung'] || '').trim(),
+          pic: String(r.PIC || r.Chair_Note || r.Chair || r['Chủ trì'] || '').trim(),
+          supportUnits: String(r.Support_Units || r.Support || r['Phối hợp'] || '').trim(),
+          deliverableGoal: String(r.Deliverable_Goal || r.Goal || r['Mục tiêu'] || '').trim(),
+          accent: /^(deep|amber)$/i.test(String(r.Accent || '').trim()) ? 'amber' : 'gold',
+        };
+      }).filter(function (m) { return Boolean(m.sessionTitle || m.timeLabel); });
+    }
+
+    // 3. Prioritized_Blocks_Ref (supports both Group_Tone and Tone, normalizing 'deep' -> 'amber')
+    if (book.sheets['Prioritized_Blocks_Ref']) {
+      const bRows = sheetToObjects(book.sheets['Prioritized_Blocks_Ref']);
+      const parsedBlocks = bRows.map(function (r, idx) {
+        const rawTone = String(r.Group_Tone || r.Tone || (idx >= 3 ? 'amber' : 'gold')).trim().toLowerCase();
+        const normTone = (rawTone === 'deep' || rawTone === 'amber') ? 'amber' : 'gold';
+        return {
+          Rank: String(r.Rank || `Ưu tiên ${idx + 1}`).trim(),
+          Block: String(r.Block || r.Block_Name || '').trim(),
+          Owner: String(r.Owner || '').trim(),
+          Wave: String(r.Wave || '').trim(),
+          Steps: String(r.Steps || '').trim(),
+          Layers: String(r.Layers || '').trim(),
+          Tone: normTone,
+        };
+      }).filter(function (b) { return Boolean(b.Block); });
+      if (parsedBlocks.length) blocksRef = parsedBlocks;
+    }
+
+    // 4. Gantt_Database (or first sheet fallback)
+    const gSheetName = book.sheets['Gantt_Database'] ? 'Gantt_Database' : book.sheetNames[0];
+    const gRows = gSheetName ? sheetToObjects(book.sheets[gSheetName]) : [];
+    const items = parseGanttRows(gRows, config, holidays, core);
+    if (!items.length) {
+      throw new Error(MSG_EMPTY_DB);
+    }
+
+    return {
+      config,
+      holidays,
+      blocksRef,
+      meetings,
+      items,
+      importWarnings,
+      sheetNames: book.sheetNames,
+    };
+  }
+
+  // ==================== OOXML .xlsx BUILDER (5 SHEETS) ====================
+
+  function buildStylesXml() {
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<numFmts count="1">' +
+      '<numFmt numFmtId="164" formatCode="yyyy-mm-dd"/>' +
+      '</numFmts>' +
+      '<fonts count="4">' +
+      '<font><sz val="10"/><color rgb="FF1D1D1F"/><name val="Calibri"/></font>' +
+      '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>' +
+      '<font><b/><sz val="10"/><color rgb="FF5C3A1E"/><name val="Calibri"/></font>' +
+      '<font><b/><sz val="13"/><color rgb="FF5C3A1E"/><name val="Calibri"/></font>' +
+      '</fonts>' +
+      '<fills count="4">' +
+      '<fill><patternFill patternType="none"/></fill>' +
+      '<fill><patternFill patternType="gray125"/></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FF5C3A1E"/><bgColor indexed="64"/></patternFill></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFF6E9DA"/><bgColor indexed="64"/></patternFill></fill>' +
+      '</fills>' +
+      '<borders count="2">' +
+      '<border><left/><right/><top/><bottom/><diagonal/></border>' +
+      '<border><left style="thin"><color rgb="FFEAE4DC"/></left><right style="thin"><color rgb="FFEAE4DC"/></right><top style="thin"><color rgb="FFEAE4DC"/></top><bottom style="thin"><color rgb="FFEAE4DC"/></bottom><diagonal/></border>' +
+      '</borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="6">' +
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
+      '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
+      '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
+      '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+      '<xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+      '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>' +
+      '</cellXfs>' +
+      '</styleSheet>';
+  }
+
+  function renderCellXml(addr, spec) {
+    if (spec == null) return '';
+    if (typeof spec === 'number' && isFinite(spec)) {
+      return `<c r="${addr}" s="0"><v>${spec}</v></c>`;
+    }
+    if (typeof spec === 'string') {
+      return `<c r="${addr}" t="inlineStr" s="0"><is><t xml:space="preserve">${xmlEscape(spec)}</t></is></c>`;
+    }
+    const style = spec.s != null ? spec.s : 0;
+    if (spec.f) {
+      const fXml = `<f>${xmlEscape(spec.f)}</f>`;
+      if (spec.t === 's') {
+        const vXml = spec.v != null ? `<v>${xmlEscape(spec.v)}</v>` : '<v></v>';
+        return `<c r="${addr}" t="str" s="${style}">${fXml}${vXml}</c>`;
+      }
+      const vXml = (spec.v != null && spec.v !== '') ? `<v>${spec.v}</v>` : '';
+      return `<c r="${addr}" s="${style}">${fXml}${vXml}</c>`;
+    }
+    if (spec.t === 'n' && typeof spec.v === 'number' && isFinite(spec.v)) {
+      return `<c r="${addr}" s="${style}"><v>${spec.v}</v></c>`;
+    }
+    return `<c r="${addr}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${xmlEscape(spec.v == null ? '' : String(spec.v))}</t></is></c>`;
+  }
+
+  function buildWorksheetXml(rowSpecs, colWidths, freezeTopRow) {
+    const colsXml = colWidths && colWidths.length
+      ? '<cols>' + colWidths.map(function (w, idx) {
+        return `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`;
+      }).join('') + '</cols>'
+      : '';
+    const viewXml = freezeTopRow
+      ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+      : '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
+
+    const rowsXml = [];
+    for (let r = 0; r < rowSpecs.length; r++) {
+      const rowNum = r + 1;
+      const cells = rowSpecs[r];
+      if (!cells || !cells.length) continue;
+      const cellXmls = [];
+      for (let c = 0; c < cells.length; c++) {
+        if (cells[c] == null) continue;
+        const addr = `${colIndexToLetters(c)}${rowNum}`;
+        cellXmls.push(renderCellXml(addr, cells[c]));
+      }
+      if (cellXmls.length) {
+        rowsXml.push(`<row r="${rowNum}">${cellXmls.join('')}</row>`);
+      }
+    }
+
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      viewXml +
+      colsXml +
+      '<sheetData>' + rowsXml.join('') + '</sheetData>' +
+      '</worksheet>';
+  }
+
+  function buildGanttSheet(data, core, rowWarningsMap) {
+    const items = data.items;
+    const config = data.config;
+    const holidays = data.holidays;
+    const rows = [
+      GANTT_HEADERS.map(function (h) { return { t: 's', v: h, s: 1 }; }),
+    ];
+
+    const phaseRowByWbs = Object.create(null);
+    const childRowsByPhase = Object.create(null);
+    for (let i = 0; i < items.length; i++) {
+      const rowNum = i + 2;
+      if (items[i].type === 'phase') {
+        phaseRowByWbs[items[i].wbs] = rowNum;
+      } else if (items[i].parent) {
+        if (!childRowsByPhase[items[i].parent]) childRowsByPhase[items[i].parent] = [];
+        childRowsByPhase[items[i].parent].push(rowNum);
+      }
+    }
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const r = i + 2;
+      const isPhase = it.type === 'phase';
+      const baseStyle = isPhase ? 2 : 0;
+      const dateStyle = isPhase ? 4 : 3;
+      const effS = it.effStart || it.start || 1;
+      const effE = it.effEnd || it.end || effS;
+      const sIso = it.startDateOverride || core.toISODate(core.getWorkingDate(effS, config, holidays));
+      const eIso = it.endDateOverride || core.toISODate(core.getWorkingDate(effE, config, holidays));
+      const sSerial = core.isoToExcelSerial(sIso);
+      const eSerial = core.isoToExcelSerial(eIso);
+      const dur = Math.max(1, effE - effS + 1);
+      const warns = (rowWarningsMap && rowWarningsMap.get(it.wbs)) || [];
+      const childRows = isPhase ? (childRowsByPhase[it.wbs] || []) : [];
+
+      // Start_Day (L) & End_Day (M)
+      const startDayOut = (!isPhase && it.startDateOverride && it.start) ? Number(it.start) : effS;
+      const endDayOut = (!isPhase && it.endDateOverride && it.end) ? Number(it.end) : effE;
+      let startCell = { t: 'n', v: startDayOut, s: baseStyle };
+      let endCell = { t: 'n', v: endDayOut, s: baseStyle };
+      if (isPhase && it.autoRollup && childRows.length) {
+        const rMin = Math.min.apply(null, childRows);
+        const rMax = Math.max.apply(null, childRows);
+        startCell = { t: 'n', v: effS, f: `MIN(L${rMin}:L${rMax})`, s: baseStyle };
+        endCell = { t: 'n', v: effE, f: `MAX(M${rMin}:M${rMax})`, s: baseStyle };
+      }
+
+      // Duration_Days (N)
+      const durCell = {
+        t: 'n',
+        v: dur,
+        f: `IF(AND(O${r}<>"",P${r}<>""),NETWORKDAYS.INTL(O${r},P${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30),IF(AND(L${r}<>"",M${r}<>""),M${r}-L${r}+1,""))`,
+        s: baseStyle,
+      };
+
+      // Start_Date (O) & End_Date (P) — numeric Excel date serials (no locale-fragile DATEVALUE)
+      let sDateCell = { t: 'n', v: sSerial, s: dateStyle };
+      let eDateCell = { t: 'n', v: eSerial, s: dateStyle };
+      if (isPhase && it.autoRollup && childRows.length && !it.startDateOverride && !it.endDateOverride) {
+        const rMin = Math.min.apply(null, childRows);
+        const rMax = Math.max.apply(null, childRows);
+        sDateCell = { t: 'n', v: sSerial, f: `IF(COUNT(O${rMin}:O${rMax})>0,MIN(O${rMin}:O${rMax}),"")`, s: dateStyle };
+        eDateCell = { t: 'n', v: eSerial, f: `IF(COUNT(P${rMin}:P${rMax})>0,MAX(P${rMin}:P${rMax}),"")`, s: dateStyle };
+      } else {
+        if (!it.startDateOverride) {
+          sDateCell = {
+            t: 'n',
+            v: sSerial,
+            f: `IF(L${r}="","",WORKDAY.INTL(Config_Metadata!$B$4-1,L${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30))`,
+            s: dateStyle,
+          };
+        }
+        if (!it.endDateOverride) {
+          eDateCell = {
+            t: 'n',
+            v: eSerial,
+            f: `IF(M${r}="","",WORKDAY.INTL(Config_Metadata!$B$4-1,M${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30))`,
+            s: dateStyle,
+          };
+        }
+      }
+
+      // Validation_Warning (W)
+      let warnFormula;
+      let warnCached;
+      if (isPhase && childRows.length) {
+        const rMin = Math.min.apply(null, childRows);
+        const rMax = Math.max.apply(null, childRows);
+        warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(OR(O${r}<>MIN(O${rMin}:O${rMax}),P${r}<>MAX(P${rMin}:P${rMax})),"⚠ Lệch cha–con: Đã đổi ngày nhóm cha, cần cập nhật ngày việc con","✓ Đồng bộ"))`;
+        warnCached = warns.length ? warns.join(' | ') : '✓ Đồng bộ';
+      } else {
+        const pRow = it.parent ? phaseRowByWbs[it.parent] : null;
+        if (pRow) {
+          warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(OR(O${r}<O$${pRow},P${r}>P$${pRow}),"⚠ Vượt khung nhóm cha: Cần đối chiếu ngày cha/con",IF(AND(L${r}<>"",M${r}<>"",OR(O${r}<>WORKDAY.INTL(Config_Metadata!$B$4-1,L${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30),P${r}<>WORKDAY.INTL(Config_Metadata!$B$4-1,M${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30))),"ℹ Gõ đè ngày dương lịch (ưu tiên ngày thực tế)","✓ Hợp lệ")))`;
+        } else {
+          warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu","✓ Hợp lệ")`;
+        }
+        warnCached = warns.length ? warns.join(' | ') : (it.startDateOverride || it.endDateOverride ? 'ℹ Gõ đè ngày dương lịch (ưu tiên ngày thực tế)' : '✓ Hợp lệ');
+      }
+
+      rows.push([
+        { t: 's', v: it.period, s: baseStyle },
+        { t: 's', v: it.wbs, s: baseStyle },
+        { t: 's', v: it.parent, s: baseStyle },
+        { t: 's', v: it.type, s: baseStyle },
+        { t: 's', v: it.name, s: baseStyle },
+        { t: 's', v: it.pic, s: baseStyle },
+        { t: 's', v: it.support, s: baseStyle },
+        { t: 's', v: it.deliverable, s: baseStyle },
+        { t: 's', v: (it.blocks || []).join(', '), s: baseStyle },
+        { t: 's', v: it.compartment, s: baseStyle },
+        { t: 's', v: it.layers, s: baseStyle },
+        startCell,
+        endCell,
+        durCell,
+        sDateCell,
+        eDateCell,
+        { t: 's', v: it.mode, s: baseStyle },
+        { t: 's', v: it.priority, s: baseStyle },
+        { t: 's', v: (it.deps || []).join(', '), s: baseStyle },
+        { t: 's', v: it.milestone, s: baseStyle },
+        { t: 's', v: it.showGateLine ? 'Có' : 'Không', s: baseStyle },
+        { t: 's', v: it.notes, s: baseStyle },
+        { t: 's', v: warnCached, f: warnFormula, s: baseStyle },
+      ]);
+    }
+
+    const widths = [20, 8, 8, 9, 40, 24, 30, 36, 30, 22, 20, 10, 10, 11, 13, 13, 18, 13, 14, 34, 12, 42, 26];
+    return { xml: buildWorksheetXml(rows, widths, true), phaseRowByWbs };
+  }
+
+  function buildMeetingsSheet(meetings) {
+    const headers = ['Time_Label', 'WBS_Link', 'Session_Title', 'PIC', 'Support_Units', 'Deliverable_Goal', 'Accent'];
+    const rows = [headers.map(function (h) { return { t: 's', v: h, s: 1 }; })];
+    for (let i = 0; i < meetings.length; i++) {
+      const m = meetings[i];
+      rows.push([
+        { t: 's', v: m.timeLabel || '', s: 0 },
+        { t: 's', v: m.wbsLink || '', s: 0 },
+        { t: 's', v: m.sessionTitle || '', s: 0 },
+        { t: 's', v: m.pic || '', s: 0 },
+        { t: 's', v: m.supportUnits || '', s: 0 },
+        { t: 's', v: m.deliverableGoal || '', s: 0 },
+        { t: 's', v: m.accent || 'gold', s: 0 },
+      ]);
+    }
+    return buildWorksheetXml(rows, [18, 10, 34, 24, 34, 48, 10], true);
+  }
+
+  function buildBlocksSheet(blocksRef) {
+    const headers = ['Rank', 'Block', 'Group_Tone', 'Owner', 'Wave', 'Steps', 'Layers'];
+    const rows = [headers.map(function (h) { return { t: 's', v: h, s: 1 }; })];
+    for (let i = 0; i < blocksRef.length; i++) {
+      const b = blocksRef[i];
+      const groupTone = (b.Tone === 'amber' || b.Tone === 'deep') ? 'deep' : 'gold';
+      rows.push([
+        { t: 's', v: b.Rank || '', s: 0 },
+        { t: 's', v: b.Block || '', s: 0 },
+        { t: 's', v: groupTone, s: 0 },
+        { t: 's', v: b.Owner || '', s: 0 },
+        { t: 's', v: b.Wave || '', s: 0 },
+        { t: 's', v: b.Steps || '', s: 0 },
+        { t: 's', v: b.Layers || '', s: 0 },
+      ]);
+    }
+    return buildWorksheetXml(rows, [16, 20, 12, 26, 24, 36, 40], true);
+  }
+
+  function buildConfigSheet(config, holidays, core) {
+    const startSerial = core.isoToExcelSerial(config.Default_Start_Date);
+    const holList = Array.isArray(holidays) ? holidays : [];
+    const holCsv = holList.map(function (h) { return h.date; }).filter(Boolean).join(', ');
+
+    const metaRows = [
+      ['Project_Title', { t: 's', v: config.Project_Title || '', s: 0 }, 'Tiêu đề chính hiển thị trên thanh đầu trang HTML'],
+      ['Project_Subtitle', { t: 's', v: config.Project_Subtitle || '', s: 0 }, 'Mô tả phụ ngay dưới tiêu đề chính'],
+      ['Default_Start_Date', startSerial != null ? { t: 'n', v: startSerial, s: 3 } : { t: 's', v: config.Default_Start_Date || '', s: 0 }, 'Ngày làm việc T+1 (YYYY-MM-DD). Đổi ô B4 sẽ dịch toàn bộ lịch ngày trên Excel và HTML'],
+      ['Weekend_Code', { t: 'n', v: Number(config.Weekend_Code) === core.WEEKEND_SAT_SUN ? core.WEEKEND_SAT_SUN : core.WEEKEND_SUN_ONLY, s: 0 }, '11 = Chỉ nghỉ Chủ nhật (6 ngày/tuần T2–T7 · mặc định) | 1 = Nghỉ Thứ 7 & Chủ nhật (5 ngày/tuần)'],
+      ['Lead_Badge_Label', { t: 's', v: config.Lead_Badge_Label || '', s: 0 }, 'Nhãn thẻ KPI nổi bật bên phải tiêu đề'],
+      ['Lead_Badge_Value', { t: 's', v: config.Lead_Badge_Value || '', s: 0 }, 'Giá trị thẻ KPI nổi bật bên phải tiêu đề'],
+      ['Weekly_Heading', { t: 's', v: config.Weekly_Heading || '', s: 0 }, 'Tiêu đề khu vực Accordion lịch họp trên HTML'],
+      ['Weekly_Summary_Goal', { t: 's', v: config.Weekly_Summary_Goal || '', s: 0 }, 'Dòng mục tiêu tổng kết tuần đặt cạnh tiêu đề Accordion'],
+      ['Holidays', { t: 's', v: holCsv, s: 0 }, 'Nhập ngày lễ dạng YYYY-MM-DD (cách nhau dấu phẩy) HOẶC thêm dòng vào bảng Holiday_Date bên phải (E2:E30)'],
+    ];
+
+    const rows = [
+      [
+        { t: 's', v: 'Key', s: 1 },
+        { t: 's', v: 'Value', s: 1 },
+        { t: 's', v: 'Description', s: 1 },
+        null,
+        { t: 's', v: 'Holiday_Date', s: 1 },
+        { t: 's', v: 'Holiday_Name', s: 1 },
+        { t: 's', v: 'Notes', s: 1 },
+      ],
+    ];
+
+    const totalRows = Math.max(metaRows.length, holList.length);
+    for (let i = 0; i < totalRows; i++) {
+      const m = metaRows[i];
+      const h = holList[i];
+      const hSerial = h && h.date ? core.isoToExcelSerial(h.date) : null;
+      rows.push([
+        m ? { t: 's', v: m[0], s: 0 } : null,
+        m ? m[1] : null,
+        m ? { t: 's', v: m[2], s: 0 } : null,
+        null,
+        hSerial != null ? { t: 'n', v: hSerial, s: 3 } : null,
+        h ? { t: 's', v: h.name || 'Ngày nghỉ lễ', s: 0 } : null,
+        h ? { t: 's', v: i === 0 ? 'Mặc định bỏ qua khi tính ngày làm việc (WORKDAY.INTL & HTML). Có thể thêm vào E3:E30.' : '', s: 0 } : null,
+      ]);
+    }
+
+    return buildWorksheetXml(rows, [22, 46, 52, 4, 15, 26, 44], true);
+  }
+
+  function buildSummarySheet(data, core, rowWarningsMap, phaseRowByWbs) {
+    const items = data.items;
+    const lastGanttRow = Math.max(60, items.length + 1);
+    const lastMeetRow = Math.max(50, data.meetings.length + 1);
+    const lastBlockRow = Math.max(50, data.blocksRef.length + 1);
+
+    const phases = items.filter(function (x) { return x.type === 'phase'; });
+    const tasks = items.filter(function (x) { return x.type === 'task'; });
+    const critCount = items.filter(function (x) { return x.priority === 'Đường găng'; }).length;
+    const warnRowsCount = rowWarningsMap ? rowWarningsMap.size : 0;
+
+    const minDay = items.length ? Math.min.apply(null, items.map(function (x) { return x.effStart || 1; })) : 1;
+    const maxDay = items.length ? Math.max.apply(null, items.map(function (x) { return x.effEnd || 1; })) : 1;
+    const startFmt = core.fmtDDMMYYYY(core.getWorkingDate(minDay, data.config, data.holidays));
+    const endFmt = core.fmtDDMMYYYY(core.getWorkingDate(maxDay, data.config, data.holidays));
+    const rangeStr = `${startFmt} → ${endFmt}`;
+
+    const rows = [
+      [{ t: 's', v: 'TỔNG HỢP TIẾN ĐỘ & CẢNH BÁO ĐỒNG BỘ DỰ ÁN SCP', s: 5 }],
+      [],
+      [
+        { t: 's', v: 'Chỉ số tổng hợp', s: 1 },
+        { t: 's', v: 'Giá trị', s: 1 },
+        { t: 's', v: 'Ghi chú động', s: 1 },
+      ],
+      [
+        { t: 's', v: 'Tổng số Nhóm lớn (Phases)', s: 0 },
+        { t: 'n', v: phases.length, f: `COUNTIF(Gantt_Database!D2:D${lastGanttRow},"phase")`, s: 0 },
+        { t: 's', v: 'Tự động đếm từ sheet Gantt_Database', s: 0 },
+      ],
+      [
+        { t: 's', v: 'Tổng số Hạng mục con (Tasks)', s: 0 },
+        { t: 'n', v: tasks.length, f: `COUNTIF(Gantt_Database!D2:D${lastGanttRow},"task")`, s: 0 },
+        { t: 's', v: 'Chuẩn hóa Động từ + Đối tượng, đã tách PIC & Phối hợp', s: 0 },
+      ],
+      [
+        { t: 's', v: 'Số đầu việc Đường găng (★)', s: 0 },
+        { t: 'n', v: critCount, f: `COUNTIF(Gantt_Database!R2:R${lastGanttRow},"Đường găng")`, s: 0 },
+        { t: 's', v: 'Hạng mục trọng yếu cần ưu tiên kiểm soát', s: 0 },
+      ],
+      [
+        { t: 's', v: 'Số dòng cảnh báo lệch cha–con / ngày', s: 0 },
+        { t: 'n', v: warnRowsCount, f: `COUNTIF(Gantt_Database!W2:W${lastGanttRow},"⚠*")`, s: 0 },
+        { t: 's', v: 'Bằng 0 là toàn bộ ngày cha–con đang đồng bộ 100%', s: 0 },
+      ],
+      [
+        { t: 's', v: 'Số phiên họp trong Weekly_Meetings', s: 0 },
+        { t: 'n', v: data.meetings.length, f: `COUNTA(Weekly_Meetings!C2:C${lastMeetRow})`, s: 0 },
+        { t: 's', v: 'Đã tách riêng 2 cột PIC và Support_Units', s: 0 },
+      ],
+      [
+        { t: 's', v: 'Số Block trọng tâm đang theo dõi', s: 0 },
+        { t: 'n', v: data.blocksRef.length, f: `COUNTA(Prioritized_Blocks_Ref!B2:B${lastBlockRow})`, s: 0 },
+        { t: 's', v: 'Tự động sinh nút lọc trên thanh đầu trang HTML', s: 0 },
+      ],
+      [
+        { t: 's', v: 'Lịch thực tế (Tránh CN & Ngày lễ)', s: 0 },
+        {
+          t: 's',
+          v: rangeStr,
+          f: `TEXT(MIN(Gantt_Database!O2:O${lastGanttRow}),"dd/mm/yyyy")&" → "&TEXT(MAX(Gantt_Database!P2:P${lastGanttRow}),"dd/mm/yyyy")`,
+          s: 0,
+        },
+        { t: 's', v: 'Dựa trên Config_Metadata!B4, B5 & danh sách Holidays E2:E30', s: 0 },
+      ],
+      [],
+      [
+        { t: 's', v: 'WBS', s: 1 },
+        { t: 's', v: 'Tên Nhóm triển khai', s: 1 },
+        { t: 's', v: 'Bắt đầu (T+)', s: 1 },
+        { t: 's', v: 'Kết thúc (T+)', s: 1 },
+        { t: 's', v: 'Số ngày LV', s: 1 },
+        { t: 's', v: 'Trạng thái đồng bộ', s: 1 },
+        { t: 's', v: 'Offset', s: 1 },
+      ],
+    ];
+
+    for (let i = 0; i < phases.length; i++) {
+      const p = phases[i];
+      const gRow = phaseRowByWbs[p.wbs];
+      const sRow = 13 + i;
+      const effS = p.effStart || p.start || 1;
+      const effE = p.effEnd || p.end || effS;
+      const warns = (rowWarningsMap && rowWarningsMap.get(p.wbs)) || [];
+      rows.push([
+        { t: 's', v: p.wbs, f: `Gantt_Database!B${gRow}`, s: 2 },
+        { t: 's', v: p.name, f: `Gantt_Database!E${gRow}`, s: 2 },
+        { t: 'n', v: effS, f: `Gantt_Database!L${gRow}`, s: 0 },
+        { t: 'n', v: effE, f: `Gantt_Database!M${gRow}`, s: 0 },
+        { t: 'n', v: Math.max(1, effE - effS + 1), f: `Gantt_Database!N${gRow}`, s: 0 },
+        { t: 's', v: warns.length ? warns.join(' | ') : '✓ Đồng bộ', f: `Gantt_Database!W${gRow}`, s: 0 },
+        { t: 'n', v: effS - 1, f: `C${sRow}-1`, s: 0 },
+      ]);
+    }
+
+    return buildWorksheetXml(rows, [36, 46, 52, 14, 14, 24, 10], false);
+  }
+
+  function buildPackageFiles(sheetEntries) {
+    const contentTypesOverrides = sheetEntries.map(function (_s, idx) {
+      return `<Override PartName="/xl/worksheets/sheet${idx + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`;
+    }).join('');
+
+    const contentTypesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      contentTypesOverrides +
+      '</Types>';
+
+    const rootRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+      '</Relationships>';
+
+    const sheetsXml = sheetEntries.map(function (s, idx) {
+      return `<sheet name="${xmlEscape(s.name)}" sheetId="${idx + 1}" r:id="rId${idx + 1}"/>`;
+    }).join('');
+
+    const workbookXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      `<sheets>${sheetsXml}</sheets>` +
+      '</workbook>';
+
+    const wbRelsList = sheetEntries.map(function (_s, idx) {
+      return `<Relationship Id="rId${idx + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${idx + 1}.xml"/>`;
+    });
+    wbRelsList.push(
+      `<Relationship Id="rId${sheetEntries.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`
+    );
+
+    const wbRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      wbRelsList.join('') +
+      '</Relationships>';
+
+    const files = Object.create(null);
+    files['[Content_Types].xml'] = contentTypesXml;
+    files['_rels/.rels'] = rootRelsXml;
+    files['xl/workbook.xml'] = workbookXml;
+    files['xl/_rels/workbook.xml.rels'] = wbRelsXml;
+    files['xl/styles.xml'] = buildStylesXml();
+    for (let i = 0; i < sheetEntries.length; i++) {
+      files[`xl/worksheets/sheet${i + 1}.xml`] = sheetEntries[i].xml;
+    }
+    return files;
+  }
+
+  async function exportWorkbookBuffer(data, core) {
+    const computed = core.recomputeScheduleAndValidate(data);
+    const ganttBuilt = buildGanttSheet(data, core, computed.rowWarningsMap);
+    const meetingsXml = buildMeetingsSheet(data.meetings || []);
+    const blocksXml = buildBlocksSheet(data.blocksRef || []);
+    const configXml = buildConfigSheet(data.config || {}, data.holidays || [], core);
+    const summaryXml = buildSummarySheet(data, core, computed.rowWarningsMap, ganttBuilt.phaseRowByWbs);
+
+    const files = buildPackageFiles([
+      { name: 'Gantt_Database', xml: ganttBuilt.xml },
+      { name: 'Weekly_Meetings', xml: meetingsXml },
+      { name: 'Prioritized_Blocks_Ref', xml: blocksXml },
+      { name: 'Config_Metadata', xml: configXml },
+      { name: 'Summary_Dashboard', xml: summaryXml },
+    ]);
+
+    return zipFiles(files);
+  }
+
+  // Minimal multi-sheet OOXML builder for automated tests
+  async function buildSimpleXlsxForTest(sheetsObj) {
+    const entries = Object.keys(sheetsObj).map(function (name) {
+      const aoa = sheetsObj[name];
+      const rowSpecs = aoa.map(function (row) {
+        return row.map(function (val) {
+          if (val == null) return null;
+          if (typeof val === 'number') return { t: 'n', v: val, s: 0 };
+          return { t: 's', v: String(val), s: 0 };
+        });
+      });
+      return { name, xml: buildWorksheetXml(rowSpecs, [], false) };
+    });
+    return zipFiles(buildPackageFiles(entries));
+  }
+
+  // ==================== CSV EXPORT / IMPORT ====================
+
+  function csvQuote(v) {
+    return `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  }
+
+  function exportCsvText(data, core) {
+    const computed = core.recomputeScheduleAndValidate(data);
+    const lines = [GANTT_HEADERS.map(csvQuote).join(',')];
+    for (let i = 0; i < data.items.length; i++) {
+      const it = data.items[i];
+      const effS = it.effStart || it.start || 1;
+      const effE = it.effEnd || it.end || effS;
+      const warns = (computed.rowWarningsMap.get(it.wbs) || []).join(' | ');
+      lines.push([
+        it.period, it.wbs, it.parent, it.type, it.name, it.pic, it.support,
+        it.deliverable, (it.blocks || []).join(', '), it.compartment, it.layers,
+        effS, effE, Math.max(1, effE - effS + 1),
+        it.startDateOverride || core.toISODate(core.getWorkingDate(effS, data.config, data.holidays)),
+        it.endDateOverride || core.toISODate(core.getWorkingDate(effE, data.config, data.holidays)),
+        it.mode, it.priority, (it.deps || []).join(', '), it.milestone,
+        it.showGateLine ? 'Có' : 'Không', it.notes, warns,
+      ].map(csvQuote).join(','));
+    }
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
+  function parseCsvRows(text) {
+    const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (src[i + 1] === '"') {
+            field += '"';
+            i += 1;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          field += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(field);
+        field = '';
+      } else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && src[i + 1] === '\n') i += 1;
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = '';
+      } else {
+        field += ch;
+      }
+    }
+    if (field !== '' || row.length > 0) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  function importCsvText(csvText, core) {
+    const rawRows = parseCsvRows(csvText);
+    if (rawRows.length < 2) throw new Error(MSG_EMPTY_DB);
+    const headers = rawRows[0].map(function (h) { return String(h).trim(); });
+    const objs = [];
+    for (let i = 1; i < rawRows.length; i++) {
+      const r = rawRows[i];
+      if (!r.some(function (x) { return String(x).trim() !== ''; })) continue;
+      const o = { _rowNum: i + 1, _cells: null };
+      for (let c = 0; c < headers.length; c++) {
+        o[headers[c]] = r[c] == null ? '' : r[c];
+      }
+      objs.push(o);
+    }
+    const base = core.createDefaultData();
+    const items = parseGanttRows(objs, base.config, base.holidays, core);
+    if (!items.length) throw new Error(MSG_EMPTY_DB);
+    return {
+      config: base.config,
+      holidays: base.holidays,
+      blocksRef: base.blocksRef,
+      meetings: base.meetings,
+      items,
+      importWarnings: [],
+      sheetNames: ['CSV'],
+    };
+  }
+
+  return {
+    GANTT_HEADERS,
+    readXlsxBuffer,
+    importWorkbookBuffer,
+    exportWorkbookBuffer,
+    exportCsvText,
+    importCsvText,
+    buildSimpleXlsxForTest,
+  };
+});

@@ -1,0 +1,1283 @@
+/**
+ * SCP War Room — Gantt UI Controller.
+ * Binds DOM rendering, filters, split-pane sync, SVG dependency arrows,
+ * Inspector/Quick-Edit drawer, and offline 5-sheet .xlsx / CSV import & export.
+ */
+(function () {
+  'use strict';
+
+  const DEFAULT_XLSX_FILENAME = 'SCP_Gantt_MVPs_Resilient_Database-v4.xlsx';
+  const DEFAULT_CSV_FILENAME = 'SCP_Gantt_MVPs_Resilient_Database-v4.csv';
+  const TOAST_DURATION_MS = 3200;
+  const DAY_WIDTH_DETAIL_PX = 46;
+  const MIN_TEXT_SCALE = 90;
+  const MAX_TEXT_SCALE = 125;
+
+  document.addEventListener('DOMContentLoaded', function () {
+    const Core = window.GanttCore;
+    const Xlsx = window.GanttXlsx;
+    if (!Core || !Xlsx) {
+      const el = document.getElementById('warnSummaryText');
+      if (el) el.textContent = '⚠ Không tải được mô-đun GanttCore / GanttXlsx.';
+      const banner = document.getElementById('warnBanner');
+      if (banner) banner.classList.add('show');
+      return;
+    }
+
+    const esc = Core.esc;
+    const data = Core.createDefaultData();
+
+    const state = {
+      search: '',
+      period: 'all',
+      picFilter: 'all',
+      priority: 'all',
+      activeBlock: '',
+      tableMode: 'compact',
+      zoom: 'fit',
+      timeScale: 'calendar',
+      depMode: 'crit',
+      textScale: 100,
+      showWeeklyBar: true,
+      openMeetingIds: new Set(),
+      warnListOpen: false,
+      collapsed: new Set(),
+      selectedWbs: null,
+      drawerMode: 'view',
+      selectedMeetingId: null,
+      warnings: [],
+      rowWarningsMap: new Map(),
+    };
+
+    const tooltip = document.getElementById('tooltip');
+    const drawerBackdrop = document.getElementById('drawerBackdrop');
+    const drawerPanel = document.getElementById('drawerPanel');
+    const leftPane = document.getElementById('leftPane');
+    const splitContainer = document.getElementById('splitContainer');
+    const leftBody = document.getElementById('leftBody');
+    const rightBody = document.getElementById('rightBody');
+    const resizer = document.getElementById('resizer');
+    const startDateInput = document.getElementById('startDateInput');
+    const excelInput = document.getElementById('excelFileInput');
+    const dropOverlay = document.getElementById('dropOverlay');
+
+    let toastTimer = null;
+    function showToast(msg, isWarn) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.toggle('is-warn', Boolean(isWarn));
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { t.classList.remove('show'); }, TOAST_DURATION_MS);
+    }
+
+    function fmtRange(s, e) {
+      return Core.fmtRange(s, e, state.timeScale, data.config, data.holidays);
+    }
+
+    function fmtRangeLong(s, e) {
+      return Core.fmtRangeLong(s, e, data.config, data.holidays);
+    }
+
+    function getActiveCols() {
+      return state.tableMode === 'full' ? Core.FULL_COLS : Core.COMPACT_COLS;
+    }
+
+    function getDayWidth(dayCount) {
+      if (state.zoom === 'day') return DAY_WIDTH_DETAIL_PX;
+      const rightEl = document.getElementById('rightPane');
+      const avail = Math.max(360, (rightEl ? rightEl.clientWidth : 640) - 12);
+      if (dayCount <= 5) return Math.max(84, Math.floor(avail / dayCount));
+      if (dayCount <= 15) return Math.max(38, Math.floor(avail / dayCount));
+      return Math.max(25, Math.floor(avail / dayCount));
+    }
+
+    // ==================== 1. HEADER, BLOCKS, FILTERS & ACCORDION ====================
+
+    function renderConfigUI() {
+      document.getElementById('appTitle').textContent = data.config.Project_Title || 'Kế hoạch Triển khai Dự án SCP';
+      document.getElementById('appSubtitle').textContent = data.config.Project_Subtitle || '';
+      document.getElementById('kpiLeadLbl').textContent = data.config.Lead_Badge_Label || 'Đầu mối';
+      document.getElementById('kpiLeadVal').textContent = data.config.Lead_Badge_Value || '—';
+      document.getElementById('weeklyHeading').textContent = data.config.Weekly_Heading || 'Lịch họp tuần';
+      document.getElementById('weeklyGoalText').textContent = data.config.Weekly_Summary_Goal || '';
+      startDateInput.value = data.config.Default_Start_Date || '2026-12-07';
+      document.getElementById('weekendSelect').value = String(
+        Number(data.config.Weekend_Code) === Core.WEEKEND_SAT_SUN ? Core.WEEKEND_SAT_SUN : Core.WEEKEND_SUN_ONLY
+      );
+
+      const totalPhases = data.items.filter(function (x) { return x.type === 'phase'; }).length;
+      const totalTasks = data.items.filter(function (x) { return x.type === 'task'; }).length;
+      document.getElementById('kpiPhases').textContent = `${totalPhases} Nhóm · ${totalTasks} Việc`;
+      document.getElementById('kpiMilestones').textContent = `${totalPhases} Mốc ◆`;
+      document.getElementById('kpiDays').textContent = `${Core.getMaxDay(data.items)} ngày`;
+
+      const warnCount = state.warnings.length;
+      const warnPill = document.getElementById('kpiWarnPill');
+      const warnBanner = document.getElementById('warnBanner');
+      if (warnCount > 0) {
+        warnPill.style.display = 'inline-flex';
+        document.getElementById('kpiWarnVal').textContent = String(warnCount);
+        warnBanner.classList.add('show');
+        document.getElementById('warnSummaryText').textContent = `⚠ Phát hiện ${warnCount} cảnh báo lệch ngày cha–con hoặc dữ liệu lịch trình.`;
+        const wl = document.getElementById('warnList');
+        wl.innerHTML = state.warnings.map(function (w) { return `<li>${esc(w.msg)}</li>`; }).join('');
+        wl.classList.toggle('open', state.warnListOpen);
+        document.getElementById('btnToggleWarnList').textContent = state.warnListOpen ? 'Ẩn chi tiết' : 'Xem chi tiết';
+      } else {
+        warnPill.style.display = 'none';
+        warnBanner.classList.remove('show');
+      }
+    }
+
+    function renderBlocksRibbon() {
+      const container = document.getElementById('blocksLeft');
+      const list = data.blocksRef.length
+        ? data.blocksRef
+        : Array.from(new Set(data.items.flatMap(function (x) { return x.blocks || []; }))).map(function (b, i) {
+          return { Block: b, Tone: i >= 3 ? 'amber' : 'gold' };
+        });
+
+      if (state.activeBlock && !list.some(function (x) { return x.Block === state.activeBlock; })) {
+        state.activeBlock = '';
+      }
+
+      container.innerHTML = `<span class="ribbon-label">${list.length} Block trọng tâm ưu tiên:</span>` +
+        list.map(function (b, idx) {
+          const isDeep = b.Tone === 'amber' || b.Tone === 'deep' || (!b.Tone && idx >= Math.ceil(list.length / 2));
+          const activeCls = state.activeBlock === b.Block ? 'active' : '';
+          return `<button type="button" class="block-pill ${activeCls}" data-block="${esc(b.Block)}"><span class="block-dot ${isDeep ? 'deep' : ''}"></span>${esc(b.Block)}</button>`;
+        }).join('') +
+        `<button type="button" class="block-clear-btn" id="btnClearBlock" style="display:${state.activeBlock ? 'inline-block' : 'none'}">✕ Bỏ lọc Block</button>`;
+    }
+
+    function renderPeriodFilter() {
+      const seg = document.getElementById('periodSeg');
+      const periods = Core.extractUniquePeriods(data.items);
+      if (state.period !== 'all' && periods.indexOf(state.period) < 0) {
+        state.period = 'all';
+      }
+      const maxD = Core.getMaxDay(data.items);
+      seg.innerHTML =
+        `<button type="button" class="seg-btn ${state.period === 'all' ? 'active' : ''}" data-period="all">Toàn trình (${maxD}n)</button>` +
+        periods.map(function (p) {
+          return `<button type="button" class="seg-btn ${state.period === p ? 'active' : ''}" data-period="${esc(p)}">${esc(p)}</button>`;
+        }).join('');
+    }
+
+    function renderPicFilter() {
+      const sel = document.getElementById('picFilterSelect');
+      if (!sel) return;
+      const units = Core.extractUniqueUnits(data.items);
+      if (state.picFilter !== 'all' && units.indexOf(state.picFilter) < 0) {
+        state.picFilter = 'all';
+      }
+      sel.innerHTML = '<option value="all">PIC / Đơn vị: Tất cả</option>' +
+        units.map(function (u) {
+          return `<option value="${esc(u)}" ${state.picFilter === u ? 'selected' : ''}>${esc(u)}</option>`;
+        }).join('');
+    }
+
+    function renderMeetingsAccordion() {
+      const sec = document.getElementById('weeklySection');
+      const shell = document.getElementById('meetingsAccordion');
+      if (!data.meetings.length || !state.showWeeklyBar) {
+        sec.classList.add('hidden');
+        return;
+      }
+      sec.classList.remove('hidden');
+
+      const colsCount = Math.min(4, Math.max(1, data.meetings.length));
+      shell.style.gridTemplateColumns = `repeat(${colsCount}, minmax(0, 1fr))`;
+
+      const allOpen = data.meetings.every(function (m) { return state.openMeetingIds.has(m.id); });
+      document.getElementById('btnExpandAllMeetings').textContent = allOpen ? 'Thu gọn' : 'Mở tất cả';
+
+      shell.innerHTML = data.meetings.map(function (m) {
+        const isOpen = state.openMeetingIds.has(m.id);
+        return `
+          <div class="acc-item ${isOpen ? 'open' : ''}" data-meeting-id="${esc(m.id)}">
+            <button type="button" class="acc-trigger" data-toggle-meeting="${esc(m.id)}" aria-expanded="${isOpen ? 'true' : 'false'}">
+              <div class="acc-trigger-main">
+                <div class="acc-time-line tabular-nums">
+                  <span class="acc-dot ${m.accent === 'amber' ? 'amber' : ''}"></span>
+                  <span>${esc(m.timeLabel || 'Chưa chốt giờ')}</span>
+                </div>
+                <div class="acc-title" title="${esc(m.sessionTitle)}">${esc(m.sessionTitle)}</div>
+              </div>
+              <svg class="acc-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+              </svg>
+            </button>
+            <div class="acc-panel">
+              <div class="acc-content">
+                <div><span class="acc-meta-lbl">PIC:</span> ${esc(m.pic || '—')}</div>
+                <div><span class="acc-meta-lbl">Phối hợp:</span> ${esc(m.supportUnits || '—')}</div>
+                <div><span class="acc-meta-lbl">Mục tiêu / Đầu ra:</span> ${esc(m.deliverableGoal || '—')}</div>
+                <div class="acc-footer-links">
+                  ${m.wbsLink ? `<button type="button" class="acc-link" data-jump-wbs="${esc(m.wbsLink)}">Chi tiết WBS ${esc(m.wbsLink)} ›</button>` : '<span></span>'}
+                  <button type="button" class="acc-link subtle" data-edit-meeting="${esc(m.id)}">Sửa</button>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // ==================== 2. MAIN GANTT RENDER ENGINE ====================
+
+    function renderAll(extraImportWarnings) {
+      const computed = Core.recomputeScheduleAndValidate(data, extraImportWarnings);
+      state.warnings = computed.warnings;
+      state.rowWarningsMap = computed.rowWarningsMap;
+
+      renderConfigUI();
+      renderBlocksRibbon();
+      renderPeriodFilter();
+      renderPicFilter();
+      renderMeetingsAccordion();
+
+      const rows = Core.getVisibleRows(data.items, state);
+      const cols = getActiveCols();
+      const totalTableW = cols.reduce(function (s, c) { return s + c.width; }, 0);
+      const range = Core.getPeriodRange(data.items, state.period);
+      const startDay = range.startDay;
+      const endDay = range.endDay;
+      const dayCount = Math.max(1, endDay - startDay + 1);
+      const dw = getDayWidth(dayCount);
+      const totalGanttW = dayCount * dw;
+
+      // Left Frozen Header
+      const leftHeader = document.getElementById('leftHeader');
+      leftHeader.style.width = `${totalTableW}px`;
+      leftHeader.innerHTML = cols.map(function (c) {
+        return `<div class="th-cell ${c.align === 'center' ? 'center' : ''}" style="width:${c.width}px"><span class="cell-ellipsis">${esc(c.label)}</span></div>`;
+      }).join('');
+
+      // Left Frozen Body
+      if (!rows.length) {
+        leftBody.innerHTML = '<div style="padding:32px;text-align:center;color:#5A5854;">Không có hạng mục nào khớp bộ lọc hiện tại.</div>';
+      } else {
+        leftBody.innerHTML = `<div style="width:${totalTableW}px">` + rows.map(function (item) {
+          const selCls = state.selectedWbs === item.wbs ? 'is-selected' : '';
+          const rowWarns = state.rowWarningsMap.get(item.wbs) || [];
+          if (item.type === 'phase') {
+            const isCol = state.collapsed.has(item.wbs);
+            const isDraft = item.styleType === 'Dự kiến' || item.priority === 'Dự kiến';
+            return `
+              <div class="left-phase-row ${isDraft ? 'is-p2' : ''} ${selCls}" data-wbs="${esc(item.wbs)}" data-type="phase">
+                <div class="phase-title-wrap">
+                  <span class="chevron">${isCol ? '▶' : '▼'}</span>
+                  <span class="phase-wbs tabular-nums">Nhóm ${esc(item.wbs)}</span>
+                  <span class="phase-name" title="${esc(item.name)}">${esc(item.name)}</span>
+                  ${rowWarns.length ? `<span class="warn-badge-inline" title="${esc(rowWarns.join(' | '))}">⚠ Lệch ngày</span>` : ''}
+                  <span class="phase-badge tabular-nums">${esc(fmtRange(item.effStart, item.effEnd))}</span>
+                </div>
+              </div>`;
+          }
+          const cells = cols.map(function (c) {
+            let val = '';
+            if (c.key === 'wbs') {
+              val = `<span class="tabular-nums" style="font-size:calc(13px * var(--text-scale));font-weight:500;color:#5A5854;">${esc(item.wbs)}</span>`;
+            } else if (c.key === 'name') {
+              const star = item.priority === 'Đường găng' ? '<span style="color:#D99B26;margin-right:4px;">★</span>' : '';
+              const warnMark = rowWarns.length ? `<span style="color:#8C4A08;margin-left:4px;" title="${esc(rowWarns.join(' | '))}">⚠</span>` : '';
+              val = `<div class="task-name-clamp" title="${esc(item.name)}">${star}${esc(item.name)}${warnMark}</div>`;
+            } else if (c.key === 'pic') {
+              val = `<div class="sub-clamp" style="color:#1D1D1F;" title="${esc(item.pic)}">${esc(item.pic || '—')}</div>`;
+            } else if (c.key === 'support') {
+              val = `<div class="sub-clamp" style="color:#5A5854;" title="${esc(item.support)}">${esc(item.support || '—')}</div>`;
+            } else if (c.key === 'deliverable') {
+              val = `<div class="sub-clamp" title="${esc(item.deliverable)}">${esc(item.deliverable || '—')}</div>`;
+            } else if (c.key === 'compartment') {
+              val = `<span class="cell-ellipsis" style="color:#5A5854;" title="${esc(item.compartment)}">${esc(item.compartment || '—')}</span>`;
+            } else if (c.key === 'priority') {
+              const isDraft = item.styleType === 'Dự kiến' || item.priority === 'Dự kiến';
+              const pCls = item.priority === 'Đường găng' ? 'crit' : (item.priority === 'Cao' ? 'high' : (isDraft ? 'draft' : 'med'));
+              val = `<span class="pill-tag ${pCls}">${esc(item.priority)}</span>`;
+            } else if (c.key === 'range') {
+              val = `<span class="tabular-nums" style="color:#5A5854;font-size:calc(12px * var(--text-scale));">${esc(fmtRange(item.effStart, item.effEnd))}</span>`;
+            } else if (c.key === 'deps') {
+              val = `<span class="tabular-nums" style="color:#7A7772;">${(item.validDeps || []).length ? esc(item.validDeps.join(', ')) : '—'}</span>`;
+            }
+            return `<div class="td-cell ${c.align === 'center' ? 'center' : ''}" style="width:${c.width}px">${val}</div>`;
+          }).join('');
+          return `<div class="left-task-row ${selCls}" data-wbs="${esc(item.wbs)}" data-type="task">${cells}</div>`;
+        }).join('') + '</div>';
+      }
+
+      // Right 2-Tier Frozen Header
+      const milestoneDays = new Set(data.items.filter(function (x) { return x.type === 'phase'; }).map(function (x) { return x.effEnd; }));
+      const daysPerWeek = Number(data.config.Weekend_Code) === Core.WEEKEND_SAT_SUN ? 5 : 6;
+      const ganttHeader = document.getElementById('ganttHeader');
+      ganttHeader.style.width = `${totalGanttW}px`;
+
+      let topHtml = '<div class="gantt-hdr-top tabular-nums">';
+      let cur = startDay;
+      while (cur <= endDay) {
+        const wk = Math.ceil(cur / daysPerWeek);
+        const wkEnd = Math.min(wk * daysPerWeek, endDay);
+        const span = wkEnd - cur + 1;
+        const ds = Core.getWorkingDate(cur, data.config, data.holidays);
+        const de = Core.getWorkingDate(wkEnd, data.config, data.holidays);
+        const rangeLbl = state.timeScale === 'calendar' ? `${Core.fmtDDMM(ds)}–${Core.fmtDDMM(de)}` : `T+${cur}–${wkEnd}`;
+        const label = span * dw >= 150 ? `Tuần ${wk} (${rangeLbl})` : (span * dw >= 68 ? `T${wk} (${Core.fmtDDMM(ds)})` : `T${wk}`);
+        topHtml += `<div class="gantt-hdr-week ${wk === 1 ? 'w1' : ''}" style="width:${span * dw}px">${esc(label)}</div>`;
+        cur = wkEnd + 1;
+      }
+      topHtml += '</div>';
+
+      let botHtml = '<div class="gantt-hdr-bottom tabular-nums">';
+      for (let d = startDay; d <= endDay; d++) {
+        const isW1 = d <= daysPerWeek;
+        const isMs = milestoneDays.has(d);
+        const dt = Core.getWorkingDate(d, data.config, data.holidays);
+        const dow = Core.VN_DOW[dt.getUTCDay()];
+        let inner;
+        if (state.timeScale === 'calendar') {
+          const dateTxt = dw >= 38 ? Core.fmtDDMM(dt) : `${dt.getUTCDate()}/${dt.getUTCMonth() + 1}`;
+          inner = `<span class="day-dow">${esc(dow)}</span><span>${esc(dateTxt)}</span>${isMs ? '<span class="ms-tiny">◆</span>' : ''}`;
+        } else {
+          const relTxt = dw >= 38 ? `T+${d}` : `${d}`;
+          inner = `<span>${esc(relTxt)}</span>${isMs ? '<span class="ms-tiny">◆</span>' : ''}`;
+        }
+        botHtml += `<div class="gantt-hdr-day ${isW1 ? 'w1' : ''} ${isMs ? 'is-ms' : ''}" style="width:${dw}px" title="${esc(fmtRangeLong(d, d))}">${inner}</div>`;
+      }
+      botHtml += '</div>';
+      ganttHeader.innerHTML = topHtml + botHtml;
+
+      // Right Grid, Bars, Milestones, Gate Lines & SVG Arrows
+      const ganttGrid = document.getElementById('ganttGrid');
+      let totalH = 0;
+      const coords = new Map();
+      rows.forEach(function (item) {
+        const h = item.type === 'phase' ? Core.PHASE_ROW_HEIGHT : Core.TASK_ROW_HEIGHT;
+        const x1 = (item.effStart - startDay) * dw + 3;
+        const x2 = (item.effEnd - startDay + 1) * dw - 3;
+        coords.set(item.wbs, { x1, x2, y: totalH + h / 2, h });
+        totalH += h;
+      });
+
+      ganttGrid.style.width = `${totalGanttW}px`;
+      ganttGrid.style.height = `${Math.max(totalH + 20, 220)}px`;
+
+      let bgHtml = '<div style="position:absolute;inset:0;pointer-events:none;z-index:1;">';
+      for (let d = startDay; d <= endDay; d++) {
+        const left = (d - startDay) * dw;
+        const bg = d <= daysPerWeek ? '#FFFDF9' : '#FFFFFF';
+        bgHtml += `<div style="position:absolute;top:0;bottom:0;left:${left}px;width:${dw}px;background:${bg};border-right:1px solid #F1ECE4;"></div>`;
+      }
+      bgHtml += '</div>';
+
+      // Dynamic vertical gate lines
+      let bndHtml = '';
+      const drawnGateDays = new Set();
+      data.items.forEach(function (it) {
+        if (!it.showGateLine) return;
+        const gd = it.effEnd;
+        if (gd < startDay || gd >= endDay || drawnGateDays.has(gd)) return;
+        drawnGateDays.add(gd);
+        const bx = (gd - startDay + 1) * dw;
+        const shortLbl = it.milestone ? it.milestone.split(':')[0] : `Mốc ${it.wbs}`;
+        const datePart = state.timeScale === 'calendar' ? Core.fmtDDMM(Core.getWorkingDate(gd, data.config, data.holidays)) : `T+${gd}`;
+        bndHtml += `<div class="bnd-line" style="left:${bx}px;"><span class="bnd-pill">${esc(shortLbl)} · ${esc(datePart)}</span></div>`;
+      });
+
+      const rowsHtml = rows.map(function (item) {
+        const selCls = state.selectedWbs === item.wbs ? 'is-selected' : '';
+        const left = (item.effStart - startDay) * dw + 3;
+        const width = Math.max((item.effEnd - item.effStart + 1) * dw - 6, 18);
+        const isDraft = item.styleType === 'Dự kiến' || item.priority === 'Dự kiến';
+
+        if (item.type === 'phase') {
+          const msX = (item.effEnd - startDay + 1) * dw - 2;
+          const lblLeft = msX + 14;
+          const shortMs = item.milestone ? item.milestone.split(':')[0] : '';
+          return `
+            <div class="gantt-phase-row ${isDraft ? 'is-p2' : ''} ${selCls}" data-wbs="${esc(item.wbs)}" data-type="phase">
+              <div class="phase-bar ${isDraft ? 'p2' : ''}" style="left:${left}px;width:${width}px;"></div>
+              <div class="ms-diamond" data-wbs="${esc(item.wbs)}" style="left:${msX}px;" title="${esc(item.milestone)}"></div>
+              ${lblLeft + 95 < totalGanttW ? `<span class="ms-inline-label tabular-nums" style="left:${lblLeft}px;">${esc(shortMs)}</span>` : ''}
+            </div>`;
+        }
+        let barCls = 'med';
+        if (isDraft) barCls = 'draft';
+        else if (item.priority === 'Đường găng') barCls = 'crit';
+        else if (item.priority === 'Cao') barCls = 'high';
+
+        const star = item.priority === 'Đường găng' ? '<span class="star-gold">★</span>' : '';
+        const barText = width >= 68 ? `${star}${esc(fmtRange(item.effStart, item.effEnd))}` : (item.priority === 'Đường găng' ? '★' : '');
+
+        return `
+          <div class="gantt-task-row ${selCls}" data-wbs="${esc(item.wbs)}" data-type="task">
+            <div class="task-bar ${barCls} tabular-nums" data-wbs="${esc(item.wbs)}" style="left:${left}px;width:${width}px;">${barText}</div>
+          </div>`;
+      }).join('');
+
+      // SVG Dependency Layer
+      let svgHtml = '';
+      if (state.depMode !== 'none') {
+        const paths = [];
+        rows.forEach(function (item) {
+          if (item.type !== 'task' || !(item.validDeps || []).length) return;
+          const tgt = coords.get(item.wbs);
+          if (!tgt) return;
+          item.validDeps.forEach(function (depWbs) {
+            const src = coords.get(depWbs);
+            if (!src) return;
+            const srcItem = data.items.find(function (x) { return x.wbs === depWbs; });
+            const isCritEdge = item.priority === 'Đường găng' && srcItem && srcItem.priority === 'Đường găng';
+            if (state.depMode === 'crit' && !isCritEdge) return;
+
+            const x1 = src.x2;
+            const y1 = src.y;
+            const x2 = tgt.x1;
+            const y2 = tgt.y;
+            const isOverlap = srcItem && item.effStart >= srcItem.effStart && item.effStart <= srcItem.effEnd;
+            let d = '';
+            let dashAttr = '';
+            if (x2 >= x1 + 6) {
+              const midX = x1 + 8;
+              d = `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2 - 3} ${y2}`;
+            } else if (isOverlap) {
+              const dropX = Math.max(src.x1 + 8, Math.min(src.x2 - 6, x2 + 10));
+              const sy = y2 > y1 ? y1 + 14 : y1 - 14;
+              const ty = y2 > y1 ? y2 - 16 : y2 + 16;
+              d = `M ${dropX} ${sy} L ${dropX} ${ty}`;
+              dashAttr = ' stroke-dasharray="4 3"';
+            } else {
+              const dropY = y2 > y1 ? y1 + 18 : y1 - 18;
+              d = `M ${x1} ${y1} L ${x1 + 8} ${y1} L ${x1 + 8} ${dropY} L ${x2 - 9} ${dropY} L ${x2 - 9} ${y2} L ${x2 - 3} ${y2}`;
+            }
+            const stroke = isCritEdge ? '#C88A1E' : (isOverlap ? '#B9976B' : '#CFC6B8');
+            const sw = isCritEdge ? '1.5' : '1.25';
+            paths.push(`<path class="dep-path" data-src="${esc(depWbs)}" data-tgt="${esc(item.wbs)}" data-overlap="${isOverlap ? '1' : '0'}" d="${d}" fill="none" stroke="${stroke}" stroke-width="${sw}"${dashAttr} marker-end="url(#arrAmber)" />`);
+          });
+        });
+
+        svgHtml = `
+          <svg id="depSvg" style="position:absolute;top:0;left:0;width:${totalGanttW}px;height:${Math.max(totalH, 220)}px;pointer-events:none;z-index:4;">
+            <defs>
+              <marker id="arrAmber" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M 0 1 L 8 5 L 0 9 z" fill="#C88A1E" />
+              </marker>
+              <marker id="arrActive" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 8 5 L 0 9 z" fill="#9A5A17" />
+              </marker>
+            </defs>
+            ${paths.join('')}
+          </svg>`;
+      }
+
+      ganttGrid.innerHTML = bgHtml + svgHtml + rowsHtml + bndHtml;
+      bindRowEvents();
+    }
+
+    // ==================== 3. HOVER, TOOLTIP & DRAWER ====================
+
+    function clearHover() {
+      document.querySelectorAll('.is-hovered').forEach(function (el) { el.classList.remove('is-hovered'); });
+      document.querySelectorAll('.is-connected').forEach(function (el) { el.classList.remove('is-connected'); });
+      document.querySelectorAll('.is-connected-bar').forEach(function (el) { el.classList.remove('is-connected-bar'); });
+      document.querySelectorAll('.dep-path').forEach(function (p) {
+        const tgtItem = data.items.find(function (x) { return x.wbs === p.dataset.tgt; });
+        const srcItem = data.items.find(function (x) { return x.wbs === p.dataset.src; });
+        const isCrit = tgtItem && srcItem && tgtItem.priority === 'Đường găng' && srcItem.priority === 'Đường găng';
+        const isOv = p.dataset.overlap === '1';
+        p.setAttribute('stroke', isCrit ? '#C88A1E' : (isOv ? '#B9976B' : '#CFC6B8'));
+        p.setAttribute('stroke-width', isCrit ? '1.5' : '1.25');
+        p.setAttribute('marker-end', 'url(#arrAmber)');
+      });
+    }
+
+    function applyHover(wbs) {
+      clearHover();
+      const connected = Core.getConnectedSet(data.items, wbs);
+      document.querySelectorAll(`[data-wbs="${CSS.escape(wbs)}"]`).forEach(function (el) {
+        if (el.classList.contains('left-phase-row') || el.classList.contains('left-task-row') ||
+            el.classList.contains('gantt-phase-row') || el.classList.contains('gantt-task-row')) {
+          el.classList.add('is-hovered');
+        }
+      });
+      connected.forEach(function (cw) {
+        document.querySelectorAll(`[data-wbs="${CSS.escape(cw)}"]`).forEach(function (el) {
+          if (el.classList.contains('left-task-row') || el.classList.contains('gantt-task-row')) {
+            el.classList.add('is-connected');
+          }
+          if (el.classList.contains('task-bar')) {
+            el.classList.add('is-connected-bar');
+          }
+        });
+      });
+      document.querySelectorAll('.dep-path').forEach(function (p) {
+        if (p.dataset.src === wbs || p.dataset.tgt === wbs) {
+          p.setAttribute('stroke', '#9A5A17');
+          p.setAttribute('stroke-width', '2.2');
+          p.setAttribute('marker-end', 'url(#arrActive)');
+        }
+      });
+    }
+
+    function moveTooltip(e) {
+      const pad = 14;
+      let x = e.clientX + pad;
+      let y = e.clientY + pad;
+      const r = tooltip.getBoundingClientRect();
+      if (x + r.width > window.innerWidth - 10) x = e.clientX - r.width - pad;
+      if (y + r.height > window.innerHeight - 10) y = e.clientY - r.height - pad;
+      tooltip.style.left = `${Math.max(8, x)}px`;
+      tooltip.style.top = `${Math.max(8, y)}px`;
+    }
+
+    function showTooltip(e, wbs) {
+      const item = data.items.find(function (x) { return x.wbs === wbs; });
+      if (!item) return;
+      tooltip.innerHTML = `
+        <div class="tt-head tabular-nums">
+          <span>${item.type === 'phase' ? 'Nhóm ' + esc(item.wbs) : 'WBS ' + esc(item.wbs)} · ${esc(item.compartment)}</span>
+          <span>${esc(fmtRange(item.effStart, item.effEnd))}</span>
+        </div>
+        <div class="tt-title">${esc(item.name)}</div>
+        <div class="tt-row tabular-nums"><span>Lịch trình:</span> ${esc(fmtRangeLong(item.effStart, item.effEnd))} (${item.effEnd - item.effStart + 1} ngày)</div>
+        <div class="tt-row"><span>PIC:</span> ${esc(item.pic || '—')}</div>
+        <div class="tt-row"><span>Phối hợp:</span> ${esc(item.support || '—')}</div>
+        <div class="tt-row"><span>Đầu ra:</span> ${esc(item.deliverable || '—')}</div>
+        ${item.milestone ? `<div class="tt-row" style="color:#F4C430;margin-top:5px;">◆ ${esc(item.milestone)}</div>` : ''}`;
+      tooltip.style.display = 'block';
+      moveTooltip(e);
+    }
+
+    function hideTooltip() {
+      tooltip.style.display = 'none';
+    }
+
+    function bindRowEvents() {
+      document.querySelectorAll('.left-phase-row, .gantt-phase-row').forEach(function (el) {
+        const wbs = el.dataset.wbs;
+        el.addEventListener('mouseenter', function () { applyHover(wbs); });
+        el.addEventListener('mouseleave', function () { clearHover(); hideTooltip(); });
+        el.addEventListener('click', function (e) {
+          if (e.target.classList.contains('ms-diamond') || e.target.classList.contains('warn-badge-inline')) {
+            openDrawer(wbs);
+            return;
+          }
+          if (state.collapsed.has(wbs)) state.collapsed.delete(wbs);
+          else state.collapsed.add(wbs);
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('.left-task-row, .gantt-task-row').forEach(function (el) {
+        const wbs = el.dataset.wbs;
+        el.addEventListener('mouseenter', function () { applyHover(wbs); });
+        el.addEventListener('mouseleave', function () { clearHover(); hideTooltip(); });
+        el.addEventListener('click', function () { openDrawer(wbs); });
+      });
+
+      document.querySelectorAll('.task-bar, .ms-diamond').forEach(function (el) {
+        const wbs = el.dataset.wbs;
+        el.addEventListener('mouseenter', function (e) { showTooltip(e, wbs); });
+        el.addEventListener('mousemove', function (e) { moveTooltip(e); });
+        el.addEventListener('mouseleave', hideTooltip);
+      });
+    }
+
+    function showDrawerShell() {
+      drawerBackdrop.style.display = 'block';
+      drawerPanel.setAttribute('aria-hidden', 'false');
+      requestAnimationFrame(function () { drawerPanel.classList.add('open'); });
+    }
+
+    function openDrawer(wbs) {
+      hideTooltip();
+      state.selectedWbs = wbs;
+      state.selectedMeetingId = null;
+      state.drawerMode = 'view';
+      renderDrawer();
+      showDrawerShell();
+      renderAll();
+    }
+
+    function openMeetingDrawer(meetingId) {
+      hideTooltip();
+      state.selectedWbs = null;
+      state.selectedMeetingId = meetingId;
+      state.drawerMode = meetingId ? 'meeting-edit' : 'meeting-add';
+      renderDrawer();
+      showDrawerShell();
+    }
+
+    function openAddTaskDrawer() {
+      hideTooltip();
+      state.selectedWbs = null;
+      state.selectedMeetingId = null;
+      state.drawerMode = 'task-add';
+      renderDrawer();
+      showDrawerShell();
+    }
+
+    function closeDrawer() {
+      drawerPanel.classList.remove('open');
+      drawerPanel.setAttribute('aria-hidden', 'true');
+      setTimeout(function () { drawerBackdrop.style.display = 'none'; }, 180);
+      state.selectedWbs = null;
+      state.selectedMeetingId = null;
+      state.drawerMode = 'view';
+      renderAll();
+    }
+
+    function renderDrawer() {
+      const body = document.getElementById('dpBody');
+
+      // Meeting Add / Edit
+      if (state.drawerMode === 'meeting-add' || state.drawerMode === 'meeting-edit') {
+        const existing = state.drawerMode === 'meeting-edit'
+          ? data.meetings.find(function (m) { return m.id === state.selectedMeetingId; })
+          : null;
+        document.getElementById('dpCrumb').textContent = 'Lịch họp tuần (Weekly_Meetings)';
+        document.getElementById('dpTitle').textContent = existing ? 'Chỉnh sửa lịch họp' : 'Thêm buổi họp mới';
+        body.innerHTML = `
+          <form id="meetingForm" style="display:flex;flex-direction:column;gap:13px;">
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Thời gian (Time_Label)</div>
+                <input id="mTime" type="text" required class="edit-field" placeholder="VD: Tối T2 · 07/12" value="${esc(existing ? existing.timeLabel : '')}" />
+              </div>
+              <div>
+                <div class="dp-label">Liên kết WBS (WBS_Link)</div>
+                <input id="mWbs" type="text" class="edit-field tabular-nums" placeholder="VD: 1.1" value="${esc(existing ? existing.wbsLink : '')}" />
+              </div>
+            </div>
+            <div>
+              <div class="dp-label">Tiêu đề buổi họp (Session_Title)</div>
+              <input id="mTitle" type="text" required class="edit-field" value="${esc(existing ? existing.sessionTitle : '')}" />
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">PIC (Chủ trì)</div>
+                <input id="mPic" type="text" class="edit-field" placeholder="VD: Tiểu ban Số hóa" value="${esc(existing ? existing.pic : '')}" />
+              </div>
+              <div>
+                <div class="dp-label">Phối hợp (Support_Units)</div>
+                <input id="mSupport" type="text" class="edit-field" placeholder="VD: Ban Dự án, Ban Thư ký" value="${esc(existing ? existing.supportUnits : '')}" />
+              </div>
+            </div>
+            <div>
+              <div class="dp-label">Mục tiêu / Đầu ra (Deliverable_Goal)</div>
+              <textarea id="mGoal" rows="3" class="edit-field">${esc(existing ? existing.deliverableGoal : '')}</textarea>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+              ${existing ? '<button type="button" class="action-btn" id="btnDeleteMeeting">Xóa lịch họp</button>' : '<span></span>'}
+              <div style="display:flex;gap:10px;">
+                <button type="button" class="action-btn" id="btnCancelMeeting">Hủy</button>
+                <button type="submit" class="action-btn primary">Lưu lịch họp</button>
+              </div>
+            </div>
+          </form>`;
+        document.getElementById('btnCancelMeeting').addEventListener('click', closeDrawer);
+        if (existing) {
+          document.getElementById('btnDeleteMeeting').addEventListener('click', function () {
+            data.meetings = data.meetings.filter(function (m) { return m.id !== existing.id; });
+            state.openMeetingIds.delete(existing.id);
+            closeDrawer();
+            showToast('Đã xóa lịch họp khỏi danh sách');
+          });
+        }
+        document.getElementById('meetingForm').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const payload = {
+            id: existing ? existing.id : 'm_' + Date.now(),
+            timeLabel: document.getElementById('mTime').value.trim(),
+            wbsLink: document.getElementById('mWbs').value.trim(),
+            sessionTitle: document.getElementById('mTitle').value.trim(),
+            pic: document.getElementById('mPic').value.trim(),
+            supportUnits: document.getElementById('mSupport').value.trim(),
+            deliverableGoal: document.getElementById('mGoal').value.trim(),
+            accent: existing ? existing.accent : 'gold',
+          };
+          if (existing) {
+            const idx = data.meetings.findIndex(function (m) { return m.id === existing.id; });
+            if (idx >= 0) data.meetings[idx] = payload;
+            showToast('Đã cập nhật lịch họp');
+          } else {
+            data.meetings.push(payload);
+            state.openMeetingIds.add(payload.id);
+            showToast('Đã thêm lịch họp mới');
+          }
+          closeDrawer();
+        });
+        return;
+      }
+
+      // Add New Task
+      if (state.drawerMode === 'task-add') {
+        const phases = data.items.filter(function (x) { return x.type === 'phase'; });
+        document.getElementById('dpCrumb').textContent = 'Thêm hạng mục mới (Gantt_Database)';
+        document.getElementById('dpTitle').textContent = 'Tạo hạng mục công việc mới';
+        body.innerHTML = `
+          <form id="addTaskForm" style="display:flex;flex-direction:column;gap:13px;">
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Thuộc Nhóm cha</div>
+                <select id="ntParent" class="edit-field">
+                  ${phases.map(function (p) { return `<option value="${esc(p.wbs)}">Nhóm ${esc(p.wbs)} · ${esc(p.name.slice(0, 32))}</option>`; }).join('')}
+                </select>
+              </div>
+              <div>
+                <div class="dp-label">Mã WBS mới</div>
+                <input id="ntWbs" type="text" required class="edit-field tabular-nums" placeholder="VD: 3.5" />
+              </div>
+            </div>
+            <div>
+              <div class="dp-label">Tên hạng mục (Động từ + Đối tượng)</div>
+              <textarea id="ntName" rows="2" required class="edit-field" placeholder="VD: Rà soát biểu mẫu đơn giá chuẩn"></textarea>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">PIC (Chủ trì)</div>
+                <input id="ntPic" type="text" class="edit-field" placeholder="VD: Tiểu ban Số hóa" />
+              </div>
+              <div>
+                <div class="dp-label">Phối hợp (Support_Units)</div>
+                <input id="ntSupport" type="text" class="edit-field" placeholder="VD: Khối XD, Ban Thư ký" />
+              </div>
+            </div>
+            <div>
+              <div class="dp-label">Sản phẩm đầu ra (Deliverable)</div>
+              <textarea id="ntDeliv" rows="2" class="edit-field"></textarea>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Ngày bắt đầu (T+x)</div>
+                <input id="ntStart" type="number" min="1" max="120" class="edit-field tabular-nums" value="6" />
+              </div>
+              <div>
+                <div class="dp-label">Ngày kết thúc (T+x)</div>
+                <input id="ntEnd" type="number" min="1" max="120" class="edit-field tabular-nums" value="8" />
+              </div>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Mức ưu tiên</div>
+                <select id="ntPriority" class="edit-field">
+                  <option value="Đường găng">Đường găng</option>
+                  <option value="Cao" selected>Cao</option>
+                  <option value="Trung bình">Trung bình</option>
+                  <option value="Dự kiến">Dự kiến</option>
+                </select>
+              </div>
+              <div>
+                <div class="dp-label">Phụ thuộc (WBS cách dấu phẩy)</div>
+                <input id="ntDeps" type="text" class="edit-field tabular-nums" placeholder="VD: 2.3" />
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
+              <button type="button" class="action-btn" id="btnCancelAddTask">Hủy</button>
+              <button type="submit" class="action-btn primary">Thêm hạng mục</button>
+            </div>
+          </form>`;
+        document.getElementById('btnCancelAddTask').addEventListener('click', closeDrawer);
+        document.getElementById('addTaskForm').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const parentWbs = document.getElementById('ntParent').value;
+          const newWbs = document.getElementById('ntWbs').value.trim();
+          if (!newWbs || data.items.some(function (x) { return x.wbs === newWbs; })) {
+            showToast('Mã WBS bị trùng hoặc trống. Vui lòng nhập mã khác.', true);
+            return;
+          }
+          const parentObj = data.items.find(function (x) { return x.wbs === parentWbs; });
+          const s = Math.max(1, parseInt(document.getElementById('ntStart').value, 10) || 1);
+          const en = Math.max(s, parseInt(document.getElementById('ntEnd').value, 10) || s);
+          const pri = document.getElementById('ntPriority').value;
+          const newItem = {
+            wbs: newWbs,
+            parent: parentWbs,
+            type: 'task',
+            period: parentObj ? parentObj.period : 'Kế hoạch chính',
+            name: document.getElementById('ntName').value.trim(),
+            compartment: parentObj ? parentObj.compartment : 'Liên tiểu ban',
+            layers: 'Nội bộ · Pháp lý · DVDC',
+            start: s,
+            end: en,
+            startDateOverride: '',
+            endDateOverride: '',
+            autoRollup: false,
+            mode: 'Song song',
+            priority: pri,
+            styleType: pri === 'Dự kiến' ? 'Dự kiến' : 'Chính thức',
+            showGateLine: false,
+            deps: document.getElementById('ntDeps').value.split(/[,;]/).map(function (x) { return x.trim(); }).filter(Boolean),
+            blocks: Core.DEFAULT_SIX_BLOCKS.slice(),
+            milestone: '',
+            pic: document.getElementById('ntPic').value.trim(),
+            support: document.getElementById('ntSupport').value.trim(),
+            deliverable: document.getElementById('ntDeliv').value.trim(),
+            notes: '',
+          };
+          let insertIdx = data.items.length;
+          for (let i = data.items.length - 1; i >= 0; i--) {
+            if (data.items[i].parent === parentWbs || data.items[i].wbs === parentWbs) {
+              insertIdx = i + 1;
+              break;
+            }
+          }
+          data.items.splice(insertIdx, 0, newItem);
+          closeDrawer();
+          showToast(`Đã thêm hạng mục ${newWbs}`);
+        });
+        return;
+      }
+
+      // Task / Phase Inspector
+      const item = data.items.find(function (x) { return x.wbs === state.selectedWbs; });
+      if (!item) return;
+
+      document.getElementById('dpCrumb').textContent = `${item.period} · ${item.type === 'phase' ? 'Nhóm ' + item.wbs : 'WBS ' + item.wbs}`;
+      document.getElementById('dpTitle').textContent = item.name;
+
+      const rowWarns = state.rowWarningsMap.get(item.wbs) || [];
+      const upstream = (item.validDeps || []).map(function (w) {
+        return data.items.find(function (x) { return x.wbs === w; });
+      }).filter(Boolean);
+      const downstream = data.items.filter(function (x) { return (x.validDeps || []).indexOf(item.wbs) >= 0; });
+
+      if (state.drawerMode === 'view') {
+        body.innerHTML = `
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px;">
+            ${item.type === 'phase' && !item.autoRollup ? '<button type="button" class="action-btn" id="btnRollupOne">Cuộn lại ngày cha theo con</button>' : ''}
+            <button type="button" class="action-btn primary" id="btnToggleEdit">Chỉnh sửa nhanh</button>
+          </div>
+          ${rowWarns.length ? `<div class="dp-warn-box">${rowWarns.map(function (w) { return `<div>⚠ ${esc(w)}</div>`; }).join('')}</div>` : ''}
+          <div class="dp-section dp-grid">
+            <div class="dp-card"><div class="dp-label">Lịch trình thực tế</div><div class="dp-val tabular-nums">${esc(fmtRangeLong(item.effStart, item.effEnd))} · ${item.effEnd - item.effStart + 1} ngày</div></div>
+            <div class="dp-card"><div class="dp-label">Ưu tiên / Kiểu</div><div class="dp-val">${esc(item.priority)} · ${esc(item.mode)}</div></div>
+            <div class="dp-card"><div class="dp-label">Cấu phần</div><div class="dp-val">${esc(item.compartment || '—')}</div></div>
+            <div class="dp-card"><div class="dp-label">Kiến trúc 3 lớp</div><div class="dp-val">${esc(item.layers || '—')}</div></div>
+          </div>
+          <div class="dp-section"><div class="dp-label">PIC (Chủ trì)</div><div class="dp-val">${esc(item.pic || '—')}</div></div>
+          <div class="dp-section"><div class="dp-label">Phối hợp (Support_Units)</div><div class="dp-val">${esc(item.support || '—')}</div></div>
+          <div class="dp-section"><div class="dp-label">Sản phẩm đầu ra (Deliverable)</div><div class="dp-val" style="color:#5C3A1E;">${esc(item.deliverable || '—')}</div></div>
+          <div class="dp-section">
+            <div class="dp-label">Block trọng tâm liên quan</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">
+              ${(item.blocks || []).map(function (b) { return `<span class="pill-tag high">${esc(b)}</span>`; }).join('') || '<span style="color:#7A7772;">—</span>'}
+            </div>
+          </div>
+          ${item.milestone ? `<div class="dp-section"><div class="dp-label">Mốc cổng kiểm soát (Milestone)</div><div class="dp-val" style="color:#7A430D;">◆ ${esc(item.milestone)}</div></div>` : ''}
+          <div class="dp-section"><div class="dp-label">Ghi chú đồng bộ &amp; Ràng buộc</div><div class="dp-val">${esc(item.notes || '—')}</div></div>
+          <div class="dp-section">
+            <div class="dp-label">Phụ thuộc đầu vào (Upstream)</div>
+            <div>${upstream.length ? upstream.map(function (u) { return `<button type="button" class="dep-chip" data-jump="${esc(u.wbs)}">← ${esc(u.wbs)} · ${esc(u.name.slice(0, 38))}</button>`; }).join('') : '<span style="color:#7A7772;">Không có</span>'}</div>
+          </div>
+          <div class="dp-section">
+            <div class="dp-label">Mở khóa đầu ra (Downstream)</div>
+            <div>${downstream.length ? downstream.map(function (d) { return `<button type="button" class="dep-chip" data-jump="${esc(d.wbs)}">→ ${esc(d.wbs)} · ${esc(d.name.slice(0, 38))}</button>`; }).join('') : '<span style="color:#7A7772;">Không có</span>'}</div>
+          </div>`;
+
+        document.getElementById('btnToggleEdit').addEventListener('click', function () {
+          state.drawerMode = 'edit';
+          renderDrawer();
+        });
+        const btnRollOne = document.getElementById('btnRollupOne');
+        if (btnRollOne) {
+          btnRollOne.addEventListener('click', function () {
+            item.autoRollup = true;
+            item.startDateOverride = '';
+            item.endDateOverride = '';
+            renderAll();
+            renderDrawer();
+            showToast(`Đã cuộn lại ngày Nhóm ${item.wbs} theo các việc con`);
+          });
+        }
+        body.querySelectorAll('[data-jump]').forEach(function (btn) {
+          btn.addEventListener('click', function () { openDrawer(btn.dataset.jump); });
+        });
+      } else {
+        body.innerHTML = `
+          <form id="quickEditForm" style="display:flex;flex-direction:column;gap:13px;">
+            <div>
+              <div class="dp-label">Tên hạng mục (Động từ + Đối tượng)</div>
+              <textarea id="edName" rows="2" class="edit-field">${esc(item.name)}</textarea>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Ngày bắt đầu (T+x)</div>
+                <input id="edStart" type="number" min="1" max="120" class="edit-field tabular-nums" value="${item.effStart}" />
+              </div>
+              <div>
+                <div class="dp-label">Ngày kết thúc (T+x)</div>
+                <input id="edEnd" type="number" min="1" max="120" class="edit-field tabular-nums" value="${item.effEnd}" />
+              </div>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Gõ đè ngày dương lịch bắt đầu (tùy chọn)</div>
+                <input id="edStartDate" type="date" class="edit-field tabular-nums" value="${esc(item.startDateOverride || '')}" />
+              </div>
+              <div>
+                <div class="dp-label">Gõ đè ngày dương lịch kết thúc (tùy chọn)</div>
+                <input id="edEndDate" type="date" class="edit-field tabular-nums" value="${esc(item.endDateOverride || '')}" />
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#5A5854;cursor:pointer;">
+                <input id="edGateLine" type="checkbox" ${item.showGateLine ? 'checked' : ''} />
+                Vẽ đường biên mốc dọc trên Gantt
+              </label>
+              <button type="button" class="ghost-btn" id="btnClearOverrides">Xóa ngày gõ đè</button>
+            </div>
+            <div>
+              <div class="dp-label">Mức ưu tiên</div>
+              <select id="edPriority" class="edit-field">
+                <option value="Đường găng" ${item.priority === 'Đường găng' ? 'selected' : ''}>Đường găng</option>
+                <option value="Cao" ${item.priority === 'Cao' ? 'selected' : ''}>Cao</option>
+                <option value="Trung bình" ${item.priority === 'Trung bình' ? 'selected' : ''}>Trung bình</option>
+                <option value="Dự kiến" ${item.priority === 'Dự kiến' ? 'selected' : ''}>Dự kiến</option>
+                <option value="Đợt" ${item.priority === 'Đợt' ? 'selected' : ''}>Đợt</option>
+              </select>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">PIC (Chủ trì)</div>
+                <input id="edPic" type="text" class="edit-field" value="${esc(item.pic)}" />
+              </div>
+              <div>
+                <div class="dp-label">Phối hợp (Support_Units)</div>
+                <input id="edSupport" type="text" class="edit-field" value="${esc(item.support)}" />
+              </div>
+            </div>
+            <div>
+              <div class="dp-label">Sản phẩm đầu ra (Deliverable)</div>
+              <textarea id="edDeliv" rows="2" class="edit-field">${esc(item.deliverable)}</textarea>
+            </div>
+            <div>
+              <div class="dp-label">Ghi chú đồng bộ</div>
+              <textarea id="edNotes" rows="2" class="edit-field">${esc(item.notes)}</textarea>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+              ${item.type === 'task' ? '<button type="button" class="action-btn" id="btnDeleteTask">Xóa hạng mục</button>' : '<span></span>'}
+              <div style="display:flex;gap:10px;">
+                <button type="button" class="action-btn" id="btnCancelEdit">Hủy</button>
+                <button type="submit" class="action-btn primary">Lưu thay đổi</button>
+              </div>
+            </div>
+          </form>`;
+        document.getElementById('btnCancelEdit').addEventListener('click', function () {
+          state.drawerMode = 'view';
+          renderDrawer();
+        });
+        const btnDelTask = document.getElementById('btnDeleteTask');
+        if (btnDelTask) {
+          btnDelTask.addEventListener('click', function () {
+            data.items = data.items.filter(function (x) { return x.wbs !== item.wbs; });
+            closeDrawer();
+            showToast(`Đã xóa hạng mục ${item.wbs}`);
+          });
+        }
+        document.getElementById('btnClearOverrides').addEventListener('click', function () {
+          document.getElementById('edStartDate').value = '';
+          document.getElementById('edEndDate').value = '';
+        });
+        document.getElementById('quickEditForm').addEventListener('submit', function (e) {
+          e.preventDefault();
+          const newS = Math.max(1, parseInt(document.getElementById('edStart').value, 10) || item.effStart);
+          const newE = Math.max(newS, parseInt(document.getElementById('edEnd').value, 10) || item.effEnd);
+          const ovS = document.getElementById('edStartDate').value.trim();
+          const ovE = document.getElementById('edEndDate').value.trim();
+
+          if (item.type === 'phase' && (newS !== item.effStart || newE !== item.effEnd || ovS || ovE)) {
+            item.autoRollup = false;
+          }
+
+          item.name = document.getElementById('edName').value.trim() || item.name;
+          item.start = newS;
+          item.end = newE;
+          item.startDateOverride = ovS;
+          item.endDateOverride = ovE;
+          item.showGateLine = document.getElementById('edGateLine').checked;
+          item.priority = document.getElementById('edPriority').value;
+          item.styleType = item.priority === 'Dự kiến' ? 'Dự kiến' : 'Chính thức';
+          item.pic = document.getElementById('edPic').value.trim();
+          item.support = document.getElementById('edSupport').value.trim();
+          item.deliverable = document.getElementById('edDeliv').value.trim();
+          item.notes = document.getElementById('edNotes').value.trim();
+
+          state.drawerMode = 'view';
+          renderAll();
+          renderDrawer();
+          showToast(`Đã cập nhật hạng mục ${item.wbs}`);
+        });
+      }
+    }
+
+    document.getElementById('btnCloseDrawer').addEventListener('click', closeDrawer);
+    drawerBackdrop.addEventListener('click', closeDrawer);
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && drawerPanel.classList.contains('open')) {
+        closeDrawer();
+      }
+    });
+
+    // ==================== 4. ACCORDION, WARNING BANNER, SCROLL SYNC & RESIZER ====================
+
+    document.getElementById('meetingsAccordion').addEventListener('click', function (e) {
+      const jumpBtn = e.target.closest('[data-jump-wbs]');
+      if (jumpBtn) { openDrawer(jumpBtn.dataset.jumpWbs); return; }
+      const editBtn = e.target.closest('[data-edit-meeting]');
+      if (editBtn) { openMeetingDrawer(editBtn.dataset.editMeeting); return; }
+      const trig = e.target.closest('[data-toggle-meeting]');
+      if (trig) {
+        const id = trig.dataset.toggleMeeting;
+        if (state.openMeetingIds.has(id)) state.openMeetingIds.delete(id);
+        else state.openMeetingIds.add(id);
+        renderMeetingsAccordion();
+        if (state.zoom === 'fit') renderAll();
+      }
+    });
+
+    document.getElementById('btnExpandAllMeetings').addEventListener('click', function () {
+      const allOpen = data.meetings.every(function (m) { return state.openMeetingIds.has(m.id); });
+      if (allOpen) state.openMeetingIds.clear();
+      else data.meetings.forEach(function (m) { state.openMeetingIds.add(m.id); });
+      renderMeetingsAccordion();
+    });
+
+    document.getElementById('btnAddMeeting').addEventListener('click', function () { openMeetingDrawer(null); });
+
+    document.getElementById('btnToggleWeeklyBar').addEventListener('click', function () {
+      state.showWeeklyBar = !state.showWeeklyBar;
+      document.getElementById('weeklyBarToggleText').textContent = state.showWeeklyBar ? 'Ẩn lịch họp' : 'Hiện lịch họp';
+      document.getElementById('weeklyBarToggleIcon').textContent = state.showWeeklyBar ? '▴' : '▾';
+      renderMeetingsAccordion();
+      if (state.zoom === 'fit') renderAll();
+    });
+
+    document.getElementById('kpiWarnPill').addEventListener('click', function () {
+      state.warnListOpen = !state.warnListOpen;
+      renderConfigUI();
+    });
+    document.getElementById('btnToggleWarnList').addEventListener('click', function () {
+      state.warnListOpen = !state.warnListOpen;
+      renderConfigUI();
+    });
+    document.getElementById('btnAutoRollupAll').addEventListener('click', function () {
+      data.items.forEach(function (it) {
+        if (it.type === 'phase') {
+          it.autoRollup = true;
+          it.startDateOverride = '';
+          it.endDateOverride = '';
+        }
+      });
+      renderAll();
+      showToast('Đã tự động cuộn lại ngày cho tất cả các nhóm cha');
+    });
+
+    // 2-Way Vertical Scroll Sync
+    let syncing = false;
+    leftBody.addEventListener('scroll', function () {
+      if (syncing) return;
+      syncing = true;
+      rightBody.scrollTop = leftBody.scrollTop;
+      requestAnimationFrame(function () { syncing = false; });
+    });
+    rightBody.addEventListener('scroll', function () {
+      if (syncing) return;
+      syncing = true;
+      leftBody.scrollTop = rightBody.scrollTop;
+      requestAnimationFrame(function () { syncing = false; });
+    });
+
+    // Draggable Resizer
+    let isResizing = false;
+    function startResize() {
+      isResizing = true;
+      resizer.classList.add('active');
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+    }
+    function doResize(clientX) {
+      if (!isResizing) return;
+      const rect = splitContainer.getBoundingClientRect();
+      const newW = Math.max(340, Math.min(rect.width - 320, clientX - rect.left));
+      leftPane.style.width = `${newW}px`;
+      if (state.zoom === 'fit') renderAll();
+    }
+    function stopResize() {
+      if (!isResizing) return;
+      isResizing = false;
+      resizer.classList.remove('active');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    }
+    resizer.addEventListener('mousedown', startResize);
+    window.addEventListener('mousemove', function (e) { doResize(e.clientX); });
+    window.addEventListener('mouseup', stopResize);
+    resizer.addEventListener('touchstart', startResize, { passive: true });
+    window.addEventListener('touchmove', function (e) { if (isResizing && e.touches[0]) doResize(e.touches[0].clientX); }, { passive: true });
+    window.addEventListener('touchend', stopResize);
+
+    // ==================== 5. TOOLBAR, TEXT ZOOM & DYNAMIC FILTERS ====================
+
+    document.getElementById('searchInput').addEventListener('input', function (e) {
+      state.search = e.target.value;
+      renderAll();
+    });
+    document.getElementById('periodSeg').addEventListener('click', function (e) {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      state.period = btn.dataset.period;
+      renderAll();
+    });
+    document.getElementById('picFilterSelect').addEventListener('change', function (e) {
+      state.picFilter = e.target.value;
+      renderAll();
+    });
+    document.getElementById('prioritySelect').addEventListener('change', function (e) {
+      state.priority = e.target.value;
+      renderAll();
+    });
+    document.getElementById('tableModeSeg').addEventListener('click', function (e) {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      state.tableMode = btn.dataset.mode;
+      document.querySelectorAll('#tableModeSeg .seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
+      leftPane.style.width = state.tableMode === 'full' ? '64%' : '58%';
+      renderAll();
+    });
+    document.getElementById('zoomSeg').addEventListener('click', function (e) {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      state.zoom = btn.dataset.zoom;
+      document.querySelectorAll('#zoomSeg .seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
+      renderAll();
+    });
+    document.getElementById('timeScaleSeg').addEventListener('click', function (e) {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      state.timeScale = btn.dataset.scale;
+      document.querySelectorAll('#timeScaleSeg .seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
+      startDateInput.style.display = state.timeScale === 'calendar' ? 'inline-block' : 'none';
+      renderAll();
+    });
+    startDateInput.addEventListener('change', function (e) {
+      if (e.target.value) {
+        data.config.Default_Start_Date = e.target.value;
+        renderAll();
+      }
+    });
+    document.getElementById('weekendSelect').addEventListener('change', function (e) {
+      data.config.Weekend_Code = Number(e.target.value) === Core.WEEKEND_SAT_SUN ? Core.WEEKEND_SAT_SUN : Core.WEEKEND_SUN_ONLY;
+      renderAll();
+    });
+    document.getElementById('depSelect').addEventListener('change', function (e) {
+      state.depMode = e.target.value;
+      renderAll();
+    });
+
+    function applyTextScale(pct) {
+      state.textScale = Math.max(MIN_TEXT_SCALE, Math.min(MAX_TEXT_SCALE, pct));
+      document.documentElement.style.setProperty('--text-scale', (state.textScale / 100).toFixed(2));
+      document.getElementById('textScaleVal').textContent = `${state.textScale}%`;
+    }
+    document.getElementById('btnTextMinus').addEventListener('click', function () { applyTextScale(state.textScale - 5); });
+    document.getElementById('btnTextPlus').addEventListener('click', function () { applyTextScale(state.textScale + 5); });
+    document.getElementById('btnAddTask').addEventListener('click', openAddTaskDrawer);
+
+    document.getElementById('blocksRibbon').addEventListener('click', function (e) {
+      if (e.target.closest('#btnClearBlock')) {
+        state.activeBlock = '';
+        renderAll();
+        return;
+      }
+      const pill = e.target.closest('.block-pill');
+      if (pill) {
+        const blk = pill.dataset.block;
+        state.activeBlock = state.activeBlock === blk ? '' : blk;
+        renderAll();
+      }
+    });
+
+    // ==================== 6. OFFLINE 5-SHEET EXCEL & CSV IMPORT / EXPORT ====================
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
+    document.getElementById('btnExportExcel').addEventListener('click', async function () {
+      try {
+        const buf = await Xlsx.exportWorkbookBuffer(data, Core);
+        const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        downloadBlob(blob, DEFAULT_XLSX_FILENAME);
+        showToast('Đã xuất file Excel 5 sheet (.xlsx) kèm Summary_Dashboard & công thức');
+      } catch (err) {
+        const csv = Xlsx.exportCsvText(data, Core);
+        downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), DEFAULT_CSV_FILENAME);
+        showToast(`Xuất .xlsx gặp lỗi (${err.message}); đã tự chuyển sang xuất CSV UTF-8.`, true);
+      }
+    });
+
+    async function handleExcelFile(file) {
+      if (!file) return;
+      try {
+        let imported;
+        if (/\.csv$/i.test(file.name)) {
+          const text = await file.text();
+          imported = Xlsx.importCsvText(text, Core);
+        } else {
+          const buf = await file.arrayBuffer();
+          imported = await Xlsx.importWorkbookBuffer(buf, Core);
+        }
+        data.config = imported.config;
+        data.holidays = imported.holidays;
+        data.blocksRef = imported.blocksRef;
+        data.meetings = imported.meetings;
+        data.items = imported.items;
+
+        state.period = 'all';
+        state.picFilter = 'all';
+        state.activeBlock = '';
+        state.openMeetingIds.clear();
+        renderAll(imported.importWarnings);
+        showToast(`Đã nạp ${data.items.length} hạng mục & ${data.meetings.length} lịch họp từ ${file.name}`);
+      } catch (err) {
+        showToast(err && err.message ? err.message : 'Lỗi đọc file Excel. Vui lòng kiểm tra định dạng .xlsx.', true);
+      }
+    }
+
+    document.getElementById('btnImportExcel').addEventListener('click', function () { excelInput.click(); });
+    excelInput.addEventListener('change', function (e) {
+      if (e.target.files && e.target.files[0]) {
+        handleExcelFile(e.target.files[0]);
+      }
+      excelInput.value = '';
+    });
+
+    window.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      dropOverlay.style.display = 'flex';
+    });
+    window.addEventListener('dragleave', function (e) {
+      if (e.target === dropOverlay) dropOverlay.style.display = 'none';
+    });
+    window.addEventListener('drop', function (e) {
+      e.preventDefault();
+      dropOverlay.style.display = 'none';
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleExcelFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    window.addEventListener('resize', function () {
+      if (state.zoom === 'fit') renderAll();
+    });
+
+    renderAll();
+  });
+})();
