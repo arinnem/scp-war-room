@@ -1,67 +1,81 @@
 # SCP War Room – Hướng dẫn cài đặt và vận hành (Tổ Thư ký dự án SCP)
 
-## 1. Thành phần
+## 1. Thành phần (1 bộ dữ liệu chủ duy nhất)
 
 | Thành phần | Vai trò | Ai xem/sửa |
 |---|---|---|
-| Google Sheet "SCP War Room" (file chính) | Kho dữ liệu: danh mục, đầu việc, họp, điểm danh, kết luận, xác nhận, lịch | Tổ Thư ký (sửa) |
-| 3 Google Form | Nhập liệu hằng ngày, đăng ký lịch tuần, biên bản họp | Thành viên / thư ký tiểu ban (không cần đăng nhập) |
+| Google Sheet **"SCP War Room"** (file chính) | Kho dữ liệu chủ duy nhất: 5 tab Gantt chuẩn v4 (`Gantt_Database`, `Weekly_Meetings`, `Prioritized_Blocks_Ref`, `Config_Metadata`, `Summary_Dashboard`) mở rộng cột vận hành War Room + các tab quản trị (`CauHinh`, `LoaiXN`, `DM_TieuBan`, `DM_ThanhVien`, `DiemDanh`, `KetLuan`, `XacNhan`, `CapNhatNgay`) | Tổ Thư ký (sửa) |
+| 3 Google Form | Nhập liệu hằng ngày (`Gantt_Database`), đăng ký lịch tuần (`Weekly_Meetings`), biên bản họp (`DiemDanh` + `KetLuan` + `XacNhan`) | Thành viên / thư ký tiểu ban (không cần đăng nhập) |
 | Trang xác nhận (ứng dụng web Apps Script) | Người nhận email quét QR / bấm link để Xác nhận hoặc Không đồng ý | Người có link riêng |
-| File "SCP War Room – Public" | Dữ liệu đã lọc cho dashboard (không token, không email, không tên cá nhân) | Ai có link (chỉ xem) |
-| File "SCP War Room – Đóng góp thành viên" | Điểm đóng góp tuần, ghi nhận chủ động | Chỉ Ban Triển khai + Tiểu ban Thanh tra & KSRR |
-| Dashboard | https://arinnem.github.io/scp-war-room/dashboard/?sheet=ID_FILE_PUBLIC | Thành viên dự án |
+| File **"SCP War Room – Public"** | Snapshot công khai thống nhất 7 tab (`P_TongQuan`, `P_Gantt_Database`, `P_Weekly_Meetings`, `P_Prioritized_Blocks_Ref`, `P_Config_Metadata`, `P_XacNhan`, `P_TieuBan`) — không token, không email, không tên cá nhân, không `PhuTrach_MaTV`/`ThanhPhan_MaTV` | Ai có link (chỉ xem) |
+| File **"SCP War Room – Đóng góp thành viên"** | Điểm đóng góp tuần, ghi nhận chủ động | Chỉ Ban Triển khai + Tiểu ban Thanh tra & KSRR |
+| Cổng War Room / Dashboard / Gantt | `https://arinnem.github.io/scp-war-room/?sheet=ID_FILE_PUBLIC` (tự chuyển `?sheet=` sang cả `dashboard/` và `gantt/`) | Thành viên dự án |
 
 ## 2. Cài đặt (khoảng 15 phút, làm một lần)
 
-1. Tạo Google Sheet trống, đặt tên "SCP War Room".
-2. Mở Tiện ích mở rộng → Apps Script. Tạo các file và dán nội dung tương ứng trong thư mục `apps-script/`:
-   `Core.gs`, `Reports.gs`, `Qr.gs`, `Code.gs`, `Setup.gs` (file .js → dán vào file .gs cùng tên) và `Confirm.html`, `Composer.html`, `Report.html`.
-   Bật "Hiển thị tệp kê khai appsscript.json" trong Cài đặt dự án rồi dán nội dung `appsscript.json`.
-3. Chọn hàm `setup` → Chạy → cấp quyền (Sheets, Forms, Drive, gửi email). Khi xong, nhật ký hiện link 3 Form và link dashboard.
-4. Triển khai → Triển khai mới → loại "Ứng dụng web": Thực thi với tư cách "Tôi"; Ai có quyền truy cập "Bất kỳ ai". Bấm Triển khai.
-   Mỗi lần sửa mã: Quản lý các lần triển khai → Chỉnh sửa → Phiên bản mới (giữ nguyên địa chỉ web).
-5. Tải lại Google Sheet → xuất hiện menu "SCP War Room".
-6. Thay dữ liệu MẪU bằng dữ liệu thật: DM_TieuBan, DM_ThanhVien (email công ty, vai trò "Trưởng tiểu ban", cột Ban Triển khai), DauViec, Hop. Xóa các dòng mẫu.
-   Sau đó chọn menu SCP War Room → "Làm mới danh sách chọn trong Form".
+1. Tạo Google Sheet trống, đặt tên `"SCP War Room"`.
+2. Mở **Tiện ích mở rộng → Apps Script**. Tạo các file và dán nội dung tương ứng trong thư mục `apps-script/`:
+   - Script (`.gs`): `Core.gs`, `Reports.gs`, `Qr.gs`, `Code.gs`, `Setup.gs` (lấy từ file `.js` cùng tên).
+   - Giao diện (`.html`): `Confirm.html`, `Composer.html`, `Report.html`, `GanttImport.html`.
+   - Bật **"Hiển thị tệp kê khai appsscript.json"** trong Cài đặt dự án rồi dán nội dung `appsscript.json`.
+3. Chọn hàm `setup` → **Chạy** → cấp quyền (Sheets, Forms, Drive, gửi email). Khi xong:
+   - Hệ thống tự khởi tạo đủ 5 tab Gantt từ bộ mẫu chuẩn `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx` kèm công thức Google Sheets động (`WORKDAY.INTL`, `NETWORKDAYS.INTL`, `MIN`/`MAX`, `COUNTIF`).
+   - Nhật ký và tab `CauHinh` hiển thị link 3 Form, `DASHBOARD_URL` và `GANTT_URL` đã gắn sẵn `?sheet=<PUBLIC_SHEET_ID>`.
+4. **Triển khai → Triển khai mới → Ứng dụng web**: Thực thi với tư cách **"Tôi"**; Ai có quyền truy cập **"Bất kỳ ai"**. Bấm Triển khai.
+   Mỗi lần sửa mã: **Quản lý các lần triển khai → Chỉnh sửa → Phiên bản mới** (giữ nguyên địa chỉ web).
+5. Tải lại Google Sheet → xuất hiện menu **"SCP War Room"**.
+6. Thay dữ liệu MẪU bằng dữ liệu thật trong `DM_TieuBan`, `DM_ThanhVien` (email công ty, vai trò "Trưởng tiểu ban", cột Ban Triển khai), kiểm tra cột `CauPhan`, `MaTB`, `PhuTrach_MaTV` trên `Gantt_Database` và `MaTB`, `ThanhPhan_MaTV` trên `Weekly_Meetings`.
+   Sau đó chọn menu **SCP War Room → "Làm mới danh sách chọn trong Form"** và **"Cập nhật dashboard & Gantt ngay"**.
 7. Gửi thử: tạo một mã XN cho chính email của mình, dán vào Outlook (bản cài và bản web), kiểm tra ảnh QR hiển thị, quét bằng điện thoại.
 
-## 3. Nhịp vận hành
+## 3. Làm việc Offline & Nạp ngược file Excel vào Google Sheet
+
+1. **Xuất gói Offline (từ trang `/gantt/`):**
+   - Bấm **"Xuất Offline (HTML + .xlsx)"** để tải về 1 file `SCP_Gantt_Offline_YYYY-MM-DD.zip` chứa đồng thời:
+     - `SCP_Gantt_Offline_YYYY-MM-DD.html`: mở trực tiếp trên trình duyệt không cần mạng (`file://`), giữ nguyên giao diện Sun Group Warm Amber, font `SVN-Gilroy` và logo (đã nhúng base64), vẫn xem/lọc/sửa nhanh và nạp/xuất lại `.xlsx` hoặc `.zip`.
+     - `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx`: sổ làm việc Excel 5 sheet đầy đủ công thức (`Gantt_Database`, `Weekly_Meetings`, `Prioritized_Blocks_Ref`, `Config_Metadata`, `Summary_Dashboard`) để chỉnh sửa sâu trong Microsoft Excel.
+2. **Nạp ngược file `.xlsx` đã sửa offline lên Google Sheet:**
+   - Mở Google Sheet **"SCP War Room"** → menu **SCP War Room → "Nạp file .xlsx Gantt offline"** (mở sidebar bên phải).
+   - Chọn hoặc kéo-thả file `.xlsx` đã chỉnh sửa → kiểm tra bản xem trước số hạng mục/lịch họp/block → bấm **"Nạp vào Google Sheet & Cập nhật Public"**.
+   - Hệ thống ghi lại 5 tab Gantt kèm công thức động, **tự giữ nguyên** các cột vận hành hiện có (`TrangThai`, `Pct_HoanThanh`, `Link_SanPham`, `PhuTrach_MaTV`, `Ngay_HoanThanh`, `NghiemThu`, `MaXN`) theo đúng khóa `WBS` / `MaHop` (trừ khi bạn tích chọn ghi đè trạng thái), làm mới danh sách Form và tự cập nhật file `"SCP War Room – Public"` ngay lập tức.
+
+## 4. Nhịp vận hành
 
 | Khi nào | Ai | Làm gì |
 |---|---|---|
-| Trước 16:30 hằng ngày | Từng thành viên | Gửi Form "Cập nhật công việc hằng ngày" cho mỗi đầu việc đang làm |
-| Trong 24 giờ sau họp | Thư ký tiểu ban | Gửi Form "Biên bản: điểm danh và kết luận cuộc họp", chọn người cần xác nhận |
+| Trước 16:30 hằng ngày | Từng thành viên | Gửi Form "Cập nhật công việc hằng ngày" (ghi trực tiếp vào `Gantt_Database`) |
+| Trong 24 giờ sau họp | Thư ký tiểu ban | Gửi Form "Biên bản: điểm danh và kết luận cuộc họp" (cập nhật `Weekly_Meetings`, `DiemDanh`, `KetLuan`, `XacNhan`) |
 | Hằng ngày, trước 17:00 | Tổ Thư ký | Menu → Soạn email xác nhận: gửi email mới và email nhắc từ Outlook, bấm "Đã gửi từ Outlook" |
 | 17:30 hằng ngày | Tổ Thư ký | Menu → Soạn Tin nhanh hôm nay → gửi toàn ban |
-| Trước 12:00 thứ Sáu | Thư ký các tiểu ban | Gửi Form "Đăng ký lịch tuần tới" |
+| Trước 12:00 thứ Sáu | Thư ký các tiểu ban | Gửi Form "Đăng ký lịch tuần tới" (ghi vào `Weekly_Meetings`) |
 | 15:00 thứ Sáu | Hệ thống | Tự tính điểm đóng góp tuần vào file Đóng góp (trạng thái Chờ duyệt) |
 | Trước 17:00 thứ Sáu | Tổ Thư ký | Gửi Lịch tuần tới (toàn ban), Bản tin tuần (toàn ban), Báo cáo tuần (chỉ Ban Triển khai) |
 | Thứ Sáu – thứ Hai | Tiểu ban Thanh tra & KSRR | Duyệt "Đóng góp thêm", ghi nhận xét, đổi Trạng thái duyệt thành "Đã duyệt" |
-| Mỗi giờ | Hệ thống | Quét quá hạn SLA, cập nhật dữ liệu dashboard |
+| Mỗi giờ | Hệ thống | Quét quá hạn SLA, cập nhật file Public cho cả Dashboard và Gantt |
 
-## 4. Cơ chế xác nhận
+## 5. Cơ chế xác nhận
 
-- Mỗi yêu cầu có mã XN-năm-số; mỗi người cần xác nhận có một link/QR riêng (token 32 ký tự).
-- Email luôn CC scp.hub@sungroup.com.vn – đây là bằng chứng đã gửi. Giữ email trong Sent Items.
-- SLA (tab LoaiXN, tính theo ngày làm việc, trừ T7, CN và ngày trong tab NgayNghi): Kết luận họp 2 ngày, Yêu cầu nghiệp vụ 3 ngày, Nghiệm thu sản phẩm 3 ngày. Hạn là 17:00 ngày làm việc cuối, tính từ lúc bấm "Đã gửi".
+- Mỗi yêu cầu có mã `XN-năm-số`; mỗi người cần xác nhận có một link/QR riêng (token 32 ký tự).
+- Email luôn CC `scp.hub@sungroup.com.vn` – đây là bằng chứng đã gửi. Giữ email trong Sent Items.
+- SLA (tab `LoaiXN`, tính theo ngày làm việc, trừ T7, CN và ngày lễ trong `Config_Metadata` cột `Holiday_Date` / dòng `Holidays`): Kết luận họp 2 ngày, Yêu cầu nghiệp vụ 3 ngày, Nghiệm thu sản phẩm 3 ngày. Hạn là 17:00 ngày làm việc cuối, tính từ lúc bấm "Đã gửi".
 - Quá hạn không phản hồi: hệ thống ghi "Đồng ý (mặc nhiên)", kênh "Hệ thống – quá hạn SLA". Loại có cột "Cho phép mặc nhiên đồng ý" = Không thì ghi "Quá hạn – chuyển Ban GĐ dự án".
 - Còn 1 ngày làm việc: màn hình soạn email hiện thẻ "Email nhắc".
-- Sửa nội dung sau khi gửi: chọn dòng trong XacNhan (đã sửa cột Nội dung) → menu "Hủy và tạo phiên bản mới" → link cũ hết hiệu lực → gửi email mới.
+- Sửa nội dung sau khi gửi: chọn dòng trong `XacNhan` (đã sửa cột Nội dung) → menu "Hủy và tạo phiên bản mới" → link cũ hết hiệu lực → gửi email mới.
 - Người nhận trả lời email thay vì bấm link: chọn dòng → menu "Ghi nhận xác nhận qua email (Cách 3)" → dán tiêu đề + thời điểm email làm bằng chứng.
-- Nghiệm thu: thành viên chọn "Hoàn thành – gửi nghiệm thu" trong Form → đầu việc chuyển "Chờ nghiệm thu" và hệ thống tạo mã XN loại NTSP cho Trưởng tiểu ban. Đồng ý → Hoàn thành; Không đồng ý → Làm lại.
+- Nghiệm thu: thành viên chọn "Hoàn thành – gửi nghiệm thu" trong Form → đầu việc trong `Gantt_Database` chuyển "Chờ nghiệm thu" và hệ thống tạo mã XN loại `NTSP` cho Trưởng tiểu ban. Đồng ý → Hoàn thành; Không đồng ý → Làm lại.
 - Quy tắc: đầu việc chưa có mã XN ở trạng thái Đồng ý / Đồng ý (mặc nhiên) thì Ban CNTT chưa triển khai.
 
-## 5. Đánh giá đóng góp (chỉ Ban Triển khai)
+## 6. Đánh giá đóng góp (chỉ Ban Triển khai)
 
-Tổng điểm = tham gia họp 30 + đúng deadline 30 + đúng sản phẩm 30 + chủ động 10 (sửa trọng số ở tab CauHinh).
+Tổng điểm = tham gia họp 30 + đúng deadline 30 + đúng sản phẩm 30 + chủ động 10 (sửa trọng số ở tab `CauHinh`).
 - Tham gia họp: Có mặt 100%, Đến muộn 70%, Vắng có phép 50%, Vắng không phép 0%.
-- Đúng deadline: tỷ lệ đầu việc và yêu cầu xác nhận đến hạn trong tuần được hoàn thành/trả lời đúng hạn (mặc nhiên = không đúng hạn).
+- Đúng deadline: tỷ lệ đầu việc (trên `Gantt_Database`) và yêu cầu xác nhận đến hạn trong tuần được hoàn thành/trả lời đúng hạn (mặc nhiên = không đúng hạn).
 - Đúng sản phẩm: tỷ lệ đầu việc được nghiệm thu "Đạt lần đầu".
 - Chủ động: mỗi ghi nhận "Đóng góp thêm" được TT&KSRR duyệt = 25 điểm, tối đa 100.
 - Chỉ số không có dữ liệu trong tuần được bỏ qua, trọng số chia lại cho các chỉ số còn lại.
 
-## 6. Lưu ý
+## 7. Lưu ý
 
-- Dashboard và file Public: ai có link đều xem được. Không đưa thông tin mật vào tiêu đề đầu việc/kết luận.
+- Dashboard, trang Gantt và file Public: ai có link đều xem được. Không đưa thông tin mật vào tiêu đề đầu việc/kết luận.
 - Email do Google gửi (dự phòng) có thể bị gắn nhãn bên ngoài hoặc vào Junk; tài khoản Google thường gửi tối đa khoảng 100 người nhận/ngày.
 - Trang xác nhận của Google Apps Script hiện dòng thông báo "ứng dụng do người dùng Google Apps Script tạo" – đây là bình thường.
