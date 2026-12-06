@@ -367,3 +367,113 @@ test('AC-30 importGanttPayload: nạp dữ liệu offline .xlsx giữ nguyên tr
   // Negative case: empty items payload must reject loudly
   assert.throws(() => g.ctx.importGanttPayload({ items: [] }), /Gantt_Database|trống|hợp lệ/i);
 });
+
+test('AC-31 setup() nâng cấp từ Google Sheet cũ: xóa 4 tab legacy (DauViec/Hop/LichTuan/NgayNghi), xóa P_DauViec/P_Lich ở Public, bổ sung GANTT_URL và giữ cấu hình cũ', () => {
+  const g = load({ now: '2026-12-07T09:00:00+07:00' });
+  // Giả lập file Google Sheet cũ đã chạy setup v1 (có tab DauViec/Hop/LichTuan/NgayNghi + CauHinh cũ chưa có GANTT_URL + file Public cũ có P_DauViec/P_Lich)
+  const oldPub = g.ctx.SpreadsheetApp.create('SCP War Room – Public (cũ)');
+  oldPub.insertSheet('P_DauViec').getRange(1, 1, 2, 2).setValues([['ma', 'ten'], ['DV-001', 'Việc cũ v1']]);
+  oldPub.insertSheet('P_Lich').getRange(1, 1, 2, 2).setValues([['ngay', 'noiDung'], ['2026-12-08', 'Họp cũ v1']]);
+
+  const legacyMaster = [
+    ['DauViec', [['Mã ĐV', 'Tên đầu việc'], ['DV-001', 'Chốt danh mục 33 luồng E2E'], ['DV-002', 'Việc cũ 2']]],
+    ['Hop', [['Mã họp', 'Tiêu đề'], ['H-OLD-01', 'Họp cũ']]],
+    ['LichTuan', [['Ngày', 'Nội dung'], ['2026-12-08', 'Lịch cũ']]],
+    ['NgayNghi', [['Ngày (YYYY-MM-DD)', 'Lý do'], ['2027-01-01', 'Tết']]],
+  ];
+  for (const [name, rows] of legacyMaster) {
+    const sh = g.main.insertSheet(name);
+    sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  }
+  const cauHinh = g.main.insertSheet('CauHinh');
+  cauHinh.getRange(1, 1, 4, 3).setValues([
+    ['Khóa', 'Giá trị', 'Ghi chú'],
+    ['HOP_THU_CHUNG', 'custom.scp@sungroup.com.vn', 'Đã chỉnh thực tế'],
+    ['DASHBOARD_URL', 'https://arinnem.github.io/scp-war-room/dashboard/?sheet=' + oldPub.getId(), 'Cũ'],
+    ['PUBLIC_SHEET_ID', oldPub.getId(), 'File Public cũ'],
+  ]);
+
+  g.ctx.setup();
+
+  // 4 tab legacy phải bị xóa khỏi file chính
+  for (const oldName of ['DauViec', 'Hop', 'LichTuan', 'NgayNghi']) {
+    assert.equal(g.sheet(oldName), null, `tab cũ ${oldName} phải được xóa khi nâng cấp`);
+  }
+  // 5 tab Gantt mới có đúng 16 hạng mục v4, không còn DV-001
+  const gdRows = g.sheet('Gantt_Database').table();
+  assert.equal(gdRows.length, 16);
+  assert.ok(!gdRows.some((r) => String(r.WBS).startsWith('DV-')), 'không được còn mã việc cũ DV-*');
+  assert.equal(gdRows.find((r) => r.WBS === '1.1').Task_Name, 'Báo cáo hiện trạng & demo số hóa');
+
+  // CauHinh phải giữ giá trị tùy chỉnh cũ VÀ tự bổ sung GANTT_URL gắn ?sheet=<PUBLIC_SHEET_ID>
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  assert.equal(cfg.HOP_THU_CHUNG, 'custom.scp@sungroup.com.vn');
+  assert.equal(cfg.PUBLIC_SHEET_ID, oldPub.getId());
+  assert.equal(cfg.GANTT_URL, 'https://arinnem.github.io/scp-war-room/gantt/?sheet=' + oldPub.getId());
+
+  // File Public cũ phải xóa P_DauViec, P_Lich và chỉ còn bộ 7 tab Public thống nhất
+  assert.equal(oldPub.getSheetByName('P_DauViec'), null, 'P_DauViec cũ phải bị xóa khỏi file Public');
+  assert.equal(oldPub.getSheetByName('P_Lich'), null, 'P_Lich cũ phải bị xóa khỏi file Public');
+  assert.equal(oldPub.getSheetByName('P_Gantt_Database').table().length, 16);
+});
+
+test('AC-32 replaceWithV4Template(): xóa sạch việc cũ + tab cũ, thay bằng bộ chuẩn v4, bảo toàn DM_ThanhVien, làm mới Form và Public', () => {
+  const g = boot();
+  // Chèn việc cũ/rác vào Gantt_Database & Weekly_Meetings, thêm lại tab legacy và sửa 1 thành viên thật
+  g.sheet('Gantt_Database').getRange(2, 1, 2, 5).setValues([
+    ['Cũ', 'DV-001', '', 'task', 'Công việc cũ cần xóa 1'],
+    ['Cũ', 'DV-002', '', 'task', 'Công việc cũ cần xóa 2'],
+  ]);
+  g.sheet('Weekly_Meetings').getRange(2, 1, 1, 3).setValues([['T2 cũ', 'DV-001', 'Họp cũ cần xóa']]);
+  g.main.insertSheet('DauViec').getRange(1, 1, 2, 2).setValues([['Mã ĐV', 'Tên'], ['DV-001', 'Rác']]);
+  g.sheet('DM_ThanhVien').put(2, 2, 'Nguyễn Văn Thật');
+
+  const cfg0 = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  const pub = g.files[cfg0.PUBLIC_SHEET_ID];
+  pub.insertSheet('P_DauViec').getRange(1, 1, 2, 2).setValues([['ma', 'ten'], ['DV-001', 'Rác Public']]);
+
+  const res = g.ctx.replaceWithV4Template();
+  assert.deepEqual(Array.from(res.removedLegacyTabs), ['DauViec']);
+  assert.equal(res.items, 16);
+  assert.equal(res.meetings, 4);
+  assert.equal(res.blocks, 6);
+  assert.equal(res.publicUpdated, true);
+
+  assert.equal(g.sheet('DauViec'), null);
+  assert.equal(pub.getSheetByName('P_DauViec'), null);
+
+  const items = g.sheet('Gantt_Database').table();
+  assert.equal(items.length, 16);
+  assert.ok(!items.some((r) => String(r.WBS).startsWith('DV-') || /cũ cần xóa/i.test(r.Task_Name)));
+  assert.equal(items.find((r) => r.WBS === '2.3').PIC, 'Tiểu Ban Thư ký');
+  assert.equal(items.find((r) => r.WBS === '4.2').Task_Name, 'Dev, test & chạy thử nghiệm theo kế hoạch từng block');
+
+  const meetings = g.sheet('Weekly_Meetings').table();
+  assert.equal(meetings.length, 4);
+  assert.ok(!meetings.some((m) => /cũ cần xóa/i.test(m.Session_Title)));
+
+  // Danh mục thành viên thật không bị xóa
+  assert.equal(g.sheet('DM_ThanhVien').table().find((m) => m['Mã TV'] === 'TV01')['Họ tên'], 'Nguyễn Văn Thật');
+
+  // Form cập nhật phải hiển thị đúng 12 task v4, không còn DV-001
+  const dvChoices = g.forms[0].items.find((i) => i.title === 'Đầu việc').choices;
+  assert.equal(dvChoices.length, 12);
+  assert.ok(dvChoices.every((c) => !c.startsWith('DV-')));
+  assert.ok(dvChoices.some((c) => c.startsWith('1.1 – ')));
+
+  // Public sheet đã đồng bộ đúng 16 dòng v4
+  assert.equal(pub.getSheetByName('P_Gantt_Database').table().length, 16);
+
+  // Trường hợp âm / biên: gọi replaceWithV4Template() trước khi chạy setup() (chưa có PUBLIC_SHEET_ID/Form) vẫn hoạt động an toàn
+  const bare = load({ now: '2026-12-07T09:00:00+07:00' });
+  bare.main.insertSheet('DauViec').getRange(1, 1, 2, 2).setValues([['Mã ĐV', 'Tên'], ['DV-001', 'Cũ']]);
+  bare.main.insertSheet('Hop').getRange(1, 1, 2, 2).setValues([['Mã họp', 'Tên'], ['H-01', 'Cũ']]);
+  const bareRes = bare.ctx.replaceWithV4Template();
+  assert.deepEqual(Array.from(bareRes.removedLegacyTabs).sort(), ['DauViec', 'Hop']);
+  assert.equal(bareRes.items, 16);
+  assert.equal(bareRes.publicUpdated, false);
+  assert.equal(bare.sheet('DauViec'), null);
+  assert.equal(bare.sheet('Hop'), null);
+  assert.equal(bare.sheet('Gantt_Database').table().length, 16);
+});
+

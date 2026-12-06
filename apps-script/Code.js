@@ -654,6 +654,7 @@ function onOpen() {
     .addItem('Ghi nhận xác nhận qua email (Cách 3) cho dòng đang chọn', 'menuGhiNhanEmail')
     .addSeparator()
     .addItem('Nạp file .xlsx Gantt offline', 'showGanttImport')
+    .addItem('Xóa việc cũ & nạp mẫu chuẩn v4', 'replaceWithV4Template')
     .addSeparator()
     .addItem('Soạn Tin nhanh hôm nay', 'menuTinNhanh')
     .addItem('Soạn Lịch tuần tới', 'menuLichTuan')
@@ -1137,6 +1138,12 @@ function publishPublic() {
   // 7. P_TieuBan
   put('P_TieuBan', ['ma', 'ten', 'cauPhan', 'soDV', 'hoanThanh', 'quaHan', 'pctTB', 'xnCho', 'tyLeDuHop'],
     snap.tieuBan.map(function (t) { return [t.ma, t.ten, t.cauPhan, t.soDV, t.hoanThanh, t.quaHan, t.pctTB, t.xnCho, t.tyLeDuHop]; }));
+
+  // Xóa các tab Public cũ (P_DauViec, P_Lich) nếu còn sót từ phiên bản trước để giữ đúng 1 bộ Public thống nhất
+  ['P_DauViec', 'P_Lich'].forEach(function (legacyName) {
+    var oldSheet = pss.getSheetByName(legacyName);
+    if (oldSheet && pss.getSheets().length > 1) pss.deleteSheet(oldSheet);
+  });
 
   return snap.tongQuan.capNhatLuc;
 }

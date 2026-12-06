@@ -4,12 +4,15 @@
  * 2 file vệ tinh (Public thống nhất cho Dashboard & Gantt; Đóng góp hạn chế), 3 Google Form và 3 trigger.
  * Có thể chạy lại an toàn: chỉ tạo phần còn thiếu, không xóa hay nhân đôi dữ liệu.
  */
+var LEGACY_MASTER_TABS = ['DauViec', 'Hop', 'LichTuan', 'NgayNghi'];
+
 function setup() {
   var ss = ss_();
   ss.setSpreadsheetTimeZone(TZ);
   Object.keys(SH).forEach(function (k) { ensureSheet_(SH[k]); });
   formats_();
   seed_();
+  cleanupLegacyMasterTabs_();
   var cfg = cfg_();
   if (!cfg['PUBLIC_SHEET_ID']) {
     var pub = SpreadsheetApp.create('SCP War Room – Public (dữ liệu dashboard & Gantt)');
@@ -34,13 +37,7 @@ function setup() {
     cd.setFrozenRows(1);
     setCfg_('DONGGOP_SHEET_ID', dg.getId());
   }
-  var c0 = cfg_();
-  ['DASHBOARD_URL', 'GANTT_URL'].forEach(function (k) {
-    var u = String(c0[k] || '');
-    if (u && u.indexOf('sheet=') < 0) {
-      setCfg_(k, u + (u.indexOf('?') < 0 ? '?' : '&') + 'sheet=' + c0['PUBLIC_SHEET_ID']);
-    }
-  });
+  wirePublicSheetUrls_();
   createForms_();
   installTriggers_();
   refreshFormChoices();
@@ -55,6 +52,75 @@ function setup() {
   Logger.log(msg);
   try { SpreadsheetApp.getUi().alert(msg); } catch (e) { /* chạy từ trình soạn thảo không có UI */ }
   return msg;
+}
+
+/**
+ * Xóa toàn bộ tab cũ (DauViec/Hop/LichTuan/NgayNghi) và ghi đè sạch 5 tab Gantt bằng dữ liệu chuẩn
+ * từ file SCP_Gantt_MVPs_Resilient_Database-v4.xlsx; giữ nguyên DM_ThanhVien, DM_TieuBan, CauHinh, XacNhan.
+ */
+function replaceWithV4Template() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var ss = ss_();
+    ss.setSpreadsheetTimeZone(TZ);
+    Object.keys(SH).forEach(function (k) { ensureSheet_(SH[k]); });
+    formats_();
+    ensureDefaultConfig_();
+    wirePublicSheetUrls_();
+    var removedLegacyTabs = cleanupLegacyMasterTabs_();
+    var seed = canonicalV4Seed_();
+    writeGanttSheets_(seed);
+    var cfg = cfg_();
+    if (cfg['FORM_CAP_NHAT_ID'] && cfg['FORM_LICH_ID'] && cfg['FORM_KET_LUAN_ID']) {
+      refreshFormChoices();
+    }
+    var publicUpdated = false;
+    if (cfg['PUBLIC_SHEET_ID']) {
+      publishPublic();
+      publicUpdated = true;
+    }
+    var summary = {
+      removedLegacyTabs: removedLegacyTabs,
+      items: seed.items.length,
+      meetings: seed.meetings.length,
+      blocks: seed.blocksRef.length,
+      publicUpdated: publicUpdated,
+    };
+    var msg = 'Đã xóa việc cũ và nạp bộ chuẩn v4 (' + summary.items + ' hạng mục WBS, ' + summary.meetings + ' lịch họp, ' + summary.blocks + ' Block trọng tâm).' +
+      (removedLegacyTabs.length ? '\nĐã xóa tab cũ: ' + removedLegacyTabs.join(', ') + '.' : '') +
+      (publicUpdated ? '\nĐã cập nhật file Public cho Dashboard & Gantt.' : '\nChưa có PUBLIC_SHEET_ID — hãy chạy setup() để tạo file Public và Google Form.');
+    Logger.log(msg);
+    try { SpreadsheetApp.getUi().alert(msg); } catch (e) { /* chạy từ trình soạn thảo không có UI */ }
+    return summary;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function cleanupLegacyMasterTabs_() {
+  var ss = ss_(), removed = [];
+  LEGACY_MASTER_TABS.forEach(function (name) {
+    var s = ss.getSheetByName(name);
+    if (s && ss.getSheets().length > 1) {
+      ss.deleteSheet(s);
+      removed.push(name);
+    }
+  });
+  return removed;
+}
+
+function wirePublicSheetUrls_() {
+  var c0 = cfg_();
+  if (!c0['PUBLIC_SHEET_ID']) return;
+  ['DASHBOARD_URL', 'GANTT_URL'].forEach(function (k) {
+    var raw = c0[k];
+    if (!raw) return;
+    var u = String(raw);
+    if (u.indexOf('sheet=') < 0) {
+      setCfg_(k, u + (u.indexOf('?') < 0 ? '?' : '&') + 'sheet=' + c0['PUBLIC_SHEET_ID']);
+    }
+  });
 }
 
 function ensureSheet_(def) {
@@ -304,8 +370,9 @@ function canonicalV4Seed_() {
   };
 }
 
-function seed_() {
-  if (isEmpty_(SH.CAU_HINH)) append_(SH.CAU_HINH, [
+function ensureDefaultConfig_() {
+  var existing = cfg_();
+  var defaults = [
     ['HOP_THU_CHUNG', 'scp.hub@sungroup.com.vn', 'Luôn CC trong mọi email; là bằng chứng đã gửi'],
     ['GIO_HET_HAN', '17:00', 'Giờ hết hạn xác nhận trong ngày làm việc cuối'],
     ['NHAC_TRUOC_NGAY', 1, 'Soạn email nhắc khi còn số ngày làm việc này'],
@@ -314,7 +381,15 @@ function seed_() {
     ['DASHBOARD_URL', 'https://arinnem.github.io/scp-war-room/dashboard/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
     ['GANTT_URL', 'https://arinnem.github.io/scp-war-room/gantt/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
     ['WEB_APP_URL', '', 'Tự lấy sau khi Triển khai ứng dụng web; chỉ điền tay nếu cần'],
-  ].map(function (r) { return { 'Khóa': r[0], 'Giá trị': r[1], 'Ghi chú': r[2] }; }));
+  ];
+  var missing = defaults.filter(function (r) { return existing[r[0]] === undefined; });
+  if (missing.length) {
+    append_(SH.CAU_HINH, missing.map(function (r) { return { 'Khóa': r[0], 'Giá trị': r[1], 'Ghi chú': r[2] }; }));
+  }
+}
+
+function seed_() {
+  ensureDefaultConfig_();
   if (isEmpty_(SH.LOAI_XN)) append_(SH.LOAI_XN, [
     ['KLH', 'Kết luận cuộc họp', 2, 'Có'], ['YCNV', 'Yêu cầu nghiệp vụ', 3, 'Có'], ['NTSP', 'Nghiệm thu sản phẩm', 3, 'Có'],
   ].map(function (r) { return { 'Mã loại': r[0], 'Tên loại': r[1], 'SLA (ngày làm việc)': r[2], 'Cho phép mặc nhiên đồng ý': r[3] }; }));

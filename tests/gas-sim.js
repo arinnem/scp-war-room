@@ -92,6 +92,12 @@ class SS {
   getId() { return this.id; }
   getSheetByName(n) { return this.sheets.find((s) => s.name === n) || null; }
   insertSheet(n) { const s = new Sheet(this, n); this.sheets.push(s); return s; }
+  deleteSheet(s) {
+    if (this.sheets.length <= 1) throw new Error('You cannot delete the only sheet in a spreadsheet');
+    const idx = this.sheets.indexOf(s);
+    if (idx < 0) throw new Error('Sheet does not belong to this spreadsheet');
+    this.sheets.splice(idx, 1);
+  }
   getSheets() { return this.sheets.slice(); }
   setSpreadsheetTimeZone() { return this; }
   getActiveSheet() { return this.getSheetByName(this.activeSheet) || this.sheets[0]; }
