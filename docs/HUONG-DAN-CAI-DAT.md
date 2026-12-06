@@ -20,7 +20,9 @@
    - Bật **"Hiển thị tệp kê khai appsscript.json"** trong Cài đặt dự án rồi dán nội dung `appsscript.json`.
 3. Chọn hàm `setup` → **Chạy** → cấp quyền (Sheets, Forms, Drive, gửi email). Khi xong:
    - Hệ thống tự khởi tạo đủ 5 tab Gantt từ bộ mẫu chuẩn `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx` kèm công thức Google Sheets động (`WORKDAY.INTL`, `NETWORKDAYS.INTL`, `MIN`/`MAX`, `COUNTIF`).
+   - Nếu nâng cấp từ file Google Sheet cũ, `setup()` tự xóa các tab cũ (`DauViec`, `Hop`, `LichTuan`, `NgayNghi` và `P_DauViec`, `P_Lich` ở file Public) và bổ sung `GANTT_URL` vào `CauHinh` mà không ghi đè cấu hình hiện có.
    - Nhật ký và tab `CauHinh` hiển thị link 3 Form, `DASHBOARD_URL` và `GANTT_URL` đã gắn sẵn `?sheet=<PUBLIC_SHEET_ID>`.
+   - **Thay thế sạch toàn bộ việc cũ bằng dữ liệu v4:** Nếu file Google Sheet đã có dữ liệu đầu việc/họp cũ cần xóa sạch để nạp lại trọn vẹn 16 hạng mục WBS + 4 lịch họp + 6 Block trọng tâm của mẫu v4, chọn hàm `replaceWithV4Template` → **Chạy** (hoặc dùng menu **SCP War Room → "Xóa việc cũ & nạp mẫu chuẩn v4"**). Hàm này xóa toàn bộ tab cũ và việc cũ trên 5 tab Gantt, **giữ nguyên** `DM_ThanhVien`, `DM_TieuBan`, `CauHinh`, `XacNhan`, tự làm mới dropdown Form và cập nhật file Public.
 4. **Triển khai → Triển khai mới → Ứng dụng web**: Thực thi với tư cách **"Tôi"**; Ai có quyền truy cập **"Bất kỳ ai"**. Bấm Triển khai.
    Mỗi lần sửa mã: **Quản lý các lần triển khai → Chỉnh sửa → Phiên bản mới** (giữ nguyên địa chỉ web).
 5. Tải lại Google Sheet → xuất hiện menu **"SCP War Room"**.
