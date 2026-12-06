@@ -1,12 +1,23 @@
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
 <title>SCP War Room</title>
+<link rel="icon" href="dashboard/assets/favicon-32.png">
 <style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#F5F5F7;color:#1d1d1f;margin:0;padding:48px 24px}
 main{max-width:720px;margin:0 auto}h1{font-size:24px;font-weight:600;margin:0 0 6px}p{color:#6e6e73;margin:0 0 24px}
 a.card{display:block;background:#fff;border-radius:14px;padding:18px 20px;text-decoration:none;color:inherit;box-shadow:0 2px 12px rgba(0,0,0,.06);margin-bottom:14px}
 a.card:hover{box-shadow:0 4px 18px rgba(0,0,0,.12)}a.card b{font-weight:500;color:#007AFF}a.card span{display:block;font-size:13px;color:#6e6e73;margin-top:4px}</style></head>
 <body><main><h1>SCP War Room</h1><p>Sun Construction Platform – Quy trình · Dữ liệu · Số hóa</p>
-<a class="card" href="dashboard/"><b>Dashboard War room dự án SCP</b><span>Tiến độ 3 cấu phần, đầu việc quá hạn, xác nhận đang chờ, lịch 14 ngày, số liệu theo tiểu ban (cập nhật hằng giờ từ Google Sheet)</span></a>
-<a class="card" href="gantt/"><b>Kế hoạch triển khai &amp; Biểu đồ Gantt (MVPs &amp; 30 ngày)</b><span>Lộ trình WBS, 6 Block trọng tâm, lịch họp tuần, đường găng &amp; phụ thuộc, nạp và xuất Excel (.xlsx) 5 sheet kèm công thức trực tiếp trên trình duyệt</span></a>
+<a class="card" data-sheet-link href="dashboard/"><b>Dashboard War room dự án SCP</b><span>Tiến độ 3 cấu phần, đầu việc quá hạn, xác nhận đang chờ, lịch 14 ngày, số liệu theo tiểu ban (cập nhật hằng giờ từ Google Sheet)</span></a>
+<a class="card" data-sheet-link href="gantt/"><b>Kế hoạch triển khai &amp; Biểu đồ Gantt (MVPs &amp; 30 ngày)</b><span>Lộ trình WBS, 6 Block trọng tâm, lịch họp tuần, đường găng &amp; phụ thuộc — đồng bộ trực tiếp Google Sheet hoặc xuất gói Offline (HTML + Excel 5 sheet)</span></a>
 <a class="card" href="dtxd-flow/"><b>Sơ đồ toàn trình dự án ĐTXD</b><span>Bản đồ vai trò G0–G7, chuỗi giá trị (van-26/11 v1), tính năng số hóa, dữ liệu chủ, kiểm soát &amp; SLA, rà soát đề xuất</span></a>
-</main></body></html>
+</main>
+<script>
+(function () {
+  var sheet = new URLSearchParams(location.search).get('sheet');
+  if (!sheet) return;
+  document.querySelectorAll('a[data-sheet-link]').forEach(function (a) {
+    a.setAttribute('href', a.getAttribute('href') + '?sheet=' + encodeURIComponent(sheet));
+  });
+})();
+</script>
+</body></html>

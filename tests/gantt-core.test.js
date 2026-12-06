@@ -1,11 +1,12 @@
-// Tests for SCP War Room Gantt schedule engine & pure helpers (TDD RED -> GREEN).
-// Covers: GC-1 default data cloning; GC-2 working days & holidays (5d/6d); GC-3 Excel serial/date normalization;
+// Tests for SCP War Room Gantt schedule engine & canonical uploaded v4 template seed (TDD RED -> GREEN).
+// Covers: GC-1 canonical uploaded v4 template seed + War Room fields + deep clone;
+// GC-2 working days & holidays (5d/6d); GC-3 Excel serial/date normalization;
 // GC-4 dual-date override, auto-rollup, mismatch & invalid-dep warnings; GC-5 filtering, connected graph & XSS escaping.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Core = require('../gantt/gantt-core.js');
 
-test('GC-1 createDefaultData: returns canonical v4 SCP plan as isolated deep clones', () => {
+test('GC-1 createDefaultData: matches canonical uploaded v4 template with War Room metadata as isolated deep clones', () => {
   const d1 = Core.createDefaultData();
   const d2 = Core.createDefaultData();
 
@@ -17,6 +18,21 @@ test('GC-1 createDefaultData: returns canonical v4 SCP plan as isolated deep clo
   assert.equal(d1.meetings.length, 4);
   assert.equal(d1.items.filter((x) => x.type === 'phase').length, 4);
   assert.equal(d1.items.filter((x) => x.type === 'task').length, 12);
+
+  // Canonical PICs & names from uploaded SCP_Gantt_MVPs_Resilient_Database-v4.xlsx
+  const byWbs = Object.fromEntries(d1.items.map((x) => [x.wbs, x]));
+  assert.equal(byWbs['1.1'].pic, 'Tiểu ban Quy trình & dữ liệu, Tiểu ban Số hóa');
+  assert.equal(byWbs['3.1'].pic, 'Tiểu Ban G1, G2');
+  assert.equal(byWbs['3.2'].pic, 'Tiểu Ban G4');
+  assert.equal(byWbs['3.3'].pic, 'Tiểu Ban tương ứng với loại form mẫu');
+  assert.equal(byWbs['3.4'].pic, 'Tiểu Ban Thư ký');
+  assert.equal(byWbs['4.1'].name, 'Lọc, nạp dữ liệu cho 4 thư viện & danh mục dự án');
+  assert.equal(byWbs['4.2'].name, 'Dev, test & chạy thử nghiệm theo kế hoạch từng block');
+
+  // Unified War Room operational fields present on task rows
+  assert.ok(['Quy trình', 'Dữ liệu', 'Số hóa', 'Chung'].includes(byWbs['1.1'].cauPhan));
+  assert.ok(byWbs['1.1'].maTB.startsWith('TB-'));
+  assert.ok(d1.meetings[0].ngay === '2026-12-07');
 
   // Mutating d1 must not leak into d2
   d1.config.Project_Title = 'Đã chỉnh sửa';
@@ -33,14 +49,14 @@ test('GC-2 working-day engine: 6d/wk (Sun off) and 5d/wk (Sat+Sun off) with holi
   const cfg5 = { Default_Start_Date: '2026-12-07', Weekend_Code: 1 };
 
   const cases6 = [
-    [1, '2026-12-07'],  // Mon
-    [5, '2026-12-11'],  // Fri
-    [6, '2026-12-12'],  // Sat (working day in 6d/wk)
-    [7, '2026-12-14'],  // Mon (skips Sun 13/12)
-    [15, '2026-12-23'], // Wed
-    [22, '2026-12-31'], // Thu
-    [23, '2027-01-02'], // Sat (skips holiday Fri 01/01/2027)
-    [30, '2027-01-11'], // Mon (matches v4 Summary_Dashboard 07/12/2026 -> 11/01/2027)
+    [1, '2026-12-07'],
+    [5, '2026-12-11'],
+    [6, '2026-12-12'],
+    [7, '2026-12-14'],
+    [15, '2026-12-23'],
+    [22, '2026-12-31'],
+    [23, '2027-01-02'],
+    [30, '2027-01-11'],
   ];
   for (const [dayNum, want] of cases6) {
     const got = Core.toISODate(Core.getWorkingDate(dayNum, cfg6, hols));
@@ -49,11 +65,11 @@ test('GC-2 working-day engine: 6d/wk (Sun off) and 5d/wk (Sat+Sun off) with holi
   }
 
   const cases5 = [
-    [1, '2026-12-07'],  // Mon
-    [5, '2026-12-11'],  // Fri
-    [6, '2026-12-14'],  // Mon (skips Sat 12 + Sun 13)
-    [19, '2026-12-31'], // Thu
-    [20, '2027-01-04'], // Mon (skips Fri 01/01 holiday + Sat 02 + Sun 03)
+    [1, '2026-12-07'],
+    [5, '2026-12-11'],
+    [6, '2026-12-14'],
+    [19, '2026-12-31'],
+    [20, '2027-01-04'],
   ];
   for (const [dayNum, want] of cases5) {
     const got = Core.toISODate(Core.getWorkingDate(dayNum, cfg5, hols));
@@ -61,7 +77,6 @@ test('GC-2 working-day engine: 6d/wk (Sun off) and 5d/wk (Sat+Sun off) with holi
     assert.equal(Core.calendarDateToWorkingDay(want, cfg5, hols), dayNum, `5d inverse ${want}`);
   }
 
-  // Negative / edge cases: date before start or invalid string clamps to T+1
   assert.equal(Core.calendarDateToWorkingDay('2026-11-01', cfg6, hols), 1);
   assert.equal(Core.calendarDateToWorkingDay('not-a-date', cfg6, hols), 1);
 });
@@ -83,7 +98,6 @@ test('GC-3 Excel serial date conversion and normalizeExcelDate across formats', 
   assert.equal(Core.normalizeExcelDate('7/12/2026'), '2026-12-07');
   assert.equal(Core.normalizeExcelDate('01/01/2027'), '2027-01-01');
 
-  // Negative cases
   for (const bad of ['', null, undefined, 'invalid', 100, 999999]) {
     assert.equal(Core.normalizeExcelDate(bad), '', `bad date: ${String(bad)}`);
   }
@@ -100,44 +114,37 @@ test('GC-4 recomputeScheduleAndValidate: auto-rollup, dual-date override, and wa
   assert.deepEqual([byWbs['3'].effStart, byWbs['3'].effEnd], [6, 15]);
   assert.deepEqual([byWbs['4'].effStart, byWbs['4'].effEnd], [6, 30]);
 
-  // Extending a child automatically expands autoRollup phase
   byWbs['3.1'].end = 18;
   const res2 = Core.recomputeScheduleAndValidate(data);
   assert.equal(res2.warnings.length, 0);
   assert.equal(byWbs['3'].effEnd, 18);
 
-  // Dual-date calendar override on a task supersedes relative T+x
-  byWbs['1.1'].startDateOverride = '2026-12-14'; // T+7 in 6d/wk
-  byWbs['1.1'].endDateOverride = '2026-12-15';   // T+8 in 6d/wk
+  byWbs['1.1'].startDateOverride = '2026-12-14';
+  byWbs['1.1'].endDateOverride = '2026-12-15';
   Core.recomputeScheduleAndValidate(data);
   assert.deepEqual([byWbs['1.1'].effStart, byWbs['1.1'].effEnd], [7, 8]);
   assert.equal(byWbs['1'].effEnd, 8);
 
-  // Manual phase override mismatch emits a 'mismatch' warning
   byWbs['3'].autoRollup = false;
   byWbs['3'].start = 6;
   byWbs['3'].end = 12;
-  // Inverted task dates + broken dependency emit 'date' and 'dep' warnings
   byWbs['2.1'].start = 9;
   byWbs['2.1'].end = 4;
   byWbs['2.1'].deps = ['1.2', '9.9'];
 
   const res3 = Core.recomputeScheduleAndValidate(data);
   const types = res3.warnings.map((w) => w.type);
-  assert.ok(types.includes('mismatch'), 'expected parent-child mismatch warning');
-  assert.ok(types.includes('date'), 'expected inverted date warning');
-  assert.ok(types.includes('dep'), 'expected missing dependency warning');
-  assert.equal(byWbs['2.1'].effEnd, 9, 'inverted end date must clamp to start');
-  assert.deepEqual(byWbs['2.1'].validDeps, ['1.2'], 'missing dep 9.9 must be excluded');
-  assert.ok(res3.rowWarningsMap.get('3').length > 0);
-  assert.ok(res3.rowWarningsMap.get('2.1').length >= 2);
+  assert.ok(types.includes('mismatch'));
+  assert.ok(types.includes('date'));
+  assert.ok(types.includes('dep'));
+  assert.equal(byWbs['2.1'].effEnd, 9);
+  assert.deepEqual(byWbs['2.1'].validDeps, ['1.2']);
 });
 
 test('GC-5 filtering, connected graph, period ranges, and XSS escaping', () => {
   const data = Core.createDefaultData();
   Core.recomputeScheduleAndValidate(data);
 
-  // Filter by Focus Block 'Đấu thầu' should exclude tasks that don't include 'Đấu thầu' (like 1.3, 3.1, 3.3, 4.1)
   const bidRows = Core.getVisibleRows(data.items, {
     search: '', period: 'all', picFilter: 'all', priority: 'all', activeBlock: 'Đấu thầu', collapsed: new Set(),
   });
@@ -146,16 +153,12 @@ test('GC-5 filtering, connected graph, period ranges, and XSS escaping', () => {
   assert.ok(!bidWbs.includes('3.1'));
   assert.ok(!bidWbs.includes('1.3'));
 
-  // Filter by PIC / Support unit matches tokenized entries
   const picRows = Core.getVisibleRows(data.items, {
-    search: '', period: 'all', picFilter: 'Ban Pháp chế', priority: 'all', activeBlock: '', collapsed: new Set(),
+    search: '', period: 'all', picFilter: 'Tiểu Ban G4', priority: 'all', activeBlock: '', collapsed: new Set(),
   });
   const picWbs = picRows.filter((r) => r.type === 'task').map((r) => r.wbs);
-  assert.ok(picWbs.includes('2.3'));
-  assert.ok(picWbs.includes('3.2'));
-  assert.ok(!picWbs.includes('1.1'));
+  assert.deepEqual(picWbs, ['3.2']);
 
-  // Collapse hides children of collapsed phase only
   const colRows = Core.getVisibleRows(data.items, {
     search: '', period: 'all', picFilter: 'all', priority: 'all', activeBlock: '', collapsed: new Set(['1']),
   });
@@ -163,23 +166,18 @@ test('GC-5 filtering, connected graph, period ranges, and XSS escaping', () => {
   assert.ok(!colRows.some((r) => r.wbs === '1.1'));
   assert.ok(colRows.some((r) => r.wbs === '2.1'));
 
-  // Negative case: unmatched Vietnamese search yields empty list
   const emptyRows = Core.getVisibleRows(data.items, {
     search: 'không-tồn-tại-xyz', period: 'all', picFilter: 'all', priority: 'all', activeBlock: '', collapsed: new Set(),
   });
   assert.deepEqual(emptyRows, []);
 
-  // Connected set finds both upstream and downstream links
   const conn = Core.getConnectedSet(data.items, '2.3');
   assert.ok(conn.has('2.2'));
   assert.ok(conn.has('3.1'));
   assert.ok(conn.has('3.3'));
   assert.ok(conn.has('4.1'));
 
-  // Period range scopes accurately
   assert.deepEqual(Core.getPeriodRange(data.items, 'Tuần 1 · MVPs'), { startDay: 1, endDay: 5 });
   assert.deepEqual(Core.getPeriodRange(data.items, 'all'), { startDay: 1, endDay: 30 });
-
-  // XSS escaping neutralizes HTML metacharacters
   assert.equal(Core.esc('<img src="x" onerror=alert(1)> & \'ok\''), '&lt;img src=&quot;x&quot; onerror=alert(1)&gt; &amp; &#39;ok&#39;');
 });

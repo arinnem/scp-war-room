@@ -31,6 +31,9 @@ body{margin:0;font-family:"SVN-Gilroy",Arial,Helvetica,sans-serif;color:var(--in
 .live{display:flex;align-items:center;gap:8px;font-size:13px;color:rgba(255,255,255,.85);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);padding:6px 12px;border-radius:999px}
 .live i{width:8px;height:8px;border-radius:50%;background:#3ddc84;box-shadow:0 0 0 0 rgba(61,220,132,.6);animation:pulse 2s infinite}
 .live.demo i{background:var(--gold);animation:none}
+.hero-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hero-link{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:#fff;text-decoration:none;background:rgba(245,183,15,.18);border:1px solid rgba(245,183,15,.45);padding:6px 12px;border-radius:999px;transition:background .15s}
+.hero-link:hover{background:rgba(245,183,15,.3)}
 @keyframes pulse{70%{box-shadow:0 0 0 8px rgba(61,220,132,0)}100%{box-shadow:0 0 0 0 rgba(61,220,132,0)}}
 .hero-sub{max-width:1440px;margin:14px auto 0;color:rgba(255,255,255,.72);font-size:13px;display:flex;gap:18px;flex-wrap:wrap}
 .hero-sub b{color:var(--gold);font-weight:600}
@@ -147,7 +150,10 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
 <header class="hero">
   <div class="hero-top">
     <div class="brand"><img src="assets/sungroup.png" alt="Sun Group"><span class="sep"></span><div><div class="t1">Sun Construction Platform</div><div class="t2">War room dự án SCP</div></div></div>
-    <div class="live" id="live"><i></i><span id="upd">Đang tải dữ liệu…</span></div>
+    <div class="hero-actions">
+      <a class="hero-link" id="ganttLink" href="../gantt/">Biểu đồ Gantt ›</a>
+      <div class="live" id="live"><i></i><span id="upd">Đang tải dữ liệu…</span></div>
+    </div>
   </div>
   <div class="hero-sub"><span>3 cấu phần: <b>Quy trình</b> · <b>Dữ liệu</b> · <b>Số hóa</b></span><span id="heroStat"></span></div>
 </header>
@@ -210,7 +216,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   <section class="panel" id="p-xacnhan"><div class="card tbl" id="xns"></div></section>
 
   <footer>
-    Nguồn: Google Sheet "SCP War Room – Public" do Tổ Thư ký dự án SCP cập nhật; hệ thống làm mới mỗi giờ và sau mỗi lần gửi Form. Trang tự tải lại dữ liệu mỗi 10 phút.<br>
+    Nguồn: Google Sheet "SCP War Room – Public" (dùng chung cho Dashboard &amp; Gantt) do Tổ Thư ký dự án SCP cập nhật; hệ thống làm mới mỗi giờ và sau mỗi lần gửi Form. Trang tự tải lại dữ liệu mỗi 10 phút.<br>
     Dashboard chỉ hiển thị số liệu theo tiểu ban và đầu việc; đánh giá đóng góp cá nhân chỉ gửi Ban Triển khai.
   </footer>
 </main>
@@ -220,7 +226,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   var P = new URLSearchParams(location.search);
   var SHEET_ID = P.get('sheet') || '';
   var LOCAL = P.get('src') === 'local' || !SHEET_ID;
-  var TABS = ['P_TongQuan', 'P_DauViec', 'P_XacNhan', 'P_Lich', 'P_TieuBan'];
+  var TABS = ['P_TongQuan', 'P_Gantt_Database', 'P_XacNhan', 'P_Weekly_Meetings', 'P_TieuBan'];
   var THU = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
   var CP = ['Quy trình', 'Dữ liệu', 'Số hóa'];
   // Thứ tự cố định; màu trạng thái (đã kiểm tra tách biệt cho người mù màu theo thứ tự kề nhau này)
@@ -234,6 +240,9 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   var STC = {}; ST.forEach(function (s) { STC[s.k] = s; });
   var D = {}, $ = function (id) { return document.getElementById(id); };
   var TODAY = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  if (SHEET_ID && $('ganttLink')) {
+    $('ganttLink').setAttribute('href', '../gantt/?sheet=' + encodeURIComponent(SHEET_ID));
+  }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function parseCSV(t) {
@@ -251,6 +260,10 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     return rows.filter(function (r) { return r.some(function (x) { return x !== ''; }); })
       .map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = r[i] == null ? '' : r[i]; }); return o; });
   }
+  function dmyFromIso(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '').trim());
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || '').trim();
+  }
   function url(tab) {
     return LOCAL ? 'data/' + tab + '.csv?v=' + Date.now()
       : 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) + '/gviz/tq?tqx=out:csv&sheet=' + tab + '&t=' + Date.now();
@@ -259,7 +272,38 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     return Promise.all(TABS.map(function (t) {
       return fetch(url(t), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(t + ': HTTP ' + r.status); return r.text(); })
         .then(function (x) { D[t] = parseCSV(x); });
-    }));
+    })).then(function () {
+      D.P_DauViec = (D.P_Gantt_Database || [])
+        .filter(function (r) { return String(r.Row_Type || '').trim().toLowerCase() === 'task'; })
+        .map(function (r) {
+          return {
+            ma: r.WBS || '',
+            ten: r.Task_Name || '',
+            cauPhan: r.CauPhan || 'Chung',
+            maTB: r.MaTB || '',
+            tieuBan: r.TieuBan || r.MaTB || '',
+            han: dmyFromIso(r.End_Date),
+            trangThai: r.TrangThai || 'Chưa bắt đầu',
+            pct: r.Pct_HoanThanh || '0',
+            quaHan: r.QuaHan || 'Không',
+            maXN: r.MaXN || '',
+          };
+        });
+      D.P_Lich = (D.P_Weekly_Meetings || [])
+        .filter(function (m) { return /^\d{4}-\d{2}-\d{2}$/.test(String(m.Ngay || '').trim()); })
+        .map(function (m) {
+          return {
+            ngay: String(m.Ngay).trim(),
+            gio: String(m.Gio_BatDau || '').trim(),
+            noiDung: m.Session_Title || '',
+            maTB: m.MaTB || '',
+            tieuBan: m.TieuBan || m.PIC || m.MaTB || '',
+            loai: m.Loai || 'Họp',
+            diaDiem: m.DiaDiem || '',
+          };
+        })
+        .sort(function (a, b) { return (a.ngay + a.gio) < (b.ngay + b.gio) ? -1 : 1; });
+    });
   }
   function num(x) { var n = Number(String(x).replace('%', '').replace(',', '.')); return isFinite(n) ? n : 0; }
   function ymd(dmy) { var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dmy || ''); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }

@@ -1,0 +1,10 @@
+Key,Value,Description,Holiday_Date,Holiday_Name,Notes
+Project_Title,Kế hoạch Triển khai Dự án Sun Construction Platform (SCP) — MVPs & 30 ngày,Tiêu đề chính hiển thị trên thanh đầu trang HTML,2027-01-01,Tết Dương lịch 2027,"Bỏ qua khi tính ngày làm việc (WORKDAY.INTL, SLA & HTML)."
+Project_Subtitle,"Tuần 1: Hiện trạng, Đồng bộ 3 cấu phần, 4 Thư viện & Chốt MVPs  |  Tuần 2–5: Chi tiết 6 Block, Lọc/nạp dữ liệu & Dev/Test",Mô tả phụ ngay dưới tiêu đề chính,,,
+Default_Start_Date,2026-12-07,Ngày làm việc T+1 (YYYY-MM-DD). Đổi ô B4 sẽ dịch toàn bộ lịch ngày,,,
+Weekend_Code,11,11 = Chỉ nghỉ Chủ nhật (6 ngày/tuần T2–T7) | 1 = Nghỉ Thứ 7 & Chủ nhật (5 ngày/tuần),,,
+Lead_Badge_Label,Đầu mối MVPs,Nhãn thẻ KPI nổi bật bên phải tiêu đề,,,
+Lead_Badge_Value,Tiểu ban Số hóa,Giá trị thẻ KPI nổi bật bên phải tiêu đề,,,
+Weekly_Heading,Lịch họp Tuần tới (07/12 – 11/12/2026),Tiêu đề khu vực Accordion lịch họp trên HTML,,,
+Weekly_Summary_Goal,"Mục tiêu cuối tuần: Chốt kế hoạch MVPs, yêu cầu Master data 4 thư viện & bàn giao Deliverables triển khai",Dòng mục tiêu tổng kết tuần đặt cạnh tiêu đề Accordion,,,
+Holidays,2027-01-01,Danh sách ngày lễ dạng YYYY-MM-DD hoặc bảng Holiday_Date bên phải (E2:E30),,,

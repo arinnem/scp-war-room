@@ -1592,6 +1592,63 @@ html, body {
   border-color: var(--sun-gold);
 }
 
+.mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: #FFFFFF;
+  color: var(--espresso-amber);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.mode-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--sun-gold);
+}
+
+.mode-pill.mode-live {
+  border-color: #C7DFCF;
+  background: #F4FBF6;
+  color: #1F5B37;
+}
+
+.mode-pill.mode-live .mode-dot {
+  background: #2E8B57;
+}
+
+.mode-pill.mode-offline {
+  border-color: #E3D3B7;
+  background: #FFFDF7;
+  color: var(--espresso-amber);
+}
+
+.mode-pill.mode-offline .mode-dot {
+  background: var(--sun-gold);
+}
+
+.mode-pill.mode-loading {
+  border-color: var(--border-strong);
+  background: #FAF7F2;
+  color: var(--ink-secondary);
+}
+
+.mode-pill.mode-loading .mode-dot {
+  background: var(--ink-muted);
+}
+
+body[data-standalone="1"] .home-link,
+body[data-standalone="1"] #btnBackToSheet {
+  display: none !important;
+}
+
 #toast.is-warn {
   background: var(--espresso-amber);
   border: 1px solid var(--sun-gold);

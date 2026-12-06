@@ -1,0 +1,7 @@
+Rank,Block,Group_Tone,Owner,Wave,Steps,Layers
+Trọng tâm 01,Quy hoạch,gold,"BĐN / PTDA, Ban QLTK",WBS 3.1,"0.1, 1.1, 1.2, 1.6 (QHCT 1/500 & vòng lặp)","Nội bộ ↔ Pháp lý (K1, K2, K4, L2)"
+Trọng tâm 02,Quản lý thiết kế,gold,Ban QLTK,WBS 3.1,"0.2, 1.1, 3.1 (TKKT/TKBVTC), 5.3C","Nội bộ ↔ Pháp lý (K4, K6, L3) ↔ DVDC DT-01"
+Trọng tâm 03,Tổng mức đầu tư,gold,"Khối XD, BTC",WBS 1.3 → 3.1 → 3.3 → 4.1,"0.4A/B, 1.3, 2.3, 5.3C · Thư viện TMĐT & Suất ĐT chạy trước","Nội bộ ↔ Pháp lý (K3, K5), cuốn chiếu G0→G5"
+Trọng tâm 04,Giá,deep,"Khối XD, Ban Cung ứng, VPTĐ",WBS 1.3 → 3.2 → 3.3 → 4.1,"2.3, 3.3 (Dự toán), 4.2 · Thư viện đơn giá chuẩn",Nội bộ ↔ DVDC Đấu thầu & Thanh toán
+Trọng tâm 05,Đấu thầu,deep,"VPTĐ, Khối XD",WBS 3.2,"3.3, 4.1–4.3 & 4 luồng DVDC Đấu thầu",Nội bộ ↔ DVDC Đấu thầu xuyên G0–G7 ↔ K7
+Trọng tâm 06,Mua sắm,deep,"Ban Cung ứng, VPTĐ",WBS 3.2 → 3.3 → 4.1,"4.1–4.3, 5.2, 5.3A/C · Thư viện NCC & Vật tư",Nội bộ ↔ DVDC Đấu thầu & Thanh toán ↔ SAP/ECM

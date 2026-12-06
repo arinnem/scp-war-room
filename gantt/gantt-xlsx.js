@@ -15,6 +15,7 @@
   const MSG_NOT_XLSX = 'File không đọc được: cần file Excel .xlsx hợp lệ (không phải file hỏng hoặc bị khóa).';
   const MSG_LEGACY_XLS = 'Định dạng .xls cũ không được hỗ trợ offline. Vui lòng mở bằng Excel và lưu lại dạng .xlsx.';
   const MSG_EMPTY_DB = 'File Excel không có dữ liệu hợp lệ trong sheet Gantt_Database.';
+  const MSG_EMPTY_PUBLIC_DB = 'Sheet P_Gantt_Database không có dữ liệu hợp lệ.';
 
   const GANTT_HEADERS = [
     'Period', 'WBS', 'Parent', 'Row_Type', 'Task_Name', 'PIC', 'Support_Units',
@@ -22,6 +23,7 @@
     'Start_Day', 'End_Day', 'Duration_Days', 'Start_Date', 'End_Date',
     'Mode', 'Priority', 'Deps', 'Milestone_Label', 'Show_Gate_Line',
     'Alignment_Notes', 'Validation_Warning',
+    'CauPhan', 'MaTB', 'TrangThai', 'Pct_HoanThanh', 'MaXN',
   ];
 
   const ENC = new TextEncoder();
@@ -118,7 +120,7 @@
       entries[name] = { method, compSize, localOffset };
     }
 
-    async function getText(name) {
+    async function getBytes(name) {
       const f = entries[name];
       if (!f) return null;
       if (f.localOffset + 30 > u.length || dv.getUint32(f.localOffset, true) !== 0x04034b50) {
@@ -128,11 +130,26 @@
       const xl = dv.getUint16(f.localOffset + 28, true);
       const start = f.localOffset + 30 + nl + xl;
       const raw = u.subarray(start, start + f.compSize);
-      const decoded = f.method === 0 ? raw : await inflateRaw(raw);
+      return f.method === 0 ? new Uint8Array(raw) : await inflateRaw(raw);
+    }
+
+    async function getText(name) {
+      const decoded = await getBytes(name);
+      if (!decoded) return null;
       return DEC.decode(decoded).replace(/\r\n?/g, '\n');
     }
 
-    return { entries, getText };
+    return { entries, getBytes, getText };
+  }
+
+  async function unzipRawEntries(arrayBuffer) {
+    const z = await unzipBuffer(arrayBuffer);
+    const out = Object.create(null);
+    const names = Object.keys(z.entries);
+    for (let i = 0; i < names.length; i++) {
+      out[names[i]] = await z.getBytes(names[i]);
+    }
+    return out;
   }
 
   async function zipFiles(fileMap) {
@@ -411,6 +428,10 @@
     return out;
   }
 
+  function parseBoolFlag(val) {
+    return /^(có|co|yes|true|1)$/i.test(String(val == null ? '' : val).trim());
+  }
+
   function parseGanttRows(gRows, config, holidays, core) {
     const sheetHasDateFormulas = gRows.some(function (r) {
       const sc = r._cells && r._cells.Start_Date;
@@ -437,11 +458,16 @@
       const eDateCell = r._cells && r._cells.End_Date;
       const sManualLiteral = Boolean(sheetHasDateFormulas && sDateStr && sDateCell && !sDateCell.f);
       const eManualLiteral = Boolean(sheetHasDateFormulas && eDateStr && eDateCell && !eDateCell.f);
-      const startDateOverride = (sDateStr && (sDateStr !== expectedS || sManualLiteral)) ? sDateStr : '';
-      const endDateOverride = (eDateStr && (eDateStr !== expectedE || eManualLiteral)) ? eDateStr : '';
+
+      const explicitStartOv = core.normalizeExcelDate(r.Start_Date_Override);
+      const explicitEndOv = core.normalizeExcelDate(r.End_Date_Override);
+      const startDateOverride = explicitStartOv || ((sDateStr && (sDateStr !== expectedS || sManualLiteral)) ? sDateStr : '');
+      const endDateOverride = explicitEndOv || ((eDateStr && (eDateStr !== expectedE || eManualLiteral)) ? eDateStr : '');
 
       let autoRollup = type === 'phase';
-      if (type === 'phase') {
+      if (r.Auto_Rollup !== undefined && String(r.Auto_Rollup).trim() !== '') {
+        autoRollup = parseBoolFlag(r.Auto_Rollup);
+      } else if (type === 'phase') {
         const startCell = r._cells && r._cells.Start_Day;
         const endCell = r._cells && r._cells.End_Day;
         if ((startCell && !startCell.f) || (endCell && !endCell.f) || startDateOverride || endDateOverride) {
@@ -451,7 +477,7 @@
 
       const rawPri = String(r.Priority || 'Trung bình').trim();
       const priority = rawPri === 'Định khung' ? 'Dự kiến' : rawPri;
-      const showGateLine = /^(có|co|yes|true|1)$/i.test(String(r.Show_Gate_Line == null ? '' : r.Show_Gate_Line).trim());
+      const showGateLine = parseBoolFlag(r.Show_Gate_Line);
       const blocks = String(r.Focus_Blocks == null ? '' : r.Focus_Blocks)
         .split(/[,;]/)
         .map(function (s) { return s.trim(); })
@@ -460,6 +486,9 @@
         .split(/[,;]/)
         .map(function (s) { return s.trim(); })
         .filter(Boolean);
+
+      const rawPct = r.Pct_HoanThanh !== undefined && r.Pct_HoanThanh !== '' ? Number(r.Pct_HoanThanh) : 0;
+      const pct = isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
 
       parsed.push({
         wbs,
@@ -485,9 +514,95 @@
         support: String(r.Support_Units || r.Support || '').trim(),
         deliverable: String(r.Deliverable == null ? '' : r.Deliverable).trim(),
         notes: String(r.Alignment_Notes || r.Notes || '').trim(),
+        cauPhan: String(r.CauPhan == null ? '' : r.CauPhan).trim(),
+        maTB: String(r.MaTB == null ? '' : r.MaTB).trim(),
+        tieuBan: String(r.TieuBan == null ? '' : r.TieuBan).trim(),
+        trangThai: String(r.TrangThai == null ? '' : r.TrangThai).trim() || 'Chưa bắt đầu',
+        pct,
+        quaHan: String(r.QuaHan == null ? '' : r.QuaHan).trim(),
+        maXN: String(r.MaXN == null ? '' : r.MaXN).trim(),
       });
     }
     return parsed;
+  }
+
+  function applyConfigRows(cfgRows, config, fallbackHolidays, core) {
+    const parsedHolidays = [];
+    for (let i = 0; i < cfgRows.length; i++) {
+      const r = cfgRows[i];
+      const k = String(r.Key == null ? '' : r.Key).trim();
+      const v = r.Value;
+      if (k && v !== '' && v != null) {
+        if (k === 'Default_Start_Date') {
+          const dNorm = core.normalizeExcelDate(v);
+          if (dNorm) config.Default_Start_Date = dNorm;
+        } else if (k === 'Weekend_Code') {
+          config.Weekend_Code = Number(v) === core.WEEKEND_SAT_SUN ? core.WEEKEND_SAT_SUN : core.WEEKEND_SUN_ONLY;
+        } else if (k === 'Holidays') {
+          String(v).split(/[,;]/).forEach(function (part) {
+            const dt = core.normalizeExcelDate(part);
+            if (dt) parsedHolidays.push({ date: dt, name: 'Ngày nghỉ lễ' });
+          });
+        } else if (Object.prototype.hasOwnProperty.call(config, k)) {
+          config[k] = String(v).trim();
+        }
+      }
+      const hDate = core.normalizeExcelDate(r.Holiday_Date);
+      if (hDate) {
+        parsedHolidays.push({
+          date: hDate,
+          name: String(r.Holiday_Name || 'Ngày nghỉ lễ').trim(),
+        });
+      }
+    }
+    if (!parsedHolidays.length) return fallbackHolidays;
+    const byDate = new Map();
+    parsedHolidays.forEach(function (h) {
+      const prev = byDate.get(h.date);
+      if (!prev || (prev.name === 'Ngày nghỉ lễ' && h.name !== 'Ngày nghỉ lễ')) {
+        byDate.set(h.date, h);
+      }
+    });
+    return Array.from(byDate.values());
+  }
+
+  function parseMeetingsRows(mRows, core) {
+    return mRows.map(function (r, idx) {
+      const ngayNorm = core.normalizeExcelDate(r.Ngay);
+      return {
+        id: String(r.MaHop || '').trim() || ('m_imp_' + idx),
+        timeLabel: String(r.Time_Label || r.Time || r['Thời gian'] || '').trim(),
+        wbsLink: String(r.WBS_Link || r.WBS || '').trim(),
+        sessionTitle: String(r.Session_Title || r.Session || r['Nội dung'] || '').trim(),
+        pic: String(r.PIC || r.Chair_Note || r.Chair || r['Chủ trì'] || '').trim(),
+        supportUnits: String(r.Support_Units || r.Support || r['Phối hợp'] || '').trim(),
+        deliverableGoal: String(r.Deliverable_Goal || r.Goal || r['Mục tiêu'] || '').trim(),
+        accent: /^(deep|amber)$/i.test(String(r.Accent || '').trim()) ? 'amber' : 'gold',
+        maHop: String(r.MaHop == null ? '' : r.MaHop).trim(),
+        ngay: ngayNorm || String(r.Ngay == null ? '' : r.Ngay).trim(),
+        gioBatDau: String(r.Gio_BatDau == null ? '' : r.Gio_BatDau).trim().slice(0, 5),
+        maTB: String(r.MaTB == null ? '' : r.MaTB).trim(),
+        tieuBan: String(r.TieuBan == null ? '' : r.TieuBan).trim(),
+        loai: String(r.Loai == null ? '' : r.Loai).trim(),
+        diaDiem: String(r.DiaDiem == null ? '' : r.DiaDiem).trim(),
+      };
+    }).filter(function (m) { return Boolean(m.sessionTitle || m.timeLabel); });
+  }
+
+  function parseBlocksRows(bRows) {
+    return bRows.map(function (r, idx) {
+      const rawTone = String(r.Group_Tone || r.Tone || (idx >= 3 ? 'amber' : 'gold')).trim().toLowerCase();
+      const normTone = (rawTone === 'deep' || rawTone === 'amber') ? 'amber' : 'gold';
+      return {
+        Rank: String(r.Rank || `Ưu tiên ${idx + 1}`).trim(),
+        Block: String(r.Block || r.Block_Name || '').trim(),
+        Owner: String(r.Owner || '').trim(),
+        Wave: String(r.Wave || '').trim(),
+        Steps: String(r.Steps || '').trim(),
+        Layers: String(r.Layers || '').trim(),
+        Tone: normTone,
+      };
+    }).filter(function (b) { return Boolean(b.Block); });
   }
 
   async function importWorkbookBuffer(arrayBuffer, core) {
@@ -499,86 +614,17 @@
     let blocksRef = base.blocksRef;
     const importWarnings = [];
 
-    // 1. Config_Metadata (Key/Value + Holiday_Date/Holiday_Name + Holidays CSV)
     if (book.sheets['Config_Metadata']) {
-      const cfgRows = sheetToObjects(book.sheets['Config_Metadata']);
-      const parsedHolidays = [];
-      for (let i = 0; i < cfgRows.length; i++) {
-        const r = cfgRows[i];
-        const k = String(r.Key == null ? '' : r.Key).trim();
-        const v = r.Value;
-        if (k && v !== '' && v != null) {
-          if (k === 'Default_Start_Date') {
-            const dNorm = core.normalizeExcelDate(v);
-            if (dNorm) config.Default_Start_Date = dNorm;
-          } else if (k === 'Weekend_Code') {
-            config.Weekend_Code = Number(v) === core.WEEKEND_SAT_SUN ? core.WEEKEND_SAT_SUN : core.WEEKEND_SUN_ONLY;
-          } else if (k === 'Holidays') {
-            String(v).split(/[,;]/).forEach(function (part) {
-              const dt = core.normalizeExcelDate(part);
-              if (dt) parsedHolidays.push({ date: dt, name: 'Ngày nghỉ lễ' });
-            });
-          } else if (Object.prototype.hasOwnProperty.call(config, k)) {
-            config[k] = String(v).trim();
-          }
-        }
-        const hDate = core.normalizeExcelDate(r.Holiday_Date);
-        if (hDate) {
-          parsedHolidays.push({
-            date: hDate,
-            name: String(r.Holiday_Name || 'Ngày nghỉ lễ').trim(),
-          });
-        }
-      }
-      if (parsedHolidays.length) {
-        const byDate = new Map();
-        parsedHolidays.forEach(function (h) {
-          const prev = byDate.get(h.date);
-          if (!prev || (prev.name === 'Ngày nghỉ lễ' && h.name !== 'Ngày nghỉ lễ')) {
-            byDate.set(h.date, h);
-          }
-        });
-        holidays = Array.from(byDate.values());
-      }
+      holidays = applyConfigRows(sheetToObjects(book.sheets['Config_Metadata']), config, holidays, core);
     }
-
-    // 2. Weekly_Meetings (supports v4 and backward-compatible Chair_Note/Time aliases)
     if (book.sheets['Weekly_Meetings']) {
-      const mRows = sheetToObjects(book.sheets['Weekly_Meetings']);
-      meetings = mRows.map(function (r, idx) {
-        return {
-          id: 'm_imp_' + idx,
-          timeLabel: String(r.Time_Label || r.Time || r['Thời gian'] || '').trim(),
-          wbsLink: String(r.WBS_Link || r.WBS || '').trim(),
-          sessionTitle: String(r.Session_Title || r.Session || r['Nội dung'] || '').trim(),
-          pic: String(r.PIC || r.Chair_Note || r.Chair || r['Chủ trì'] || '').trim(),
-          supportUnits: String(r.Support_Units || r.Support || r['Phối hợp'] || '').trim(),
-          deliverableGoal: String(r.Deliverable_Goal || r.Goal || r['Mục tiêu'] || '').trim(),
-          accent: /^(deep|amber)$/i.test(String(r.Accent || '').trim()) ? 'amber' : 'gold',
-        };
-      }).filter(function (m) { return Boolean(m.sessionTitle || m.timeLabel); });
+      meetings = parseMeetingsRows(sheetToObjects(book.sheets['Weekly_Meetings']), core);
     }
-
-    // 3. Prioritized_Blocks_Ref (supports both Group_Tone and Tone, normalizing 'deep' -> 'amber')
     if (book.sheets['Prioritized_Blocks_Ref']) {
-      const bRows = sheetToObjects(book.sheets['Prioritized_Blocks_Ref']);
-      const parsedBlocks = bRows.map(function (r, idx) {
-        const rawTone = String(r.Group_Tone || r.Tone || (idx >= 3 ? 'amber' : 'gold')).trim().toLowerCase();
-        const normTone = (rawTone === 'deep' || rawTone === 'amber') ? 'amber' : 'gold';
-        return {
-          Rank: String(r.Rank || `Ưu tiên ${idx + 1}`).trim(),
-          Block: String(r.Block || r.Block_Name || '').trim(),
-          Owner: String(r.Owner || '').trim(),
-          Wave: String(r.Wave || '').trim(),
-          Steps: String(r.Steps || '').trim(),
-          Layers: String(r.Layers || '').trim(),
-          Tone: normTone,
-        };
-      }).filter(function (b) { return Boolean(b.Block); });
+      const parsedBlocks = parseBlocksRows(sheetToObjects(book.sheets['Prioritized_Blocks_Ref']));
       if (parsedBlocks.length) blocksRef = parsedBlocks;
     }
 
-    // 4. Gantt_Database (or first sheet fallback)
     const gSheetName = book.sheets['Gantt_Database'] ? 'Gantt_Database' : book.sheetNames[0];
     const gRows = gSheetName ? sheetToObjects(book.sheets[gSheetName]) : [];
     const items = parseGanttRows(gRows, config, holidays, core);
@@ -816,15 +862,23 @@
         { t: 's', v: it.showGateLine ? 'Có' : 'Không', s: baseStyle },
         { t: 's', v: it.notes, s: baseStyle },
         { t: 's', v: warnCached, f: warnFormula, s: baseStyle },
+        { t: 's', v: it.cauPhan || '', s: baseStyle },
+        { t: 's', v: it.maTB || '', s: baseStyle },
+        { t: 's', v: it.trangThai || 'Chưa bắt đầu', s: baseStyle },
+        { t: 'n', v: typeof it.pct === 'number' && isFinite(it.pct) ? it.pct : 0, s: baseStyle },
+        { t: 's', v: it.maXN || '', s: baseStyle },
       ]);
     }
 
-    const widths = [20, 8, 8, 9, 40, 24, 30, 36, 30, 22, 20, 10, 10, 11, 13, 13, 18, 13, 14, 34, 12, 42, 26];
+    const widths = [20, 8, 8, 9, 40, 24, 30, 36, 30, 22, 20, 10, 10, 11, 13, 13, 18, 13, 14, 34, 12, 42, 26, 14, 10, 16, 12, 14];
     return { xml: buildWorksheetXml(rows, widths, true), phaseRowByWbs };
   }
 
   function buildMeetingsSheet(meetings) {
-    const headers = ['Time_Label', 'WBS_Link', 'Session_Title', 'PIC', 'Support_Units', 'Deliverable_Goal', 'Accent'];
+    const headers = [
+      'Time_Label', 'WBS_Link', 'Session_Title', 'PIC', 'Support_Units', 'Deliverable_Goal', 'Accent',
+      'MaHop', 'Ngay', 'Gio_BatDau', 'MaTB', 'Loai', 'DiaDiem',
+    ];
     const rows = [headers.map(function (h) { return { t: 's', v: h, s: 1 }; })];
     for (let i = 0; i < meetings.length; i++) {
       const m = meetings[i];
@@ -836,9 +890,15 @@
         { t: 's', v: m.supportUnits || '', s: 0 },
         { t: 's', v: m.deliverableGoal || '', s: 0 },
         { t: 's', v: m.accent || 'gold', s: 0 },
+        { t: 's', v: m.maHop || '', s: 0 },
+        { t: 's', v: m.ngay || '', s: 0 },
+        { t: 's', v: m.gioBatDau || '', s: 0 },
+        { t: 's', v: m.maTB || '', s: 0 },
+        { t: 's', v: m.loai || '', s: 0 },
+        { t: 's', v: m.diaDiem || '', s: 0 },
       ]);
     }
-    return buildWorksheetXml(rows, [18, 10, 34, 24, 34, 48, 10], true);
+    return buildWorksheetXml(rows, [18, 10, 34, 24, 34, 48, 10, 16, 13, 10, 10, 14, 22], true);
   }
 
   function buildBlocksSheet(blocksRef) {
@@ -1115,6 +1175,8 @@
         it.endDateOverride || core.toISODate(core.getWorkingDate(effE, data.config, data.holidays)),
         it.mode, it.priority, (it.deps || []).join(', '), it.milestone,
         it.showGateLine ? 'Có' : 'Không', it.notes, warns,
+        it.cauPhan || '', it.maTB || '', it.trangThai || 'Chưa bắt đầu',
+        typeof it.pct === 'number' && isFinite(it.pct) ? it.pct : 0, it.maXN || '',
       ].map(csvQuote).join(','));
     }
     return '\uFEFF' + lines.join('\r\n');
@@ -1162,9 +1224,9 @@
     return rows;
   }
 
-  function importCsvText(csvText, core) {
+  function csvTextToObjects(csvText) {
     const rawRows = parseCsvRows(csvText);
-    if (rawRows.length < 2) throw new Error(MSG_EMPTY_DB);
+    if (rawRows.length < 2) return [];
     const headers = rawRows[0].map(function (h) { return String(h).trim(); });
     const objs = [];
     for (let i = 1; i < rawRows.length; i++) {
@@ -1176,6 +1238,12 @@
       }
       objs.push(o);
     }
+    return objs;
+  }
+
+  function importCsvText(csvText, core) {
+    const objs = csvTextToObjects(csvText);
+    if (!objs.length) throw new Error(MSG_EMPTY_DB);
     const base = core.createDefaultData();
     const items = parseGanttRows(objs, base.config, base.holidays, core);
     if (!items.length) throw new Error(MSG_EMPTY_DB);
@@ -1190,13 +1258,63 @@
     };
   }
 
+  function importPublicSheetCsvs(csvMap, core) {
+    const src = csvMap || {};
+    const base = core.createDefaultData();
+    const config = base.config;
+    let holidays = base.holidays;
+    let blocksRef = base.blocksRef;
+    let meetings = base.meetings;
+    let updatedAt = '';
+
+    if (src.tongQuanCsv) {
+      const tqRows = csvTextToObjects(src.tongQuanCsv);
+      for (let i = 0; i < tqRows.length; i++) {
+        const key = String(tqRows[i]['Khóa'] || tqRows[i].Key || '').trim();
+        const val = String(tqRows[i]['Giá trị'] || tqRows[i].Value || '').trim();
+        if (key === 'capNhatLuc' && val) updatedAt = val;
+      }
+    }
+    if (src.configCsv) {
+      const cfgRows = csvTextToObjects(src.configCsv);
+      if (cfgRows.length) holidays = applyConfigRows(cfgRows, config, holidays, core);
+    }
+    if (src.blocksCsv) {
+      const parsedBlocks = parseBlocksRows(csvTextToObjects(src.blocksCsv));
+      if (parsedBlocks.length) blocksRef = parsedBlocks;
+    }
+    if (src.meetingsCsv) {
+      meetings = parseMeetingsRows(csvTextToObjects(src.meetingsCsv), core);
+    }
+
+    const gRows = src.ganttCsv ? csvTextToObjects(src.ganttCsv) : [];
+    const items = parseGanttRows(gRows, config, holidays, core);
+    if (!items.length) {
+      throw new Error(MSG_EMPTY_PUBLIC_DB);
+    }
+
+    return {
+      config,
+      holidays,
+      blocksRef,
+      meetings,
+      items,
+      updatedAt,
+      importWarnings: [],
+      sheetNames: ['P_Gantt_Database', 'P_Weekly_Meetings', 'P_Prioritized_Blocks_Ref', 'P_Config_Metadata'],
+    };
+  }
+
   return {
     GANTT_HEADERS,
+    zipFiles,
+    unzipRawEntries,
     readXlsxBuffer,
     importWorkbookBuffer,
     exportWorkbookBuffer,
     exportCsvText,
     importCsvText,
+    importPublicSheetCsvs,
     buildSimpleXlsxForTest,
   };
 });

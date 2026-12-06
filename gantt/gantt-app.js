@@ -8,14 +8,16 @@
 
   const DEFAULT_XLSX_FILENAME = 'SCP_Gantt_MVPs_Resilient_Database-v4.xlsx';
   const DEFAULT_CSV_FILENAME = 'SCP_Gantt_MVPs_Resilient_Database-v4.csv';
-  const TOAST_DURATION_MS = 3200;
+  const TOAST_DURATION_MS = 3400;
+  const AUTO_REFRESH_MS = 10 * 60 * 1000;
   const DAY_WIDTH_DETAIL_PX = 46;
   const MIN_TEXT_SCALE = 90;
   const MAX_TEXT_SCALE = 125;
 
-  document.addEventListener('DOMContentLoaded', function () {
+  function bootGanttApp() {
     const Core = window.GanttCore;
     const Xlsx = window.GanttXlsx;
+    const Offline = window.GanttOffline;
     if (!Core || !Xlsx) {
       const el = document.getElementById('warnSummaryText');
       if (el) el.textContent = '⚠ Không tải được mô-đun GanttCore / GanttXlsx.';
@@ -25,6 +27,16 @@
     }
 
     const esc = Core.esc;
+    const params = new URLSearchParams(window.location.search || '');
+    const isStandalone = Boolean(document.body && document.body.dataset.standalone === '1');
+    const sheetId = isStandalone ? '' : (params.get('sheet') || '').trim();
+    const isLocalCsv = !isStandalone && !sheetId && params.get('src') === 'local';
+
+    const homeLink = document.getElementById('homeLink');
+    if (homeLink && sheetId) {
+      homeLink.setAttribute('href', '../?sheet=' + encodeURIComponent(sheetId));
+    }
+
     const data = Core.createDefaultData();
 
     const state = {
@@ -47,6 +59,9 @@
       selectedMeetingId: null,
       warnings: [],
       rowWarningsMap: new Map(),
+      sourceMode: sheetId ? 'loading' : 'offline',
+      sourceLabel: sheetId ? 'Đang tải Google Sheet…' : 'Mẫu chuẩn v4',
+      loadError: '',
     };
 
     const tooltip = document.getElementById('tooltip');
@@ -60,8 +75,13 @@
     const startDateInput = document.getElementById('startDateInput');
     const excelInput = document.getElementById('excelFileInput');
     const dropOverlay = document.getElementById('dropOverlay');
+    const sourceModePill = document.getElementById('sourceModePill');
+    const sourceModeText = document.getElementById('sourceModeText');
+    const btnBackToSheet = document.getElementById('btnBackToSheet');
 
     let toastTimer = null;
+    let refreshTimer = null;
+
     function showToast(msg, isWarn) {
       const t = document.getElementById('toast');
       t.textContent = msg;
@@ -69,6 +89,50 @@
       t.classList.add('show');
       clearTimeout(toastTimer);
       toastTimer = setTimeout(function () { t.classList.remove('show'); }, TOAST_DURATION_MS);
+    }
+
+    function renderModeUI() {
+      if (!sourceModePill || !sourceModeText) return;
+      sourceModePill.classList.remove('mode-live', 'mode-offline', 'mode-loading');
+      if (state.sourceMode === 'live') {
+        sourceModePill.classList.add('mode-live');
+        sourceModeText.textContent = 'Google Sheet · ' + (state.sourceLabel || 'Đã đồng bộ');
+      } else if (state.sourceMode === 'loading') {
+        sourceModePill.classList.add('mode-loading');
+        sourceModeText.textContent = state.sourceLabel || 'Đang tải Google Sheet…';
+      } else {
+        sourceModePill.classList.add('mode-offline');
+        sourceModeText.textContent = 'Offline · ' + (state.sourceLabel || 'Mẫu chuẩn v4');
+      }
+      if (btnBackToSheet) {
+        const showBack = Boolean(sheetId && !isStandalone && state.sourceMode === 'offline');
+        btnBackToSheet.style.display = showBack ? 'inline-flex' : 'none';
+        btnBackToSheet.textContent = state.loadError ? '↺ Thử tải lại Google Sheet' : '↺ Quay lại Google Sheet';
+      }
+    }
+
+    function switchToOfflineMode(label) {
+      if (refreshTimer) {
+        clearInterval(refreshTimer);
+        refreshTimer = null;
+      }
+      state.sourceMode = 'offline';
+      state.sourceLabel = label || 'Bản chỉnh sửa cục bộ';
+      state.loadError = '';
+      renderModeUI();
+    }
+
+    function applyDataset(src) {
+      data.config = Object.assign({}, Core.createDefaultData().config, src.config || {});
+      data.holidays = Array.isArray(src.holidays) ? src.holidays.map(function (h) { return Object.assign({}, h); }) : [];
+      data.blocksRef = Array.isArray(src.blocksRef) ? src.blocksRef.map(function (b) { return Object.assign({}, b); }) : [];
+      data.meetings = Array.isArray(src.meetings) ? src.meetings.map(function (m) { return Object.assign({}, m); }) : [];
+      data.items = Array.isArray(src.items) ? src.items.map(function (it) {
+        return Object.assign({}, it, {
+          deps: Array.isArray(it.deps) ? it.deps.slice() : [],
+          blocks: Array.isArray(it.blocks) ? it.blocks.slice() : [],
+        });
+      }) : [];
     }
 
     function fmtRange(s, e) {
@@ -231,6 +295,7 @@
       state.warnings = computed.warnings;
       state.rowWarningsMap = computed.rowWarningsMap;
 
+      renderModeUI();
       renderConfigUI();
       renderBlocksRibbon();
       renderPeriodFilter();
@@ -679,6 +744,7 @@
           document.getElementById('btnDeleteMeeting').addEventListener('click', function () {
             data.meetings = data.meetings.filter(function (m) { return m.id !== existing.id; });
             state.openMeetingIds.delete(existing.id);
+            if (state.sourceMode === 'live') switchToOfflineMode('Chỉnh sửa cục bộ');
             closeDrawer();
             showToast('Đã xóa lịch họp khỏi danh sách');
           });
@@ -694,6 +760,12 @@
             supportUnits: document.getElementById('mSupport').value.trim(),
             deliverableGoal: document.getElementById('mGoal').value.trim(),
             accent: existing ? existing.accent : 'gold',
+            maHop: existing ? (existing.maHop || '') : '',
+            ngay: existing ? (existing.ngay || '') : '',
+            gioBatDau: existing ? (existing.gioBatDau || '') : '',
+            maTB: existing ? (existing.maTB || '') : '',
+            loai: existing ? (existing.loai || 'Họp') : 'Họp',
+            diaDiem: existing ? (existing.diaDiem || '') : '',
           };
           if (existing) {
             const idx = data.meetings.findIndex(function (m) { return m.id === existing.id; });
@@ -704,6 +776,7 @@
             state.openMeetingIds.add(payload.id);
             showToast('Đã thêm lịch họp mới');
           }
+          if (state.sourceMode === 'live') switchToOfflineMode('Chỉnh sửa cục bộ');
           closeDrawer();
         });
         return;
@@ -813,6 +886,11 @@
             support: document.getElementById('ntSupport').value.trim(),
             deliverable: document.getElementById('ntDeliv').value.trim(),
             notes: '',
+            cauPhan: 'Chung',
+            maTB: '',
+            trangThai: 'Chưa bắt đầu',
+            pct: 0,
+            maXN: '',
           };
           let insertIdx = data.items.length;
           for (let i = data.items.length - 1; i >= 0; i--) {
@@ -822,6 +900,7 @@
             }
           }
           data.items.splice(insertIdx, 0, newItem);
+          if (state.sourceMode === 'live') switchToOfflineMode('Chỉnh sửa cục bộ');
           closeDrawer();
           showToast(`Đã thêm hạng mục ${newWbs}`);
         });
@@ -842,6 +921,12 @@
       const downstream = data.items.filter(function (x) { return (x.validDeps || []).indexOf(item.wbs) >= 0; });
 
       if (state.drawerMode === 'view') {
+        const statusSummary = item.type === 'task' && (item.trangThai || item.pct || item.maXN)
+          ? `<div class="dp-section dp-grid">
+              <div class="dp-card"><div class="dp-label">Trạng thái War Room</div><div class="dp-val">${esc(item.trangThai || 'Chưa bắt đầu')} · ${Math.round(Number(item.pct) || 0)}%</div></div>
+              <div class="dp-card"><div class="dp-label">Cấu phần / Mã XN</div><div class="dp-val">${esc(item.cauPhan || '—')}${item.maXN ? ' · ' + esc(item.maXN) : ''}</div></div>
+            </div>`
+          : '';
         body.innerHTML = `
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px;">
             ${item.type === 'phase' && !item.autoRollup ? '<button type="button" class="action-btn" id="btnRollupOne">Cuộn lại ngày cha theo con</button>' : ''}
@@ -854,6 +939,7 @@
             <div class="dp-card"><div class="dp-label">Cấu phần</div><div class="dp-val">${esc(item.compartment || '—')}</div></div>
             <div class="dp-card"><div class="dp-label">Kiến trúc 3 lớp</div><div class="dp-val">${esc(item.layers || '—')}</div></div>
           </div>
+          ${statusSummary}
           <div class="dp-section"><div class="dp-label">PIC (Chủ trì)</div><div class="dp-val">${esc(item.pic || '—')}</div></div>
           <div class="dp-section"><div class="dp-label">Phối hợp (Support_Units)</div><div class="dp-val">${esc(item.support || '—')}</div></div>
           <div class="dp-section"><div class="dp-label">Sản phẩm đầu ra (Deliverable)</div><div class="dp-val" style="color:#5C3A1E;">${esc(item.deliverable || '—')}</div></div>
@@ -884,6 +970,7 @@
             item.autoRollup = true;
             item.startDateOverride = '';
             item.endDateOverride = '';
+            if (state.sourceMode === 'live') switchToOfflineMode('Chỉnh sửa cục bộ');
             renderAll();
             renderDrawer();
             showToast(`Đã cuộn lại ngày Nhóm ${item.wbs} theo các việc con`);
@@ -970,6 +1057,7 @@
         if (btnDelTask) {
           btnDelTask.addEventListener('click', function () {
             data.items = data.items.filter(function (x) { return x.wbs !== item.wbs; });
+            if (state.sourceMode === 'live') switchToOfflineMode('Chỉnh sửa cục bộ');
             closeDrawer();
             showToast(`Đã xóa hạng mục ${item.wbs}`);
           });
@@ -1002,6 +1090,7 @@
           item.deliverable = document.getElementById('edDeliv').value.trim();
           item.notes = document.getElementById('edNotes').value.trim();
 
+          if (state.sourceMode === 'live') switchToOfflineMode('Chỉnh sửa cục bộ');
           state.drawerMode = 'view';
           renderAll();
           renderDrawer();
@@ -1162,11 +1251,13 @@
     startDateInput.addEventListener('change', function (e) {
       if (e.target.value) {
         data.config.Default_Start_Date = e.target.value;
+        if (state.sourceMode === 'live') switchToOfflineMode('Chỉnh sửa cục bộ');
         renderAll();
       }
     });
     document.getElementById('weekendSelect').addEventListener('change', function (e) {
       data.config.Weekend_Code = Number(e.target.value) === Core.WEEKEND_SAT_SUN ? Core.WEEKEND_SAT_SUN : Core.WEEKEND_SUN_ONLY;
+      if (state.sourceMode === 'live') switchToOfflineMode('Chỉnh sửa cục bộ');
       renderAll();
     });
     document.getElementById('depSelect').addEventListener('change', function (e) {
@@ -1197,7 +1288,7 @@
       }
     });
 
-    // ==================== 6. OFFLINE 5-SHEET EXCEL & CSV IMPORT / EXPORT ====================
+    // ==================== 6. LIVE GOOGLE SHEET & DUAL OFFLINE (.zip / .xlsx / .csv) ====================
 
     function downloadBlob(blob, filename) {
       const url = URL.createObjectURL(blob);
@@ -1223,6 +1314,32 @@
       }
     });
 
+    const btnExportOfflineZip = document.getElementById('btnExportOfflineZip');
+    if (btnExportOfflineZip) {
+      btnExportOfflineZip.addEventListener('click', async function () {
+        if (!Offline) {
+          showToast('Không tìm thấy mô-đun đóng gói Offline (GanttOffline).', true);
+          return;
+        }
+        const origLabel = btnExportOfflineZip.textContent;
+        btnExportOfflineZip.disabled = true;
+        btnExportOfflineZip.textContent = 'Đang đóng gói Offline…';
+        try {
+          const assets = await Offline.collectBrowserAssets();
+          const pkg = await Offline.buildOfflinePackageZip(data, assets, Core, Xlsx, {
+            xlsxFilename: DEFAULT_XLSX_FILENAME,
+          });
+          downloadBlob(new Blob([pkg.buffer], { type: 'application/zip' }), pkg.filename);
+          showToast(`Đã xuất ${pkg.filename} (gồm HTML offline độc lập + Excel 5 sheet)`);
+        } catch (err) {
+          showToast(`Lỗi đóng gói Offline: ${err && err.message ? err.message : String(err)}`, true);
+        } finally {
+          btnExportOfflineZip.disabled = false;
+          btnExportOfflineZip.textContent = origLabel;
+        }
+      });
+    }
+
     async function handleExcelFile(file) {
       if (!file) return;
       try {
@@ -1234,16 +1351,12 @@
           const buf = await file.arrayBuffer();
           imported = await Xlsx.importWorkbookBuffer(buf, Core);
         }
-        data.config = imported.config;
-        data.holidays = imported.holidays;
-        data.blocksRef = imported.blocksRef;
-        data.meetings = imported.meetings;
-        data.items = imported.items;
-
+        applyDataset(imported);
         state.period = 'all';
         state.picFilter = 'all';
         state.activeBlock = '';
         state.openMeetingIds.clear();
+        switchToOfflineMode(file.name);
         renderAll(imported.importWarnings);
         showToast(`Đã nạp ${data.items.length} hạng mục & ${data.meetings.length} lịch họp từ ${file.name}`);
       } catch (err) {
@@ -1258,6 +1371,76 @@
       }
       excelInput.value = '';
     });
+
+    function publicCsvUrl(tab) {
+      if (isLocalCsv) {
+        return '../dashboard/data/' + tab + '.csv?v=' + Date.now();
+      }
+      return 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(sheetId) +
+        '/gviz/tq?tqx=out:csv&sheet=' + encodeURIComponent(tab) + '&t=' + Date.now();
+    }
+
+    async function fetchTabCsv(tab) {
+      const res = await fetch(publicCsvUrl(tab), { cache: 'no-store' });
+      if (!res.ok) throw new Error(`${tab}: HTTP ${res.status}`);
+      return res.text();
+    }
+
+    async function loadFromPublicSheet(silent) {
+      if (!sheetId && !isLocalCsv) return;
+      if (!silent) {
+        state.sourceMode = 'loading';
+        state.sourceLabel = isLocalCsv ? 'Đang tải dữ liệu cục bộ…' : 'Đang tải Google Sheet…';
+        state.loadError = '';
+        renderModeUI();
+      }
+      try {
+        const [tongQuanCsv, ganttCsv, meetingsCsv, blocksCsv, configCsv] = await Promise.all([
+          fetchTabCsv('P_TongQuan'),
+          fetchTabCsv('P_Gantt_Database'),
+          fetchTabCsv('P_Weekly_Meetings'),
+          fetchTabCsv('P_Prioritized_Blocks_Ref'),
+          fetchTabCsv('P_Config_Metadata'),
+        ]);
+        const imported = Xlsx.importPublicSheetCsvs(
+          { tongQuanCsv, ganttCsv, meetingsCsv, blocksCsv, configCsv },
+          Core
+        );
+        applyDataset(imported);
+        state.loadError = '';
+        if (isLocalCsv) {
+          state.sourceMode = 'offline';
+          state.sourceLabel = 'Dữ liệu đồng bộ · ' + (imported.updatedAt || 'cục bộ');
+        } else {
+          state.sourceMode = 'live';
+          state.sourceLabel = imported.updatedAt || 'Đã đồng bộ';
+          if (!refreshTimer) {
+            refreshTimer = setInterval(function () {
+              if (state.sourceMode === 'live') loadFromPublicSheet(true);
+            }, AUTO_REFRESH_MS);
+          }
+        }
+        renderAll(imported.importWarnings);
+        if (!silent) {
+          showToast(`Đã đồng bộ ${data.items.length} hạng mục & ${data.meetings.length} lịch họp từ ${isLocalCsv ? 'dữ liệu cục bộ' : 'Google Sheet'}`);
+        }
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        state.sourceMode = 'offline';
+        state.loadError = msg;
+        state.sourceLabel = 'Mẫu chuẩn v4 (lỗi tải Sheet)';
+        renderAll([{ wbs: '', type: 'load', msg: `Không tải được dữ liệu Google Sheet (${msg}). Kiểm tra chia sẻ file "SCP War Room – Public" (Bất kỳ ai có đường liên kết – Người xem).` }]);
+        if (!silent) {
+          showToast(`Không tải được Google Sheet: ${msg}`, true);
+        }
+      }
+    }
+
+    if (btnBackToSheet) {
+      btnBackToSheet.addEventListener('click', function () {
+        loadFromPublicSheet(false);
+      });
+    }
 
     window.addEventListener('dragover', function (e) {
       e.preventDefault();
@@ -1278,6 +1461,25 @@
       if (state.zoom === 'fit') renderAll();
     });
 
-    renderAll();
-  });
+    // Startup hydration: standalone embedded snapshot -> live ?sheet=ID -> local ?src=local -> canonical v4 seed
+    if (window.__GANTT_EMBEDDED_DATA__ && Array.isArray(window.__GANTT_EMBEDDED_DATA__.items)) {
+      applyDataset(window.__GANTT_EMBEDDED_DATA__);
+      state.sourceMode = 'offline';
+      state.sourceLabel = window.__GANTT_EMBEDDED_DATA__.sourceLabel || 'Bản Offline';
+      renderAll();
+    } else if (sheetId || isLocalCsv) {
+      renderAll();
+      loadFromPublicSheet(false);
+    } else {
+      state.sourceMode = 'offline';
+      state.sourceLabel = 'Mẫu chuẩn v4';
+      renderAll();
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootGanttApp);
+  } else {
+    bootGanttApp();
+  }
 })();

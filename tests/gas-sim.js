@@ -31,32 +31,61 @@ class Range {
     for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) row.push(this.sh.get(this.r + i, this.c + j)); out.push(row); }
     return out;
   }
+  getFormulas() {
+    const out = [];
+    for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) row.push(this.sh.getFormula(this.r + i, this.c + j)); out.push(row); }
+    return out;
+  }
+  getFormula() { return this.sh.getFormula(this.r, this.c); }
   setValues(v) {
     if (v.length !== this.nr || v.some((r) => r.length !== this.nc)) throw new Error(`setValues kích thước sai ${v.length}x${v[0] && v[0].length} vs ${this.nr}x${this.nc}`);
     v.forEach((row, i) => row.forEach((x, j) => this.sh.put(this.r + i, this.c + j, x))); return this;
   }
   setValue(x) { this.sh.put(this.r, this.c, x); return this; }
+  setFormula(f) { this.sh.putFormula(this.r, this.c, f); return this; }
+  setFormulas(fs) {
+    if (fs.length !== this.nr || fs.some((r) => r.length !== this.nc)) throw new Error('setFormulas kích thước sai');
+    fs.forEach((row, i) => row.forEach((f, j) => this.sh.putFormula(this.r + i, this.c + j, f))); return this;
+  }
   getRow() { return this.r; }
   getSheet() { return this.sh; }
 }
-['setFontWeight', 'setBackground', 'setWrap', 'setNumberFormat', 'setDataValidation', 'setFontColor'].forEach((m) => { Range.prototype[m] = function () { return this; }; });
+['setFontWeight', 'setBackground', 'setWrap', 'setNumberFormat', 'setDataValidation', 'setFontColor', 'setFontSize', 'setHorizontalAlignment'].forEach((m) => {
+  Range.prototype[m] = function () { return this; };
+});
 
 let SID = 1;
 class Sheet {
-  constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; this.id = SID++; }
+  constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; this.formulas = []; this.id = SID++; }
   get(r, c) { const row = this.rows[r - 1]; const v = row ? row[c - 1] : undefined; return v === undefined || v === null ? '' : v; }
-  put(r, c, x) { while (this.rows.length < r) this.rows.push([]); this.rows[r - 1][c - 1] = x; }
+  getFormula(r, c) { const row = this.formulas[r - 1]; const f = row ? row[c - 1] : undefined; return f || ''; }
+  put(r, c, x) {
+    while (this.rows.length < r) this.rows.push([]);
+    this.rows[r - 1][c - 1] = x;
+    if (typeof x === 'string' && x.startsWith('=')) {
+      this.putFormula(r, c, x);
+    } else if (this.formulas[r - 1]) {
+      this.formulas[r - 1][c - 1] = '';
+    }
+  }
+  putFormula(r, c, f) {
+    while (this.formulas.length < r) this.formulas.push([]);
+    this.formulas[r - 1][c - 1] = f ? String(f) : '';
+    // Keep any previously seeded cached value in this.rows so tests mimic evaluated Sheets cells
+    while (this.rows.length < r) this.rows.push([]);
+    if (this.rows[r - 1][c - 1] === undefined) this.rows[r - 1][c - 1] = f || '';
+  }
   getName() { return this.name; }
   setName(n) { this.name = n; return this; }
   getSheetId() { return this.id; }
   getLastRow() { for (let i = this.rows.length; i > 0; i--) if ((this.rows[i - 1] || []).some((x) => x !== '' && x !== undefined && x !== null)) return i; return 0; }
   getLastColumn() { return Math.max(0, ...this.rows.map((r) => r.length)); }
   getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); }
-  deleteRow(r) { this.rows.splice(r - 1, 1); }
-  clear() { this.rows = []; return this; }
+  deleteRow(r) { this.rows.splice(r - 1, 1); if (this.formulas[r - 1]) this.formulas.splice(r - 1, 1); }
+  clear() { this.rows = []; this.formulas = []; return this; }
   setFrozenRows() { return this; }
   getActiveRange() { return new Range(this, this.ss.activeRow || 2, 1); }
-  table() { const [h, ...rest] = this.rows; return rest.filter((r) => r && r.some((x) => x !== '' && x != null)).map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? '' : r[i]]))); }
+  table() { const [h, ...rest] = this.rows; if (!h) return []; return rest.filter((r) => r && r.some((x) => x !== '' && x != null)).map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? '' : r[i]]))); }
 }
 class SS {
   constructor(name) { this.name = name; this.id = 'ss_' + crypto.randomBytes(4).toString('hex'); this.sheets = [new Sheet(this, 'Sheet1')]; }
@@ -72,7 +101,7 @@ function load(opts = {}) {
   const clock = makeClock(opts.now || '2026-11-27T10:00:00+07:00');
   const files = {}; const mails = []; const triggers = []; const forms = [];
   const main = new SS('SCP War Room');
-  const ui = { alerts: [] };
+  const ui = opts.ui || { alerts: [], sidebars: [], alert(m) { this.alerts.push(m); }, showSidebar(o) { this.sidebars.push(o); } };
   const builder = () => { const b = { requireValueInList: () => b, setAllowInvalid: () => b, build: () => ({}) }; return b; };
   const SpreadsheetApp = {
     getActive: () => main,
@@ -80,9 +109,9 @@ function load(opts = {}) {
     openById: (id) => files[id] || (() => { throw new Error('Không có file ' + id); })(),
     flush: () => {},
     newDataValidation: builder,
-    getUi: () => { if (!opts.ui) throw new Error('Cannot call getUi from this context'); return opts.ui; },
+    getUi: () => { if (!opts.ui) throw new Error('Cannot call getUi from this context'); return ui; },
   };
-  const mkItem = (form, type, title) => {
+  const mkItem = (form, type) => {
     const it = { type, title: '', choices: [], getTitle: () => it.title, getType: () => type,
       setTitle: (t) => { it.title = t; return it; }, setChoiceValues: (c) => { it.choices = c; return it; }, setRequired: () => it,
       setHelpText: () => it, setValidation: () => it, asListItem: () => it, asCheckboxItem: () => it };
@@ -124,6 +153,7 @@ function load(opts = {}) {
     HtmlService: {
       XFrameOptionsMode: { DEFAULT: 'D' },
       createTemplateFromFile: (n) => { const t = { name: n, evaluate: () => { const o = { tpl: t, setTitle: () => o, addMetaTag: () => o, setXFrameOptionsMode: () => o, setWidth: () => o, setHeight: () => o }; return o; } }; return t; },
+      createHtmlOutputFromFile: (n) => { const o = { name: n, setTitle: () => o, setWidth: () => o, setHeight: () => o }; return o; },
     },
     Logger: { log: () => {} },
   };

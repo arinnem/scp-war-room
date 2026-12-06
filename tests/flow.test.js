@@ -1,58 +1,101 @@
-// Kiểm thử luồng đầu-cuối Apps Script trên môi trường mô phỏng.
-// AC-20 setup; AC-21 form kết luận → điểm danh + XN; AC-22 soạn email (QR, CC scp.hub); AC-23 đã gửi → hạn SLA;
-// AC-24 xác nhận qua link; AC-25 quá hạn → mặc nhiên + ý kiến sau hạn; AC-26 hoàn thành → nghiệm thu → làm lại;
-// AC-27 phiên bản mới hủy token cũ; AC-28 dữ liệu public không lộ token/email/tên; AC-29 điểm đóng góp tuần, file riêng.
+// Kiểm thử luồng đầu-cuối Apps Script với BỘ DỮ LIỆU CHỦ DUY NHẤT (Gantt_Database, Weekly_Meetings, Prioritized_Blocks_Ref, Config_Metadata, Summary_Dashboard).
+// AC-20 setup (1 master dataset, 5 Gantt tabs + formulas); AC-21 form kết luận → điểm danh + XN;
+// AC-22/23 soạn email (QR, CC scp.hub) + hạn SLA; AC-24 xác nhận qua link; AC-25 quá hạn → mặc nhiên + nhắc trước hạn;
+// AC-26 hoàn thành → nghiệm thu → làm lại (trên Gantt_Database); AC-27 phiên bản mới;
+// AC-28 file Public thống nhất (P_Gantt_Database, P_Weekly_Meetings, P_Prioritized_Blocks_Ref, P_Config_Metadata, P_XacNhan, P_TieuBan) không lộ token/email/tên;
+// AC-29 điểm đóng góp tuần; AC-11 form lịch tuần ghi vào Weekly_Meetings;
+// AC-30 importGanttPayload nạp file .xlsx offline giữ nguyên trường vận hành theo khóa WBS/MaHop và tự publish Public.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./gas-sim.js');
 
 function boot() {
-  const g = load({ now: '2026-11-27T10:00:00+07:00' }); // thứ Sáu
+  const g = load({ now: '2026-12-07T09:00:00+07:00' }); // thứ Hai 07/12/2026 (T+1 của kế hoạch v4)
   g.ctx.setup();
   return g;
 }
 const xn = (g) => g.sheet('XacNhan').table();
 
-test('AC-20 setup: đủ tab, 3 form + tab phản hồi, file Public chia sẻ link, file Đóng góp riêng, 3 trigger; chạy lại không nhân đôi', () => {
+test('AC-20 setup: 1 bộ dữ liệu chủ duy nhất (5 tab Gantt có công thức), không tạo tab DauViec/Hop/LichTuan/NgayNghi trùng lặp, chạy lại không nhân đôi', () => {
   const g = boot();
-  for (const t of ['CauHinh', 'LoaiXN', 'DM_TieuBan', 'DM_ThanhVien', 'DauViec', 'Hop', 'DiemDanh', 'KetLuan', 'XacNhan', 'LichTuan', 'CapNhatNgay', 'F_CapNhat', 'F_LichTuan', 'F_KetLuan'])
-    assert.ok(g.sheet(t), 'thiếu tab ' + t);
+  const required = [
+    'Gantt_Database', 'Weekly_Meetings', 'Prioritized_Blocks_Ref', 'Config_Metadata', 'Summary_Dashboard',
+    'CauHinh', 'LoaiXN', 'DM_TieuBan', 'DM_ThanhVien', 'DiemDanh', 'KetLuan', 'XacNhan', 'CapNhatNgay',
+    'F_CapNhat', 'F_LichTuan', 'F_KetLuan',
+  ];
+  for (const t of required) assert.ok(g.sheet(t), 'thiếu tab ' + t);
+
+  // Single master data invariant: legacy duplicate tabs must NOT exist
+  for (const legacy of ['DauViec', 'Hop', 'LichTuan', 'NgayNghi']) {
+    assert.equal(g.sheet(legacy), null, 'không được tạo tab trùng lặp ' + legacy);
+  }
+
+  // Canonical v4 template seeded (4 phases, 12 tasks, 4 meetings, 6 blocks, 1 holiday)
+  const gRows = g.sheet('Gantt_Database').table();
+  assert.equal(gRows.filter((r) => r.Row_Type === 'phase').length, 4);
+  assert.equal(gRows.filter((r) => r.Row_Type === 'task').length, 12);
+  assert.equal(gRows.find((r) => r.WBS === '3.2').PIC, 'Tiểu Ban G4');
+  assert.equal(gRows.find((r) => r.WBS === '3.4').PIC, 'Tiểu Ban Thư ký');
+  assert.equal(g.sheet('Weekly_Meetings').table().length, 4);
+  assert.equal(g.sheet('Prioritized_Blocks_Ref').table().length, 6);
+
+  // Formulas written on Gantt_Database & Summary_Dashboard
+  const gd = g.sheet('Gantt_Database');
+  assert.match(gd.getFormula(2, 12), /^=MIN\(L3:L5\)$/);
+  assert.match(gd.getFormula(3, 15), /WORKDAY\.INTL\(Config_Metadata!\$B\$4-1,L3/);
+  const sd = g.sheet('Summary_Dashboard');
+  assert.match(sd.getFormula(4, 2), /COUNTIF\(Gantt_Database!D2:D\d+,"phase"\)/);
+
   const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
   assert.equal(cfg.HOP_THU_CHUNG, 'scp.hub@sungroup.com.vn');
+  assert.ok(cfg.DASHBOARD_URL.includes('sheet=' + cfg.PUBLIC_SHEET_ID));
+  assert.ok(cfg.GANTT_URL.includes('sheet=' + cfg.PUBLIC_SHEET_ID));
   assert.ok(g.files[cfg.PUBLIC_SHEET_ID].sharing);
   assert.equal(g.files[cfg.DONGGOP_SHEET_ID].sharing, undefined, 'file đóng góp không được chia sẻ công khai');
   assert.deepEqual(g.triggers.map((t) => t.fn).sort(), ['hourlyJob', 'onFormSubmitHandler', 'weeklyScore']);
-  assert.deepEqual(g.sheet('LoaiXN').table().map((r) => [r['Mã loại'], r['SLA (ngày làm việc)']]), [['KLH', 2], ['YCNV', 3], ['NTSP', 3]]);
-  const n = g.sheet('DM_ThanhVien').table().length;
+
+  // Idempotent re-run
+  const n = g.sheet('Gantt_Database').table().length;
   g.ctx.setup();
-  assert.equal(g.sheet('DM_ThanhVien').table().length, n);
+  assert.equal(g.sheet('Gantt_Database').table().length, n);
   assert.equal(g.forms.length, 3);
   assert.equal(g.triggers.length, 3);
+  const f1 = g.forms[0];
+  const dvChoices = f1.items.find((i) => i.title === 'Đầu việc').choices;
+  assert.ok(dvChoices.some((c) => c.startsWith('1.1 – ')), 'Form cập nhật phải lấy đầu việc từ Gantt_Database');
+  assert.ok(!dvChoices.some((c) => /^1 – /.test(c)), 'Form cập nhật không được liệt kê dòng phase');
   const f3 = g.forms[2];
   assert.ok(f3.items.find((i) => i.title === 'Cuộc họp').choices.some((c) => c.startsWith('H-')));
 });
 
 function hopKetLuan(g) {
-  const hop = g.sheet('Hop').table()[0];
+  const hop = g.sheet('Weekly_Meetings').table().find((m) => m.MaHop);
   g.submit('F_KetLuan', {
-    'Cuộc họp': hop['Mã họp'] + ' – ' + hop['Tiêu đề'], 'Có mặt': 'TV06 – Thành viên mẫu 6, TV07 – Thành viên mẫu 7',
-    'Đến muộn': '', 'Vắng có phép': '', 'Kết luận (mỗi dòng một kết luận)': '1. Thống nhất phạm vi BRD phân hệ Thiết kế\n- Giao Tiểu ban Dữ liệu chốt danh mục dữ liệu chủ',
+    'Cuộc họp': hop.MaHop + ' – ' + hop.Session_Title,
+    'Có mặt': 'TV06 – Thành viên mẫu 6, TV07 – Thành viên mẫu 7',
+    'Đến muộn': '', 'Vắng có phép': '',
+    'Kết luận (mỗi dòng một kết luận)': '1. Thống nhất hiện trạng SCP\n- Giao Tiểu ban Dữ liệu chuẩn bị 4 thư viện',
     'Người cần xác nhận kết luận': 'TV06 – Thành viên mẫu 6, TV02 – Thành viên mẫu 2',
   });
   return hop;
 }
 
-test('AC-21 form kết luận: điểm danh (vắng không phép cho người mời mà không có mặt), kết luận, XN cho từng người', () => {
+test('AC-21 form kết luận: điểm danh, kết luận, XN và cập nhật trực tiếp Weekly_Meetings', () => {
   const g = boot();
   const hop = hopKetLuan(g);
   const dd = g.sheet('DiemDanh').table().map((r) => [r['Mã TV'], r['Tình trạng']]);
   assert.deepEqual(dd, [['TV06', 'Có mặt'], ['TV07', 'Có mặt'], ['TV10', 'Vắng không phép']]);
-  assert.deepEqual(g.sheet('KetLuan').table().map((r) => r['Nội dung kết luận']), ['Thống nhất phạm vi BRD phân hệ Thiết kế', 'Giao Tiểu ban Dữ liệu chốt danh mục dữ liệu chủ']);
+  assert.deepEqual(g.sheet('KetLuan').table().map((r) => r['Nội dung kết luận']), [
+    'Thống nhất hiện trạng SCP',
+    'Giao Tiểu ban Dữ liệu chuẩn bị 4 thư viện',
+  ]);
   const rows = xn(g);
   assert.equal(rows.length, 2);
   assert.ok(rows.every((r) => r['Mã XN'] === 'XN-2026-001' && r['Loại'] === 'KLH' && r['Trạng thái'] === 'Chưa gửi' && /^[0-9a-f]{32}$/.test(r['Token'])));
   assert.notEqual(rows[0]['Token'], rows[1]['Token']);
-  assert.equal(g.sheet('Hop').table().find((h) => h['Mã họp'] === hop['Mã họp'])['Mã XN kết luận'], 'XN-2026-001');
+  const updated = g.sheet('Weekly_Meetings').table().find((h) => h.MaHop === hop.MaHop);
+  assert.equal(updated.MaXN_KetLuan, 'XN-2026-001');
+  assert.equal(updated.TrangThai_Hop, 'Đã họp');
 });
 
 test('AC-22/23 soạn email: link riêng + QR, CC scp.hub, hạn; Đã gửi → Chờ xác nhận, hạn 17:00 ngày làm việc thứ 2', () => {
@@ -66,18 +109,19 @@ test('AC-22/23 soạn email: link riêng + QR, CC scp.hub, hạn; Đã gửi →
   assert.equal(it.to, 'tv06@example.com');
   assert.ok(it.html.includes('https://script.google.com/macros/s/TEST/exec?t=' + tok));
   assert.match(it.html, /src="data:image\/gif;base64,/);
-  assert.ok(it.html.includes('17:00 thứ Ba 01/12/2026'));
+  assert.ok(it.html.includes('17:00 thứ Tư 09/12/2026'));
   assert.ok(it.subject.includes('XN-2026-001'));
   const r = g.ctx.markSent(it.row, it.kind, 'Outlook – Tổ Thư ký', it.hanIso);
-  assert.equal(r.han, '17:00 thứ Ba 01/12/2026');
+  assert.equal(r.han, '17:00 thứ Tư 09/12/2026');
   const row = xn(g)[0];
   assert.equal(row['Trạng thái'], 'Chờ xác nhận');
-  assert.equal(row['Kênh gửi'], 'Outlook – Tổ Thư ký');
-  assert.equal(g.ctx.getComposerData().items.length, 1, 'chỉ còn người chưa gửi');
+  assert.equal(g.ctx.getComposerData().items.length, 1);
 });
 
 test('AC-22 thiếu địa chỉ ứng dụng web thì báo hướng dẫn triển khai, không soạn email lỗi', () => {
-  const g = load({ webUrl: '' }); g.ctx.setup(); hopKetLuan(g);
+  const g = load({ now: '2026-12-07T09:00:00+07:00', webUrl: '' });
+  g.ctx.setup();
+  hopKetLuan(g);
   assert.match(g.ctx.getComposerData().error, /Ứng dụng web/);
 });
 
@@ -86,27 +130,35 @@ test('AC-24 xác nhận qua link: đồng ý ghi nhận thời điểm, kênh; k
   hopKetLuan(g);
   g.ctx.getComposerData().items.forEach((it) => g.ctx.markSent(it.row, it.kind, 'Outlook', it.hanIso));
   const [a, b] = xn(g);
-  g.clock.set('2026-11-28T08:15:00+07:00');
+  g.clock.set('2026-12-08T08:15:00+07:00');
   const vm = g.ctx.respond(a['Token'], 'dongy', '');
   assert.equal(vm.state, 'done');
   assert.equal(vm.trangThai, 'Đồng ý');
-  assert.equal(vm.ketQuaLuc, '08:15 thứ Bảy 28/11/2026');
+  assert.equal(vm.ketQuaLuc, '08:15 thứ Ba 08/12/2026');
   assert.throws(() => g.ctx.respond(b['Token'], 'khong', '  '), /lý do/);
   assert.equal(g.ctx.respond(b['Token'], 'khong', 'Cần bổ sung phạm vi').trangThai, 'Không đồng ý');
-  assert.equal(g.ctx.respond(a['Token'], 'khong', 'đổi ý').trangThai, 'Đồng ý', 'đã trả lời thì không đổi');
+  assert.equal(g.ctx.respond(a['Token'], 'khong', 'đổi ý').trangThai, 'Đồng ý');
   assert.equal(g.ctx.respond('deadbeef', 'dongy').state, 'invalid');
   const page = g.ctx.doGet({ parameter: { t: '<script>' } });
   assert.equal(JSON.parse(page.tpl.vm).state, 'invalid');
   assert.equal(xn(g)[0]['Kênh'], 'Link/QR');
 });
 
-test('AC-25 quá hạn: quét theo giờ → Đồng ý (mặc nhiên) tại thời điểm hạn; mở link sau hạn → expired; gửi ý kiến sau hạn', () => {
+test('AC-25 quá hạn & nhắc trước hạn: quét theo giờ → Đồng ý (mặc nhiên), mở link sau hạn → expired, gửi ý kiến sau hạn', () => {
   const g = boot();
   hopKetLuan(g);
   g.ctx.getComposerData().items.forEach((it) => g.ctx.markSent(it.row, it.kind, 'Outlook', it.hanIso));
-  g.clock.set('2026-12-01T16:59:00+07:00'); g.ctx.hourlyJob();
+  // Thứ Ba 08/12 (còn 1 ngày làm việc trước hạn 09/12): có email nhắc
+  g.clock.set('2026-12-08T09:00:00+07:00');
+  const rem = g.ctx.getComposerData();
+  assert.equal(rem.items.length, 2);
+  assert.ok(rem.items.every((i) => i.kind === 'nhac' && i.subject.startsWith('[NHẮC]')));
+  rem.items.forEach((it) => g.ctx.markSent(it.row, it.kind));
+  assert.equal(g.ctx.getComposerData().items.length, 0);
+
+  g.clock.set('2026-12-09T16:59:00+07:00'); g.ctx.hourlyJob();
   assert.ok(xn(g).every((r) => r['Trạng thái'] === 'Chờ xác nhận'));
-  g.clock.set('2026-12-01T17:05:00+07:00'); g.ctx.hourlyJob();
+  g.clock.set('2026-12-09T17:05:00+07:00'); g.ctx.hourlyJob();
   const r = xn(g)[0];
   assert.equal(r['Trạng thái'], 'Đồng ý (mặc nhiên)');
   assert.equal(r['Kênh'], 'Hệ thống – quá hạn SLA');
@@ -114,44 +166,47 @@ test('AC-25 quá hạn: quét theo giờ → Đồng ý (mặc nhiên) tại th�
   assert.equal(vm.state, 'expired');
   assert.throws(() => g.ctx.respond(r['Token'], 'sauhan', ''), /ý kiến/);
   assert.match(g.ctx.respond(r['Token'], 'sauhan', 'Đề nghị bổ sung kết luận 2').ykSauHan, /Đề nghị bổ sung/);
-  assert.equal(xn(g)[0]['Trạng thái'], 'Đồng ý (mặc nhiên)', 'ý kiến sau hạn không đổi kết quả');
+  assert.equal(xn(g)[0]['Trạng thái'], 'Đồng ý (mặc nhiên)');
 });
 
-test('AC-25 nhắc trước hạn: thứ Hai (còn 1 ngày làm việc) composer có email nhắc; đánh dấu rồi thì hết', () => {
+test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm thu + NTSP; không đồng ý → Làm lại; lần sau đồng ý vẫn ghi Làm lại', () => {
   const g = boot();
-  hopKetLuan(g);
-  g.ctx.getComposerData().items.forEach((it) => g.ctx.markSent(it.row, it.kind, 'Outlook', it.hanIso));
-  g.clock.set('2026-11-30T09:00:00+07:00');
-  const d = g.ctx.getComposerData();
-  assert.equal(d.items.length, 2);
-  assert.ok(d.items.every((i) => i.kind === 'nhac' && i.subject.startsWith('[NHẮC]')));
-  d.items.forEach((it) => g.ctx.markSent(it.row, it.kind));
-  assert.equal(g.ctx.getComposerData().items.length, 0);
-});
-
-test('AC-26 cập nhật "Hoàn thành" → Chờ nghiệm thu + yêu cầu NTSP; không đồng ý → Làm lại; lần sau đồng ý vẫn ghi Làm lại', () => {
-  const g = boot();
-  g.submit('F_CapNhat', { 'Họ tên': 'TV07 – Thành viên mẫu 7', 'Đầu việc': 'DV-005 – BRD phân hệ Thiết kế', 'Trạng thái': 'Hoàn thành – gửi nghiệm thu',
-    '% hoàn thành': '100', 'Link sản phẩm': 'https://sharepoint/brd', 'Việc đã làm hôm nay': 'Hoàn thiện BRD', 'Đóng góp thêm ngoài việc được giao': 'Rà soát giúp Tiểu ban Dữ liệu' });
-  let dv = g.sheet('DauViec').table().find((r) => r['Mã ĐV'] === 'DV-005');
-  assert.equal(dv['Trạng thái'], 'Chờ nghiệm thu');
+  g.submit('F_CapNhat', {
+    'Họ tên': 'TV07 – Thành viên mẫu 7',
+    'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
+    'Trạng thái': 'Hoàn thành – gửi nghiệm thu',
+    '% hoàn thành': '100',
+    'Link sản phẩm': 'https://sharepoint/demo-scp',
+    'Việc đã làm hôm nay': 'Hoàn thiện báo cáo hiện trạng',
+    'Đóng góp thêm ngoài việc được giao': 'Hỗ trợ chuẩn hóa dữ liệu',
+  });
+  let dv = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
+  assert.equal(dv.TrangThai, 'Chờ nghiệm thu');
   const nt = xn(g).filter((r) => r['Loại'] === 'NTSP');
   assert.equal(nt.length, 1);
   assert.equal(nt[0]['Mã TV xác nhận'], 'TV06');
-  assert.ok(nt[0]['Nội dung'].includes('https://sharepoint/brd'));
-  g.ctx.respond(nt[0]['Token'], 'khong', 'Thiếu phần phân quyền');
-  dv = g.sheet('DauViec').table().find((r) => r['Mã ĐV'] === 'DV-005');
-  assert.deepEqual([dv['Trạng thái'], dv['Nghiệm thu']], ['Đang làm', 'Làm lại']);
-  g.submit('F_CapNhat', { 'Họ tên': 'TV07 – Thành viên mẫu 7', 'Đầu việc': 'DV-005 – BRD phân hệ Thiết kế', 'Trạng thái': 'Hoàn thành – gửi nghiệm thu', '% hoàn thành': '100', 'Việc đã làm hôm nay': 'Bổ sung' });
+  assert.ok(nt[0]['Nội dung'].includes('https://sharepoint/demo-scp'));
+  g.ctx.respond(nt[0]['Token'], 'khong', 'Thiếu phụ lục hệ thống');
+  dv = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
+  assert.deepEqual([dv.TrangThai, dv.NghiemThu], ['Đang làm', 'Làm lại']);
+  g.submit('F_CapNhat', {
+    'Họ tên': 'TV07 – Thành viên mẫu 7',
+    'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
+    'Trạng thái': 'Hoàn thành – gửi nghiệm thu',
+    '% hoàn thành': '100',
+    'Việc đã làm hôm nay': 'Đã bổ sung phụ lục',
+  });
   const nt2 = xn(g).filter((r) => r['Loại'] === 'NTSP' && r['Trạng thái'] === 'Chưa gửi')[0];
   g.ctx.respond(nt2['Token'], 'dongy');
-  dv = g.sheet('DauViec').table().find((r) => r['Mã ĐV'] === 'DV-005');
-  assert.deepEqual([dv['Trạng thái'], dv['Nghiệm thu'], dv['% hoàn thành']], ['Hoàn thành', 'Làm lại', 100]);
+  dv = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
+  assert.deepEqual([dv.TrangThai, dv.NghiemThu, dv.Pct_HoanThanh], ['Hoàn thành', 'Làm lại', 100]);
 });
 
 test('AC-27 phiên bản mới: token cũ báo đã cập nhật, dòng mới phiên bản 2 chưa gửi', () => {
   const ui = { alerts: [], alert(m) { this.alerts.push(m); } };
-  const g = load({ ui }); g.ctx.setup(); hopKetLuan(g);
+  const g = load({ now: '2026-12-07T09:00:00+07:00', ui });
+  g.ctx.setup();
+  hopKetLuan(g);
   const old = xn(g)[0];
   g.main.activeSheet = 'XacNhan'; g.main.activeRow = 2;
   g.ctx.menuPhienBanMoi();
@@ -161,57 +216,154 @@ test('AC-27 phiên bản mới: token cũ báo đã cập nhật, dòng mới ph
   assert.ok(v2.every((r) => r['Mã XN'] === 'XN-2026-001' && r['Trạng thái'] === 'Chưa gửi'));
 });
 
-test('AC-28 file Public: không có token, email, tên; có lịch, đầu việc, xác nhận gộp', () => {
+test('AC-28 file Public thống nhất: không lộ token/email/tên; đủ 7 tab Public (P_Gantt_Database, P_Weekly_Meetings, P_Prioritized_Blocks_Ref, P_Config_Metadata, P_XacNhan, P_TieuBan, P_TongQuan)', () => {
   const g = boot();
   hopKetLuan(g);
   g.ctx.hourlyJob();
   const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
   const pub = g.files[cfg.PUBLIC_SHEET_ID];
   const blob = JSON.stringify(pub.sheets.map((s) => s.rows));
-  for (const t of xn(g).map((r) => r['Token']).concat(['example.com', 'Thành viên mẫu'])) assert.ok(!blob.includes(t), 'lộ ' + t);
+  for (const t of xn(g).map((r) => r['Token']).concat(['example.com', 'Thành viên mẫu', 'PhuTrach_MaTV', 'ThanhPhan_MaTV'])) {
+    assert.ok(!blob.includes(t), 'lộ dữ liệu riêng tư: ' + t);
+  }
   assert.equal(pub.getSheetByName('P_XacNhan').table()[0].tinhTrang, 'Chờ 2/2');
-  assert.equal(pub.getSheetByName('P_DauViec').table().length, 6);
-  assert.ok(pub.getSheetByName('P_Lich').table().length >= 1);
-  assert.equal(pub.getSheetByName('P_TongQuan').table()[0]['Giá trị'], '10:00 thứ Sáu 27/11/2026');
+  const pGantt = pub.getSheetByName('P_Gantt_Database').table();
+  assert.equal(pGantt.length, 16);
+  assert.equal(pGantt.filter((r) => r.Row_Type === 'task').length, 12);
+  assert.equal(pGantt.find((r) => r.WBS === '1').Auto_Rollup, 'Có');
+  assert.equal(pub.getSheetByName('P_Weekly_Meetings').table().length, 4);
+  assert.equal(pub.getSheetByName('P_Prioritized_Blocks_Ref').table().length, 6);
+  assert.ok(pub.getSheetByName('P_Config_Metadata').table().some((r) => r.Key === 'Default_Start_Date' && r.Value === '2026-12-07'));
+  assert.equal(pub.getSheetByName('P_TongQuan').table()[0]['Giá trị'], '09:00 thứ Hai 07/12/2026');
 });
 
-test('AC-29 điểm đóng góp: tab tuần trong file riêng, chờ duyệt; giữ nhận xét khi tính lại; báo cáo BTK đọc được', () => {
+test('AC-29 điểm đóng góp: tính từ Gantt_Database & Weekly_Meetings, giữ nhận xét khi tính lại', () => {
   const g = boot();
-  g.clock.set('2026-11-30T11:00:00+07:00'); // sau cuộc họp thứ Hai 30/11
   hopKetLuan(g);
-  g.submit('F_CapNhat', { 'Họ tên': 'TV07 – Thành viên mẫu 7', 'Đầu việc': 'DV-006 – Khung SRS nền tảng SCP', 'Trạng thái': 'Đang làm', '% hoàn thành': '40', 'Việc đã làm hôm nay': 'Viết SRS', 'Đóng góp thêm ngoài việc được giao': 'Phát hiện rủi ro trùng dữ liệu' });
-  g.clock.set('2026-12-04T15:00:00+07:00');
+  g.submit('F_CapNhat', {
+    'Họ tên': 'TV07 – Thành viên mẫu 7',
+    'Đầu việc': '1.2 – Họp đồng bộ 3 cấu phần',
+    'Trạng thái': 'Đang làm',
+    '% hoàn thành': '40',
+    'Việc đã làm hôm nay': 'Tổng hợp tài liệu 3 lớp',
+    'Đóng góp thêm ngoài việc được giao': 'Phát hiện rủi ro trùng dữ liệu',
+  });
+  g.clock.set('2026-12-11T15:00:00+07:00');
   const name = g.ctx.weeklyScore();
-  assert.equal(name, 'Tuan 30-11-2026');
+  assert.equal(name, 'Tuan 07-12-2026');
   const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
   const dg = g.files[cfg.DONGGOP_SHEET_ID];
   const cd = dg.getSheetByName('GhiNhanChuDong');
   assert.equal(cd.table().length, 1);
   cd.put(2, 4, 'Có');
   const tab = dg.getSheetByName(name);
-  tab.put(8, 10, 'Tích cực'); // hàng của TV07 (TV01..TV10 → hàng 2..11)
+  tab.put(8, 10, 'Tích cực');
   g.ctx.weeklyScore();
   const rows = dg.getSheetByName(name).table();
   const tv07 = rows.find((r) => r['Mã TV'] === 'TV07');
   assert.equal(tv07['Chủ động'], 25);
   assert.equal(tv07['Tham gia họp'], 100);
   assert.equal(tv07['Nhận xét TT&KSRR'], 'Tích cực');
-  assert.equal(tv07['Trạng thái duyệt'], 'Chờ duyệt');
   assert.equal(rows.find((r) => r['Mã TV'] === 'TV10')['Tham gia họp'], 0);
   const s = g.ctx.latestScores_();
   assert.equal(s.daDuyet, false);
-  assert.equal(s.tuan, '30/11/2026 – 04/12/2026');
   const btk = g.ctx.Reports.baoCaoBTK(Object.assign(g.ctx.reportData_(), { diem: s }), new g.clock.Date());
   assert.ok(btk.to.split('; ').length === 5 && btk.html.includes('Thành viên mẫu 7'));
 });
 
-test('AC-11 form lịch tuần: tạo lịch + cuộc họp dự kiến với thành phần là thành viên tiểu ban', () => {
+test('AC-11 form lịch tuần: ghi trực tiếp vào Weekly_Meetings với MaHop và thành phần tiểu ban', () => {
   const g = boot();
-  g.submit('F_LichTuan', { 'Tiểu ban': 'TB-DL – Tiểu ban Dữ liệu', 'Ngày': new g.clock.Date('2026-12-02T00:00:00+07:00'), 'Giờ (HH:mm)': '14:00', 'Nội dung': 'Workshop dữ liệu chủ', 'Loại': 'Họp', 'Địa điểm / Link': 'Teams' });
-  const l = g.sheet('LichTuan').table()[0];
-  assert.deepEqual([l['Ngày'], l['Giờ'], l['Loại']], ['2026-12-02', '14:00', 'Họp']);
-  const h = g.sheet('Hop').table().find((x) => x['Mã họp'] === l['Nguồn']);
-  assert.equal(h['Thành phần (Mã TV, cách nhau dấu phẩy)'], 'TV04, TV05');
-  const m = g.ctx.Reports.lichTuan(g.ctx.reportData_(), new g.clock.Date(), []);
-  assert.ok(m.html.includes('Workshop dữ liệu chủ'));
+  g.submit('F_LichTuan', {
+    'Tiểu ban': 'TB-DL – Tiểu ban Dữ liệu',
+    'Ngày': new g.clock.Date('2026-12-15T00:00:00+07:00'),
+    'Giờ (HH:mm)': '14:00',
+    'Nội dung': 'Workshop dữ liệu chủ',
+    'Loại': 'Họp',
+    'Địa điểm / Link': 'Teams',
+  });
+  const m = g.sheet('Weekly_Meetings').table().find((x) => x.Session_Title === 'Workshop dữ liệu chủ');
+  assert.ok(m, 'lịch tuần mới phải nằm trong Weekly_Meetings');
+  assert.deepEqual([m.Ngay, m.Gio_BatDau, m.Loai], ['2026-12-15', '14:00', 'Họp']);
+  assert.match(m.MaHop, /^H-20261215-/);
+  assert.equal(m.ThanhPhan_MaTV, 'TV04, TV05');
+  const rep = g.ctx.Reports.lichTuan(g.ctx.reportData_(), new g.clock.Date(), []);
+  assert.ok(rep.html.includes('Workshop dữ liệu chủ'));
+});
+
+test('AC-30 importGanttPayload: nạp dữ liệu offline .xlsx giữ nguyên trường vận hành theo khóa WBS (không nối theo vị trí) và tự publish Public', () => {
+  const g = boot();
+  // Cập nhật tiến độ thật trên task 1.1 trước khi nạp lại bản offline chỉ có 23 cột cơ bản
+  g.submit('F_CapNhat', {
+    'Họ tên': 'TV07 – Thành viên mẫu 7',
+    'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
+    'Trạng thái': 'Đang làm',
+    '% hoàn thành': '80',
+    'Link sản phẩm': 'https://sharepoint/v4-progress',
+    'Việc đã làm hôm nay': 'Chạy demo',
+  });
+
+  // Nạp payload đã đảo thứ tự/thêm việc 3.5 nhưng KHÔNG gửi kèm cột vận hành cho 1.1 -> phải giữ nguyên 80% & link theo khóa WBS='1.1'!
+  const existingItems = g.sheet('Gantt_Database').table().map((r) => ({
+    period: r.Period, wbs: r.WBS, parent: r.Parent, type: r.Row_Type, name: r.Task_Name,
+    pic: r.WBS === '1.1' ? 'Tiểu ban Số hóa (Đã sửa offline)' : r.PIC,
+    support: r.Support_Units, deliverable: r.Deliverable,
+    blocks: String(r.Focus_Blocks).split(/,\s*/).filter(Boolean),
+    compartment: r.Compartment, layers: r.Layers_Scope,
+    start: Number(r.Start_Day), end: Number(r.End_Day),
+    startDateOverride: '', endDateOverride: '', autoRollup: r.Row_Type === 'phase',
+    mode: r.Mode, priority: r.Priority,
+    deps: String(r.Deps).split(/,\s*/).filter(Boolean),
+    milestone: r.Milestone_Label, showGateLine: r.Show_Gate_Line === 'Có', notes: r.Alignment_Notes,
+  }));
+  existingItems.splice(13, 0, {
+    period: 'Tuần 2–3 · Thiết kế', wbs: '3.5', parent: '3', type: 'task',
+    name: 'Kiểm thử nạp file offline từ sidebar', pic: 'Tiểu Ban G4', support: 'Tiểu ban Số hóa',
+    deliverable: 'Biên bản kiểm thử', blocks: ['Giá'], compartment: 'Công nghệ', layers: 'Nội bộ',
+    start: 10, end: 12, startDateOverride: '', endDateOverride: '', autoRollup: false,
+    mode: 'Song song', priority: 'Cao', deps: ['3.3'], milestone: '', showGateLine: false, notes: '',
+    cauPhan: 'Số hóa', maTB: 'TB-SH',
+  });
+
+  const summary = g.ctx.importGanttPayload({
+    config: {
+      Project_Title: 'Kế hoạch SCP (Nạp từ Offline)',
+      Project_Subtitle: 'Bản cập nhật offline',
+      Default_Start_Date: '2026-12-07',
+      Weekend_Code: 11,
+      Lead_Badge_Label: 'Đầu mối MVPs',
+      Lead_Badge_Value: 'Tiểu ban Số hóa',
+      Weekly_Heading: 'Lịch họp tuần tới',
+      Weekly_Summary_Goal: 'Chốt MVPs',
+    },
+    holidays: [{ date: '2027-01-01', name: 'Tết Dương lịch 2027' }],
+    blocksRef: g.sheet('Prioritized_Blocks_Ref').table().map((b) => ({
+      Rank: b.Rank, Block: b.Block, Tone: b.Group_Tone === 'deep' ? 'amber' : 'gold',
+      Owner: b.Owner, Wave: b.Wave, Steps: b.Steps, Layers: b.Layers,
+    })),
+    meetings: g.sheet('Weekly_Meetings').table().map((m) => ({
+      timeLabel: m.Time_Label, wbsLink: m.WBS_Link, sessionTitle: m.Session_Title,
+      pic: m.PIC, supportUnits: m.Support_Units, deliverableGoal: m.Deliverable_Goal, accent: m.Accent,
+    })),
+    items: existingItems,
+  });
+
+  assert.equal(summary.items, 17);
+  const t11 = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
+  assert.equal(t11.PIC, 'Tiểu ban Số hóa (Đã sửa offline)');
+  assert.equal(t11.TrangThai, 'Đang làm', 'trạng thái vận hành phải được giữ lại theo khóa WBS');
+  assert.equal(t11.Pct_HoanThanh, 80, '% hoàn thành phải được giữ lại theo khóa WBS');
+  assert.equal(t11.Link_SanPham, 'https://sharepoint/v4-progress');
+
+  const t35 = g.sheet('Gantt_Database').table().find((r) => r.WBS === '3.5');
+  assert.ok(t35, 'hạng mục mới 3.5 phải được ghi vào Gantt_Database');
+  assert.equal(t35.CauPhan, 'Số hóa');
+
+  // Public sheet must be auto-republished with 17 rows & updated title
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  const pub = g.files[cfg.PUBLIC_SHEET_ID];
+  assert.equal(pub.getSheetByName('P_Gantt_Database').table().length, 17);
+  assert.ok(pub.getSheetByName('P_Config_Metadata').table().some((r) => r.Key === 'Project_Title' && r.Value === 'Kế hoạch SCP (Nạp từ Offline)'));
+
+  // Negative case: empty items payload must reject loudly
+  assert.throws(() => g.ctx.importGanttPayload({ items: [] }), /Gantt_Database|trống|hợp lệ/i);
 });

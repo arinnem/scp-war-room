@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
   <title>Kế hoạch Triển khai Dự án Sun Construction Platform (SCP) — MVPs &amp; 30 ngày</title>
-  <link rel="icon" href="../dashboard/assets/favicon-32.png" />
+  <link rel="icon" id="ganttFavicon" href="../dashboard/assets/favicon-32.png" />
   <link rel="stylesheet" href="gantt.css" />
   <script defer src="gantt-core.js"></script>
   <script defer src="gantt-xlsx.js"></script>
+  <script defer src="gantt-offline.js"></script>
   <script defer src="gantt-app.js"></script>
 </head>
 <body>
@@ -38,8 +39,10 @@
     <!-- DYNAMIC FOCUS BLOCK RIBBON -->
     <div class="blocks-ribbon" id="blocksRibbon">
       <div class="blocks-left" id="blocksLeft"></div>
-      <div class="ribbon-actions no-print" style="display:flex;align-items:center;gap:8px;">
-        <a class="home-link" href="../" title="Quay lại trang chủ SCP War Room">← War Room</a>
+      <div class="ribbon-actions no-print">
+        <span class="mode-pill mode-offline" id="sourceModePill" title="Nguồn dữ liệu hiện tại"><span class="mode-dot"></span><span id="sourceModeText">Offline · Mẫu chuẩn v4</span></span>
+        <button type="button" class="ghost-btn" id="btnBackToSheet" style="display:none;" title="Tải lại dữ liệu mới nhất từ Google Sheet">↺ Quay lại Google Sheet</button>
+        <a class="home-link" id="homeLink" href="../" title="Quay lại trang chủ SCP War Room">← War Room</a>
         <button type="button" class="ghost-btn" id="btnToggleWeeklyBar">
           <span id="weeklyBarToggleText">Ẩn lịch họp</span>
           <span id="weeklyBarToggleIcon">▴</span>
@@ -92,7 +95,7 @@
 
     <div class="toolbar-right">
       <div class="segmented" id="tableModeSeg">
-        <button type="button" class="seg-btn active" data-mode="compact">Gọn (PIC &amp; Phối hợp)</button>
+        <button type="button" class="seg-btn active" data-mode="compact" title="Chế độ gọn: PIC & Phối hợp">Gọn (PIC)</button>
         <button type="button" class="seg-btn" data-mode="full">Đầy đủ (+ Đầu ra)</button>
       </div>
 
@@ -125,10 +128,11 @@
         <button type="button" class="tz-btn" id="btnTextPlus">A+</button>
       </div>
 
-      <button type="button" class="action-btn" id="btnAddTask">+ Thêm việc</button>
+      <button type="button" class="action-btn" id="btnAddTask">+ Việc</button>
       <input id="excelFileInput" type="file" accept=".xlsx,.csv" style="display:none;" />
-      <button type="button" class="action-btn" id="btnImportExcel">Nạp Excel (.xlsx)</button>
-      <button type="button" class="action-btn primary" id="btnExportExcel">Xuất Excel (.xlsx)</button>
+      <button type="button" class="action-btn" id="btnImportExcel" title="Nạp file Excel 5 sheet (.xlsx) hoặc CSV">Nạp .xlsx</button>
+      <button type="button" class="action-btn" id="btnExportExcel" title="Xuất file Excel 5 sheet (.xlsx) kèm công thức">Xuất .xlsx</button>
+      <button type="button" class="action-btn primary" id="btnExportOfflineZip" title="Tải về file .zip gồm cả trang HTML chạy offline độc lập và file Excel 5 sheet đồng bộ">Xuất Offline (HTML + .xlsx)</button>
     </div>
   </section>
 

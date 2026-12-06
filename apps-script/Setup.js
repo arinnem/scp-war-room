@@ -1,16 +1,18 @@
 /**
  * Chạy setup() MỘT LẦN từ trình soạn thảo Apps Script (chọn hàm setup → Chạy).
- * Có thể chạy lại an toàn: chỉ tạo phần còn thiếu, không xóa dữ liệu.
+ * Khởi tạo 1 bộ dữ liệu chủ duy nhất (5 tab Gantt chuẩn v4 mở rộng cột War Room + các tab quản trị),
+ * 2 file vệ tinh (Public thống nhất cho Dashboard & Gantt; Đóng góp hạn chế), 3 Google Form và 3 trigger.
+ * Có thể chạy lại an toàn: chỉ tạo phần còn thiếu, không xóa hay nhân đôi dữ liệu.
  */
 function setup() {
   var ss = ss_();
   ss.setSpreadsheetTimeZone(TZ);
   Object.keys(SH).forEach(function (k) { ensureSheet_(SH[k]); });
-  formats_(); // định dạng trước khi ghi mẫu để ngày/giờ giữ dạng chữ
+  formats_();
   seed_();
   var cfg = cfg_();
   if (!cfg['PUBLIC_SHEET_ID']) {
-    var pub = SpreadsheetApp.create('SCP War Room – Public (dữ liệu dashboard)');
+    var pub = SpreadsheetApp.create('SCP War Room – Public (dữ liệu dashboard & Gantt)');
     pub.setSpreadsheetTimeZone(TZ);
     DriveApp.getFileById(pub.getId()).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     setCfg_('PUBLIC_SHEET_ID', pub.getId());
@@ -32,32 +34,275 @@ function setup() {
     cd.setFrozenRows(1);
     setCfg_('DONGGOP_SHEET_ID', dg.getId());
   }
-  var c0 = cfg_(), du = String(c0['DASHBOARD_URL'] || '');
-  if (du && du.indexOf('sheet=') < 0) setCfg_('DASHBOARD_URL', du + (du.indexOf('?') < 0 ? '?' : '&') + 'sheet=' + c0['PUBLIC_SHEET_ID']);
+  var c0 = cfg_();
+  ['DASHBOARD_URL', 'GANTT_URL'].forEach(function (k) {
+    var u = String(c0[k] || '');
+    if (u && u.indexOf('sheet=') < 0) {
+      setCfg_(k, u + (u.indexOf('?') < 0 ? '?' : '&') + 'sheet=' + c0['PUBLIC_SHEET_ID']);
+    }
+  });
   createForms_();
   installTriggers_();
   refreshFormChoices();
   publishPublic();
   var c = cfg_();
-  var msg = 'Đã cài đặt xong.\n\nForm cập nhật hằng ngày: ' + c['FORM_CAP_NHAT_URL'] + '\nForm đăng ký lịch tuần: ' + c['FORM_LICH_URL'] +
-    '\nForm kết luận họp: ' + c['FORM_KET_LUAN_URL'] + '\nDashboard: ' + c['DASHBOARD_URL'] +
+  var msg = 'Đã cài đặt xong.\n\nForm cập nhật hằng ngày: ' + c['FORM_CAP_NHAT_URL'] +
+    '\nForm đăng ký lịch tuần: ' + c['FORM_LICH_URL'] +
+    '\nForm kết luận họp: ' + c['FORM_KET_LUAN_URL'] +
+    '\nDashboard: ' + c['DASHBOARD_URL'] +
+    '\nBiểu đồ Gantt: ' + c['GANTT_URL'] +
     '\n\nBước tiếp theo: Triển khai → Triển khai mới → Ứng dụng web (Thực thi: Tôi; Ai có quyền truy cập: Bất kỳ ai).';
   Logger.log(msg);
-  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { /* chạy từ trình soạn thảo */ }
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { /* chạy từ trình soạn thảo không có UI */ }
   return msg;
 }
 
 function ensureSheet_(def) {
   var ss = ss_(), s = ss.getSheetByName(def.name);
   if (!s) s = ss.insertSheet(def.name);
-  if (s.getLastRow() === 0) {
+  if (s.getLastRow() === 0 && def.head && def.head.length) {
     s.getRange(1, 1, 1, def.head.length).setValues([def.head]).setFontWeight('bold').setBackground('#f5efe0').setWrap(true);
     s.setFrozenRows(1);
   }
   return s;
 }
 function isEmpty_(def) { return sheet_(def).getLastRow() < 2; }
-function vnDate_(ymd) { var p = ymd.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 17, 0, 0); }
+
+/** Bộ dữ liệu chuẩn v4 từ file mẫu SCP_Gantt_MVPs_Resilient_Database-v4.xlsx + cột vận hành War Room. */
+function canonicalV4Seed_() {
+  var ALL_6 = ['Quy hoạch', 'Quản lý thiết kế', 'Tổng mức đầu tư', 'Giá', 'Đấu thầu', 'Mua sắm'];
+  return {
+    config: {
+      Project_Title: 'Kế hoạch Triển khai Dự án Sun Construction Platform (SCP) — MVPs & 30 ngày',
+      Project_Subtitle: 'Tuần 1: Hiện trạng, Đồng bộ 3 cấu phần, 4 Thư viện & Chốt MVPs  |  Tuần 2–5: Chi tiết 6 Block, Lọc/nạp dữ liệu & Dev/Test',
+      Default_Start_Date: '2026-12-07',
+      Weekend_Code: 11,
+      Lead_Badge_Label: 'Đầu mối MVPs',
+      Lead_Badge_Value: 'Tiểu ban Số hóa',
+      Weekly_Heading: 'Lịch họp Tuần tới (07/12 – 11/12/2026)',
+      Weekly_Summary_Goal: 'Mục tiêu cuối tuần: Chốt kế hoạch MVPs, yêu cầu Master data 4 thư viện & bàn giao Deliverables triển khai',
+    },
+    holidays: [
+      { date: '2027-01-01', name: 'Tết Dương lịch 2027' },
+    ],
+    blocksRef: [
+      { Rank: 'Trọng tâm 01', Block: 'Quy hoạch', Group_Tone: 'gold', Owner: 'BĐN / PTDA, Ban QLTK', Wave: 'WBS 3.1', Steps: '0.1, 1.1, 1.2, 1.6 (QHCT 1/500 & vòng lặp)', Layers: 'Nội bộ ↔ Pháp lý (K1, K2, K4, L2)' },
+      { Rank: 'Trọng tâm 02', Block: 'Quản lý thiết kế', Group_Tone: 'gold', Owner: 'Ban QLTK', Wave: 'WBS 3.1', Steps: '0.2, 1.1, 3.1 (TKKT/TKBVTC), 5.3C', Layers: 'Nội bộ ↔ Pháp lý (K4, K6, L3) ↔ DVDC DT-01' },
+      { Rank: 'Trọng tâm 03', Block: 'Tổng mức đầu tư', Group_Tone: 'gold', Owner: 'Khối XD, BTC', Wave: 'WBS 1.3 → 3.1 → 3.3 → 4.1', Steps: '0.4A/B, 1.3, 2.3, 5.3C · Thư viện TMĐT & Suất ĐT chạy trước', Layers: 'Nội bộ ↔ Pháp lý (K3, K5), cuốn chiếu G0→G5' },
+      { Rank: 'Trọng tâm 04', Block: 'Giá', Group_Tone: 'deep', Owner: 'Khối XD, Ban Cung ứng, VPTĐ', Wave: 'WBS 1.3 → 3.2 → 3.3 → 4.1', Steps: '2.3, 3.3 (Dự toán), 4.2 · Thư viện đơn giá chuẩn', Layers: 'Nội bộ ↔ DVDC Đấu thầu & Thanh toán' },
+      { Rank: 'Trọng tâm 05', Block: 'Đấu thầu', Group_Tone: 'deep', Owner: 'VPTĐ, Khối XD', Wave: 'WBS 3.2', Steps: '3.3, 4.1–4.3 & 4 luồng DVDC Đấu thầu', Layers: 'Nội bộ ↔ DVDC Đấu thầu xuyên G0–G7 ↔ K7' },
+      { Rank: 'Trọng tâm 06', Block: 'Mua sắm', Group_Tone: 'deep', Owner: 'Ban Cung ứng, VPTĐ', Wave: 'WBS 3.2 → 3.3 → 4.1', Steps: '4.1–4.3, 5.2, 5.3A/C · Thư viện NCC & Vật tư', Layers: 'Nội bộ ↔ DVDC Đấu thầu & Thanh toán ↔ SAP/ECM' },
+    ],
+    meetings: [
+      {
+        timeLabel: 'Tối T2 · 07/12', wbsLink: '1.1', sessionTitle: 'Báo cáo hiện trạng & demo số hóa',
+        pic: 'Tiểu ban Số hóa', supportUnits: 'Ban Dự án, Ban Thư ký, Các Tiểu ban',
+        deliverableGoal: 'Thống nhất hiện trạng SCP và kết quả demo làm điểm xuất phát cho tuần triển khai.',
+        accent: 'gold', maHop: 'H-20261207-01', maTB: 'TB-SH', ngay: '2026-12-07', gioBatDau: '19:00', gioKetThuc: '20:30',
+        loai: 'Họp', diaDiem: 'Phòng họp / Teams', thanhPhan: 'TV06, TV07, TV10', trangThaiHop: 'Dự kiến', maXN: '',
+      },
+      {
+        timeLabel: 'T3 · 08/12', wbsLink: '1.2', sessionTitle: 'Họp đồng bộ 3 cấu phần',
+        pic: 'Tiểu ban Số hóa', supportUnits: 'Tiểu ban Quy trình, Đội Dữ liệu, Ban Thư ký',
+        deliverableGoal: 'Quy trình – Dữ liệu – Công nghệ align 3 lớp trước khi lập kế hoạch MVPs (giờ họp do Tiểu ban Số hóa chủ trì).',
+        accent: 'gold', maHop: 'H-20261208-01', maTB: 'TB-SH', ngay: '2026-12-08', gioBatDau: '14:00', gioKetThuc: '15:30',
+        loai: 'Họp', diaDiem: 'Phòng họp / Teams', thanhPhan: 'TV06, TV07, TV10', trangThaiHop: 'Dự kiến', maXN: '',
+      },
+      {
+        timeLabel: 'Tối T4 · 09/12', wbsLink: '1.3', sessionTitle: 'Chốt yêu cầu & Master data 4 thư viện',
+        pic: 'Tiểu ban Quy trình', supportUnits: 'Khối XD, Ban Cung ứng, Ban QLTK, BTC, Tiểu ban Số hóa',
+        deliverableGoal: 'Chốt yêu cầu cả 4 thư viện (ưu tiên chạy trước TMĐT & suất đầu tư lịch sử/điển hình).',
+        accent: 'amber', maHop: 'H-20261209-01', maTB: 'TB-QT', ngay: '2026-12-09', gioBatDau: '19:00', gioKetThuc: '20:30',
+        loai: 'Họp', diaDiem: 'Phòng họp / Teams', thanhPhan: 'TV02, TV03', trangThaiHop: 'Dự kiến', maXN: '',
+      },
+      {
+        timeLabel: 'Tối T5 · 10/12', wbsLink: '2.2', sessionTitle: 'Họp chốt kế hoạch MVPs',
+        pic: 'Ban QLDA, Ban Thư ký', supportUnits: 'Tiểu ban Số hóa, Ban Chỉ đạo, Các Tiểu ban',
+        deliverableGoal: 'Phê duyệt kế hoạch MVPs chi tiết; Thứ Sáu khóa phạm vi và ban hành Deliverables triển khai.',
+        accent: 'amber', maHop: 'H-20261210-01', maTB: 'TB-TK', ngay: '2026-12-10', gioBatDau: '19:00', gioKetThuc: '20:30',
+        loai: 'Họp', diaDiem: 'Phòng họp / Teams', thanhPhan: 'TV01, TV06, TV09', trangThaiHop: 'Dự kiến', maXN: '',
+      },
+    ],
+    items: [
+      {
+        wbs: '1', parent: '', type: 'phase', period: 'Tuần 1 · MVPs',
+        name: 'Rà soát hiện trạng, đồng bộ 3 cấu phần & chốt yêu cầu 4 thư viện',
+        compartment: '3 Cấu phần · Liên tiểu ban', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 1, end: 3, autoRollup: true, mode: 'Nền tảng MVPs', priority: 'Đợt', showGateLine: false, deps: [],
+        blocks: ALL_6, milestone: 'Mốc 1: Chốt hiện trạng, đồng bộ 3 cấu phần & yêu cầu 4 thư viện',
+        pic: 'Tiểu ban Số hóa, Tiểu ban Quy trình', support: 'Ban Dự án',
+        deliverable: 'Biên bản hiện trạng, đồng bộ 3 cấu phần & yêu cầu 4 thư viện',
+        notes: 'Ghép Đồng bộ 3 cấu phần lên trước kế hoạch MVPs; chốt yêu cầu & Master data cả 4 thư viện.',
+        cauPhan: 'Chung', maTB: 'TB-BTK', phuTrach: '', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '1.1', parent: '1', type: 'task', period: 'Tuần 1 · MVPs',
+        name: 'Báo cáo hiện trạng & demo số hóa',
+        compartment: 'Công nghệ & Hiện trạng', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 1, end: 1, autoRollup: false, mode: 'Họp & Demo', priority: 'Đường găng', showGateLine: false, deps: [],
+        blocks: ALL_6, milestone: '',
+        pic: 'Tiểu ban Quy trình & dữ liệu, Tiểu ban Số hóa', support: '',
+        deliverable: 'Biên bản hiện trạng hệ thống & kết quả Demo số hóa',
+        notes: 'Tổ chức ngay tối Thứ Hai 07/12 để thống nhất hiện trạng trước khi đồng bộ 3 cấu phần.',
+        cauPhan: 'Số hóa', maTB: 'TB-SH', phuTrach: 'TV07', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '1.2', parent: '1', type: 'task', period: 'Tuần 1 · MVPs',
+        name: 'Họp đồng bộ 3 cấu phần',
+        compartment: 'Quy trình · Dữ liệu · Công nghệ', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 2, end: 2, autoRollup: false, mode: 'Họp đồng bộ', priority: 'Đường găng', showGateLine: false, deps: ['1.1'],
+        blocks: ALL_6, milestone: '',
+        pic: 'Tiểu ban Số hóa', support: 'Tiểu ban Quy trình & dữ liệu, Tiểu ban Thư ký',
+        deliverable: 'Biên bản đồng bộ 3 cấu phần trên 3 lớp',
+        notes: '3 cấu phần align trước khi lập kế hoạch MVPs; thời gian họp chi tiết ngày Thứ Ba do Tiểu ban Số hóa chủ trì.',
+        cauPhan: 'Số hóa', maTB: 'TB-SH', phuTrach: 'TV07', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '1.3', parent: '1', type: 'task', period: 'Tuần 1 · MVPs',
+        name: 'Chốt yêu cầu & Master data 4 thư viện',
+        compartment: 'Quy trình & Dữ liệu', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 1, end: 3, autoRollup: false, mode: 'Song song', priority: 'Đường găng', showGateLine: false, deps: ['1.1'],
+        blocks: ['Tổng mức đầu tư', 'Giá', 'Mua sắm', 'Quản lý thiết kế'], milestone: '',
+        pic: 'Tiểu ban Quy trình & dữ liệu', support: 'Khối XD, Ban Cung ứng, Ban QLTK, BTC, Tiểu ban Số hóa',
+        deliverable: 'Bộ yêu cầu & Master data 4 thư viện (TMĐT/Suất ĐT chạy trước)',
+        notes: 'Phủ toàn bộ 4 thư viện dùng chung; Tiểu ban Quy trình chạy trước TMĐT & suất đầu tư lịch sử/điển hình để chốt tối Thứ Tư.',
+        cauPhan: 'Dữ liệu', maTB: 'TB-DL', phuTrach: 'TV05', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '2', parent: '', type: 'phase', period: 'Tuần 1 · MVPs',
+        name: 'Xây dựng, chốt kế hoạch MVPs & khóa Deliverables',
+        compartment: 'Tiểu ban Số hóa · Ban Thư ký', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 2, end: 5, autoRollup: true, mode: 'Khóa MVPs', priority: 'Đợt', showGateLine: true, deps: ['1.2', '1.3'],
+        blocks: ALL_6, milestone: 'Mốc 2: Chốt kế hoạch MVPs & ban hành Deliverables triển khai',
+        pic: 'Tiểu ban Số hóa, Ban Thư ký', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Kế hoạch MVPs phê duyệt, phạm vi 6 Block & Bảng Deliverables',
+        notes: 'Gối đầu ngay sau đồng bộ 3 cấu phần để lập MVPs kịp họp chốt tối Thứ Năm và khóa phạm vi triển khai.',
+        cauPhan: 'Chung', maTB: 'TB-BTK', phuTrach: '', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '2.1', parent: '2', type: 'task', period: 'Tuần 1 · MVPs',
+        name: 'Xây dựng kế hoạch MVPs chi tiết',
+        compartment: 'Tiểu ban Số hóa (BA)', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 2, end: 4, autoRollup: false, mode: 'Gối đầu', priority: 'Đường găng', showGateLine: false, deps: ['1.2'],
+        blocks: ALL_6, milestone: '',
+        pic: 'Tiểu ban Số hóa', support: 'Toàn bộ các Tiểu ban',
+        deliverable: '- Nội dung thống nhất giữa 03 cấu phần: Quy trình, Dữ liệu, Số hóa.\n- Dự thảo Kế hoạch MVPs: phân kỳ 6 Block & điều kiện triển khai',
+        notes: 'Đầu mối BA làm việc trực tiếp với các Tiểu ban sau buổi đồng bộ 3 cấu phần để hình thành kế hoạch MVPs sát thực tế.',
+        cauPhan: 'Số hóa', maTB: 'TB-SH', phuTrach: 'TV10', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '2.2', parent: '2', type: 'task', period: 'Tuần 1 · MVPs',
+        name: 'Họp chốt kế hoạch MVPs',
+        compartment: 'Ban Dự án & Ban Thư ký', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 4, end: 4, autoRollup: false, mode: 'Họp chốt', priority: 'Đường găng', showGateLine: false, deps: ['1.3', '2.1'],
+        blocks: ALL_6, milestone: '',
+        pic: 'Tiểu ban Thư ký', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Biên bản chốt Kế hoạch MVPs, ưu tiên 6 Block & 4 thư viện',
+        notes: 'Phiên chốt trọng tâm Tuần 1 vào tối Thứ Năm: hợp nhất đồng bộ 3 cấu phần, yêu cầu 4 thư viện và kế hoạch MVPs.',
+        cauPhan: 'Chung', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '2.3', parent: '2', type: 'task', period: 'Tuần 1 · MVPs',
+        name: 'Chốt phạm vi, nhân sự tăng cường & Deliverables',
+        compartment: 'Ban Thư ký & Nhân sự', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 5, end: 5, autoRollup: false, mode: 'Tuần tự hội tụ', priority: 'Đường găng', showGateLine: false, deps: ['2.2'],
+        blocks: ALL_6, milestone: '',
+        pic: 'Tiểu Ban Thư ký', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Bảng Deliverables & danh sách nhân sự bổ sung',
+        notes: 'Khóa cứng phạm vi 6 Block & 4 thư viện, mở khóa đồng thời Nhóm 3 và luồng 4.1 (Lọc, nạp dữ liệu).',
+        cauPhan: 'Chung', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '3', parent: '', type: 'phase', period: 'Tuần 2–3 · Thiết kế',
+        name: 'Thiết kế chi tiết 6 Block ưu tiên & Form 4 thư viện',
+        compartment: 'Liên tiểu ban · 3 Cấu phần', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 6, end: 15, autoRollup: true, mode: 'Thiết kế chi tiết', priority: 'Đợt', showGateLine: true, deps: ['2.3'],
+        blocks: ALL_6, milestone: 'Mốc 3: Nghiệm thu trọn gói đặc tả 6 Block & Form 4 thư viện',
+        pic: 'Các Tiểu ban, Ban Thư ký', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Trọn bộ BRD, Workflow 3 lớp (duyệt ≤3 cấp) & Form upload 4 thư viện',
+        notes: 'Triển khai thiết kế sâu theo kế hoạch MVPs đã chốt; tách riêng 3.3 Form upload 4 thư viện để mở khóa sớm luồng 4.1.',
+        cauPhan: 'Chung', maTB: 'TB-BTK', phuTrach: '', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '3.1', parent: '3', type: 'task', period: 'Tuần 2–3 · Thiết kế',
+        name: 'Thiết kế chi tiết Quy hoạch, Quản lý thiết kế & TMĐT',
+        compartment: 'Quy trình & Dữ liệu', layers: 'Nội bộ · Pháp lý',
+        start: 6, end: 14, autoRollup: false, mode: 'Song song', priority: 'Đường găng', showGateLine: false, deps: ['2.3'],
+        blocks: ['Quy hoạch', 'Quản lý thiết kế', 'Tổng mức đầu tư'], milestone: '',
+        pic: 'Tiểu Ban G1, G2', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Đặc tả luồng và bước chi tiết',
+        notes: 'Bàn giao gối đầu phần lõi sang 4.2 (Dev & Test từ T+11) và hoàn thiện toàn văn trước phiên nghiệm thu 3.4.',
+        cauPhan: 'Quy trình', maTB: 'TB-QT', phuTrach: 'TV03', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '3.2', parent: '3', type: 'task', period: 'Tuần 2–3 · Thiết kế',
+        name: 'Thiết kế chi tiết Giá, Đấu thầu & Mua sắm',
+        compartment: 'Quy trình & Dữ liệu', layers: 'Nội bộ · DVDC',
+        start: 6, end: 14, autoRollup: false, mode: 'Song song', priority: 'Cao', showGateLine: false, deps: ['2.3'],
+        blocks: ['Giá', 'Đấu thầu', 'Mua sắm'], milestone: '',
+        pic: 'Tiểu Ban G4', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Đặc tả bước 3.3, 4.1–4.3 & 2 DVDC Đấu thầu, Thanh toán',
+        notes: 'Chốt ranh giới chủ trì bước 3.3 và các điểm gọi DVDC xuyên G0–G7.',
+        cauPhan: 'Quy trình', maTB: 'TB-QT', phuTrach: 'TV02', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '3.3', parent: '3', type: 'task', period: 'Tuần 2–3 · Thiết kế',
+        name: 'Xây dựng Form upload 4 thư viện',
+        compartment: 'Dữ liệu & Công nghệ', layers: 'Nội bộ · DVDC',
+        start: 6, end: 8, autoRollup: false, mode: 'Song song (Ưu tiên sớm)', priority: 'Đường găng', showGateLine: false, deps: ['1.3', '2.3'],
+        blocks: ['Tổng mức đầu tư', 'Giá', 'Mua sắm', 'Quản lý thiết kế'], milestone: '',
+        pic: 'Tiểu Ban tương ứng với loại form mẫu', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Form upload 4 thư viện (kèm bộ trường chuẩn trên Dev)',
+        notes: 'Hoàn thiện sớm trong 3 ngày đầu (T+6–T+8) trên môi trường Dev để mở khóa ngay luồng nạp dữ liệu gốc (4.1).',
+        cauPhan: 'Dữ liệu', maTB: 'TB-DL', phuTrach: 'TV05', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '3.4', parent: '3', type: 'task', period: 'Tuần 2–3 · Thiết kế',
+        name: 'Rà soát chéo & nghiệm thu gói đặc tả 6 Block',
+        compartment: 'Ban Thư ký & Ban Dự án', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 15, end: 15, autoRollup: false, mode: 'Tuần tự hội tụ', priority: 'Đường găng', showGateLine: false, deps: ['3.1', '3.2', '3.3'],
+        blocks: ALL_6, milestone: '',
+        pic: 'Tiểu Ban Thư ký', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Biên bản thống nhất BRD, Master Data & Workflow',
+        notes: 'Khóa toàn bộ đặc tả 6 Block & Form 4 thư viện làm chuẩn kiểm thử tổng thể cho Nhóm 4.',
+        cauPhan: 'Chung', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '4', parent: '', type: 'phase', period: 'Nhóm 4 · Dự kiến (25n)',
+        name: 'Lọc, nạp dữ liệu & Dev/Test MVPs (Dự kiến)',
+        compartment: 'Dữ liệu · Công nghệ · Kiểm thử', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 6, end: 30, autoRollup: true, mode: 'Gối đầu (Dự kiến)', priority: 'Dự kiến', showGateLine: false, deps: ['2.3', '3.1', '3.2', '3.3'],
+        blocks: ALL_6, milestone: 'Mốc 4: Hoàn tất dữ liệu 4 thư viện & Dev/Test đầu cuối MVPs',
+        pic: 'Tiểu ban Số hóa, Các Tiểu ban', support: 'Ban Thư ký, Ban QLDA, Đội nhập liệu',
+        deliverable: 'Dữ liệu sạch 4 thư viện & Hệ thống Dev/Test vận hành MVPs',
+        notes: 'Kéo sớm theo nhịp kế hoạch: 4.1 chạy ngay từ T+6 (gắn Form 3.3), 4.2 gối đầu từ T+11 đến T+30.',
+        cauPhan: 'Chung', maTB: 'TB-BTK', phuTrach: '', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '4.1', parent: '4', type: 'task', period: 'Nhóm 4 · Dự kiến (25n)',
+        name: 'Lọc, nạp dữ liệu cho 4 thư viện & danh mục dự án',
+        compartment: 'Dữ liệu', layers: 'Nội bộ · Pháp lý',
+        start: 6, end: 25, autoRollup: false, mode: 'Gối đầu (Dự kiến)', priority: 'Dự kiến', showGateLine: false, deps: ['1.3', '2.3', '3.3'],
+        blocks: ['Tổng mức đầu tư', 'Giá', 'Mua sắm', 'Quản lý thiết kế'], milestone: '',
+        pic: 'Tiểu ban Thư ký, Tiểu ban Số hóa', support: 'Đội nhập liệu, Đội Dữ liệu, Tiểu ban Quy trình & dữ liệu',
+        deliverable: 'Dữ liệu sạch 4 thư viện (TMĐT/Suất ĐT trước) & DM ~200 dự án',
+        notes: 'Chạy trước thư viện TMĐT & suất đầu tư; sử dụng Form upload từ 3.3 để nạp dữ liệu sạch phục vụ kiểm thử E2E.',
+        cauPhan: 'Dữ liệu', maTB: 'TB-DL', phuTrach: 'TV04', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+      {
+        wbs: '4.2', parent: '4', type: 'task', period: 'Nhóm 4 · Dự kiến (25n)',
+        name: 'Dev, test & chạy thử nghiệm theo kế hoạch từng block',
+        compartment: 'Công nghệ & Kiểm thử', layers: 'Nội bộ · Pháp lý · DVDC',
+        start: 11, end: 30, autoRollup: false, mode: 'Gối đầu (Dự kiến)', priority: 'Dự kiến', showGateLine: false, deps: ['3.1', '3.2', '3.3', '4.1'],
+        blocks: ALL_6, milestone: '',
+        pic: 'Tiểu ban Số hóa', support: 'Toàn bộ các Tiểu ban',
+        deliverable: 'Các bản dev được hoàn thiện và thử nghiệm',
+        notes: 'Khởi chạy gối đầu từ T+11 theo kế hoạch MVPs; tích hợp dữ liệu thực từ 4.1 chạy thử nghiệm đầu cuối (dự án chuẩn & ngoại lệ).',
+        cauPhan: 'Số hóa', maTB: 'TB-SH', phuTrach: 'TV06', trangThai: 'Chưa bắt đầu', pct: 0,
+      },
+    ],
+  };
+}
 
 function seed_() {
   if (isEmpty_(SH.CAU_HINH)) append_(SH.CAU_HINH, [
@@ -66,13 +311,13 @@ function seed_() {
     ['NHAC_TRUOC_NGAY', 1, 'Soạn email nhắc khi còn số ngày làm việc này'],
     ['TRONG_SO_HOP', 30, 'Trọng số tham gia họp'], ['TRONG_SO_DEADLINE', 30, 'Trọng số đúng deadline'],
     ['TRONG_SO_SANPHAM', 30, 'Trọng số đúng sản phẩm'], ['TRONG_SO_CHUDONG', 10, 'Trọng số chủ động / đóng góp thêm'],
-    ['DASHBOARD_URL', 'https://arinnem.github.io/scp-war-room/dashboard/', 'Sau setup: thêm ?sheet=<PUBLIC_SHEET_ID>'],
+    ['DASHBOARD_URL', 'https://arinnem.github.io/scp-war-room/dashboard/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
+    ['GANTT_URL', 'https://arinnem.github.io/scp-war-room/gantt/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
     ['WEB_APP_URL', '', 'Tự lấy sau khi Triển khai ứng dụng web; chỉ điền tay nếu cần'],
   ].map(function (r) { return { 'Khóa': r[0], 'Giá trị': r[1], 'Ghi chú': r[2] }; }));
   if (isEmpty_(SH.LOAI_XN)) append_(SH.LOAI_XN, [
     ['KLH', 'Kết luận cuộc họp', 2, 'Có'], ['YCNV', 'Yêu cầu nghiệp vụ', 3, 'Có'], ['NTSP', 'Nghiệm thu sản phẩm', 3, 'Có'],
   ].map(function (r) { return { 'Mã loại': r[0], 'Tên loại': r[1], 'SLA (ngày làm việc)': r[2], 'Cho phép mặc nhiên đồng ý': r[3] }; }));
-  if (isEmpty_(SH.NGAY_NGHI)) append_(SH.NGAY_NGHI, [{ 'Ngày (YYYY-MM-DD)': '2027-01-01', 'Lý do': 'Tết Dương lịch (bổ sung lịch nghỉ Tết Nguyên đán khi có thông báo)' }]);
   if (isEmpty_(SH.TIEU_BAN)) append_(SH.TIEU_BAN, [
     ['TB-BTK', 'Ban Triển khai dự án', 'Chung'], ['TB-QT', 'Tiểu ban Quy trình', 'Quy trình'], ['TB-DL', 'Tiểu ban Dữ liệu', 'Dữ liệu'],
     ['TB-SH', 'Tiểu ban Số hóa', 'Số hóa'], ['TB-TT', 'Tiểu ban Thanh tra & KSRR', 'Chung'], ['TB-TK', 'Tổ Thư ký dự án SCP', 'Chung'],
@@ -90,51 +335,27 @@ function seed_() {
         'Chức danh trong email': r[3], 'Ban Triển khai': r[4], 'Đang hoạt động': 'Có' };
     }));
   }
-  if (isEmpty_(SH.DAU_VIEC)) {
-    var today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-    var plus = function (n) { return vnDate_(Core.addWorkingDays(today, n, [])); };
-    var minus = function (n) { return vnDate_(Core.subWorkingDays(today, n, [])); };
-    var dv = [
-      ['DV-001', 'Chốt danh mục 33 luồng E2E', 'Quy trình', 'TB-QT', 'TV03', 'Danh mục luồng E2E (Excel)', minus(2), 'Đang làm', 70],
-      ['DV-002', 'Mô tả chi tiết luồng Thanh toán', 'Quy trình', 'TB-QT', 'TV02', 'Tài liệu luồng (Word)', plus(4), 'Đang làm', 30],
-      ['DV-003', 'Danh mục dữ liệu chủ dự án', 'Dữ liệu', 'TB-DL', 'TV05', 'Danh mục dữ liệu chủ (Excel)', plus(3), 'Đang làm', 50],
-      ['DV-004', 'Từ điển dữ liệu hợp đồng', 'Dữ liệu', 'TB-DL', 'TV04', 'Từ điển dữ liệu', plus(8), 'Chưa bắt đầu', 0],
-      ['DV-005', 'BRD phân hệ Thiết kế', 'Số hóa', 'TB-SH', 'TV07', 'BRD (Word)', minus(1), 'Đang làm', 60],
-      ['DV-006', 'Khung SRS nền tảng SCP', 'Số hóa', 'TB-SH', 'TV10', 'SRS khung', plus(6), 'Đang làm', 20],
-    ];
-    append_(SH.DAU_VIEC, dv.map(function (r) {
-      return { 'Mã ĐV': r[0], 'Tên đầu việc': r[1], 'Cấu phần': r[2], 'Mã TB': r[3], 'Phụ trách (Mã TV)': r[4], 'Sản phẩm yêu cầu': r[5],
-        'Ngày giao': vnDate_(today), 'Hạn hoàn thành': r[6], 'Trạng thái': r[7], '% hoàn thành': r[8], 'Ghi chú': 'MẪU' };
-    }));
-  }
-  if (isEmpty_(SH.HOP)) {
-    var t = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), n1 = Core.addWorkingDays(t, 1, []), n2 = Core.addWorkingDays(t, 2, []);
-    append_(SH.HOP, [
-      { 'Mã họp': 'H-' + n1.replace(/-/g, '') + '-01', 'Tiêu đề': 'Họp Tiểu ban Số hóa – rà soát BRD', 'Mã TB chủ trì': 'TB-SH', 'Ngày': n1, 'Giờ bắt đầu': '09:00', 'Giờ kết thúc': '10:30',
-        'Địa điểm / Link': 'Teams', 'Thành phần (Mã TV, cách nhau dấu phẩy)': 'TV06, TV07, TV10', 'Trạng thái': 'Dự kiến' },
-      { 'Mã họp': 'H-' + n2.replace(/-/g, '') + '-01', 'Tiêu đề': 'Họp Ban Triển khai – giao ban tuần', 'Mã TB chủ trì': 'TB-BTK', 'Ngày': n2, 'Giờ bắt đầu': '14:00', 'Giờ kết thúc': '15:30',
-        'Địa điểm / Link': 'Phòng họp', 'Thành phần (Mã TV, cách nhau dấu phẩy)': 'TV01, TV02, TV04, TV06, TV08, TV09', 'Trạng thái': 'Dự kiến' },
-    ]);
+  if (isEmpty_(SH.GANTT_DB)) {
+    writeGanttSheets_(canonicalV4Seed_());
   }
 }
 
 function formats_() {
   var rule = function (list) { return SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build(); };
   var col = function (def, name) { return def.head.indexOf(name) + 1; };
-  var dv = sheet_(SH.DAU_VIEC);
-  dv.getRange(2, col(SH.DAU_VIEC, 'Trạng thái'), 500, 1).setDataValidation(rule(TRANG_THAI_DV));
-  dv.getRange(2, col(SH.DAU_VIEC, 'Cấu phần'), 500, 1).setDataValidation(rule(['Quy trình', 'Dữ liệu', 'Số hóa', 'Chung']));
-  dv.getRange(2, col(SH.DAU_VIEC, 'Nghiệm thu'), 500, 1).setDataValidation(rule(['Đạt lần đầu', 'Làm lại']));
-  dv.getRange(2, col(SH.DAU_VIEC, 'Hạn hoàn thành'), 500, 1).setNumberFormat('dd/MM/yyyy');
-  dv.getRange(2, col(SH.DAU_VIEC, 'Ngày giao'), 500, 1).setNumberFormat('dd/MM/yyyy');
-  dv.getRange(2, col(SH.DAU_VIEC, 'Ngày hoàn thành'), 500, 1).setNumberFormat('dd/MM/yyyy');
+  var gd = sheet_(SH.GANTT_DB);
+  gd.getRange(2, col(SH.GANTT_DB, 'Row_Type'), 500, 1).setDataValidation(rule(['phase', 'task']));
+  gd.getRange(2, col(SH.GANTT_DB, 'TrangThai'), 500, 1).setDataValidation(rule(TRANG_THAI_DV));
+  gd.getRange(2, col(SH.GANTT_DB, 'CauPhan'), 500, 1).setDataValidation(rule(['Quy trình', 'Dữ liệu', 'Số hóa', 'Chung']));
+  gd.getRange(2, col(SH.GANTT_DB, 'NghiemThu'), 500, 1).setDataValidation(rule(['Đạt lần đầu', 'Làm lại']));
+  gd.getRange(2, col(SH.GANTT_DB, 'Start_Date'), 500, 2).setNumberFormat('yyyy-MM-dd');
+  gd.getRange(2, col(SH.GANTT_DB, 'Ngay_HoanThanh'), 500, 1).setNumberFormat('dd/MM/yyyy');
+  var wm = sheet_(SH.WEEKLY_MEETINGS);
+  wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'Ngay'), 500, 3).setNumberFormat('@');
   sheet_(SH.DIEM_DANH).getRange(2, 3, 1000, 1).setDataValidation(rule(TINH_TRANG_HOP));
   var xn = sheet_(SH.XAC_NHAN);
   ['Tạo lúc', 'Hạn', 'Gửi lúc', 'Kết quả lúc'].forEach(function (h) { xn.getRange(2, col(SH.XAC_NHAN, h), 2000, 1).setNumberFormat('HH:mm dd/MM/yyyy'); });
   xn.getRange(2, col(SH.XAC_NHAN, 'Token'), 2000, 1).setFontColor('#9aa5b1');
-  sheet_(SH.HOP).getRange(2, col(SH.HOP, 'Ngày'), 500, 1).setNumberFormat('@');
-  sheet_(SH.LICH_TUAN).getRange(2, 1, 1000, 2).setNumberFormat('@');
-  sheet_(SH.HOP).getRange(2, col(SH.HOP, 'Giờ bắt đầu'), 500, 2).setNumberFormat('@');
 }
 
 function createForms_() {
@@ -183,8 +404,8 @@ function createForms_() {
       f.addTextItem().setTitle('Tiêu đề họp phát sinh');
       f.addListItem().setTitle('Tiểu ban chủ trì').setChoiceValues(['(đang cập nhật)']);
       req(f.addCheckboxItem().setTitle('Có mặt').setChoiceValues(['(đang cập nhật)']));
-      f.addCheckboxItem().setTitle('Đến muộn').setChoiceValues(['(đang cập nhật)']);
-      f.addCheckboxItem().setTitle('Vắng có phép').setChoiceValues(['(đang cập nhật)']);
+      req(f.addCheckboxItem().setTitle('Đến muộn').setChoiceValues(['(đang cập nhật)']));
+      req(f.addCheckboxItem().setTitle('Vắng có phép').setChoiceValues(['(đang cập nhật)']));
       req(f.addParagraphTextItem().setTitle('Kết luận (mỗi dòng một kết luận)'));
       f.addCheckboxItem().setTitle('Người cần xác nhận kết luận').setChoiceValues(['(đang cập nhật)']);
     });

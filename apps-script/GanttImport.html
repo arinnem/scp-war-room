@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 14px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #1d1d1f; background: #fff; line-height: 1.5; }
+  h3 { margin: 0 0 6px; font-size: 15px; color: #5c3a1e; }
+  p.sub { margin: 0 0 12px; color: #5a5854; font-size: 12px; }
+  .drop { border: 1.5px dashed #d99b26; border-radius: 10px; padding: 16px 12px; text-align: center; background: #fffdf7; cursor: pointer; }
+  .drop:hover { background: #fbf1d9; }
+  .drop b { display: block; color: #5c3a1e; margin-bottom: 4px; }
+  .drop span { font-size: 12px; color: #5a5854; }
+  .box { margin-top: 12px; padding: 10px 12px; border: 1px solid #eae4dc; border-radius: 8px; background: #faf7f2; display: none; }
+  .box.show { display: block; }
+  .row { display: flex; justify-content: space-between; font-size: 12px; margin: 3px 0; }
+  .row b { color: #5c3a1e; }
+  label.chk { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; font-size: 12px; color: #5a5854; cursor: pointer; }
+  .btn { width: 100%; margin-top: 12px; padding: 9px 12px; border: 1px solid #d99b26; border-radius: 8px; background: #5c3a1e; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .msg { margin-top: 10px; padding: 9px 10px; border-radius: 8px; font-size: 12px; display: none; }
+  .msg.ok { display: block; background: #eef7f1; border: 1px solid #b8dec5; color: #1f5b37; }
+  .msg.err { display: block; background: #fcefd2; border: 1px solid #e2be74; color: #8c4a08; }
+</style>
+</head>
+<body>
+  <h3>Nạp file Excel Gantt (.xlsx)</h3>
+  <p class="sub">Cập nhật trực tiếp 5 tab Gantt từ bản chỉnh sửa offline. Tiến độ, link sản phẩm, nghiệm thu &amp; mã XN hiện có sẽ được giữ lại theo mã WBS/MaHop.</p>
+
+  <input id="fileInput" type="file" accept=".xlsx" style="display:none" />
+  <div id="dropZone" class="drop">
+    <b>Chọn hoặc thả file .xlsx vào đây</b>
+    <span>Hỗ trợ file xuất từ trang Gantt hoặc mẫu v4 (5 sheet)</span>
+  </div>
+
+  <div id="preview" class="box">
+    <div class="row"><span>Tệp đã đọc:</span><b id="pvFile">—</b></div>
+    <div class="row"><span>Hạng mục (Gantt_Database):</span><b id="pvItems">0</b></div>
+    <div class="row"><span>Lịch họp (Weekly_Meetings):</span><b id="pvMeet">0</b></div>
+    <div class="row"><span>Block ưu tiên:</span><b id="pvBlocks">0</b></div>
+    <div class="row"><span>Ngày bắt đầu T+1:</span><b id="pvStart">—</b></div>
+    <label class="chk">
+      <input id="chkOverwrite" type="checkbox" />
+      <span>Ghi đè cả cột Trạng thái &amp; % hoàn thành từ file Excel (mặc định giữ tiến độ hiện có từ Google Form)</span>
+    </label>
+  </div>
+
+  <button id="btnImport" type="button" class="btn" disabled>Nạp vào Google Sheet &amp; Cập nhật Public</button>
+  <div id="statusMsg" class="msg"></div>
+
+<script>
+(function () {
+  'use strict';
+  var DEC = new TextDecoder('utf-8');
+  var parsedPayload = null;
+
+  function showMsg(text, isErr) {
+    var el = document.getElementById('statusMsg');
+    el.textContent = text;
+    el.className = 'msg ' + (isErr ? 'err' : 'ok');
+  }
+
+  async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('Trình duyệt không hỗ trợ DecompressionStream để giải nén .xlsx.');
+    }
+    var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  async function unzipEntries(ab) {
+    var u = new Uint8Array(ab), dv = new DataView(ab);
+    if (u.length < 22 || dv.getUint32(0, true) !== 0x04034b50) throw new Error('File .xlsx không hợp lệ.');
+    var eocd = -1;
+    for (var i = u.length - 22; i >= Math.max(0, u.length - 65557); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('File .xlsx bị lỗi cấu trúc ZIP.');
+    var count = dv.getUint16(eocd + 10, true), ptr = dv.getUint32(eocd + 16, true), map = {};
+    for (var k = 0; k < count; k++) {
+      var method = dv.getUint16(ptr + 10, true), comp = dv.getUint32(ptr + 20, true);
+      var nl = dv.getUint16(ptr + 28, true), xl = dv.getUint16(ptr + 30, true), cl = dv.getUint16(ptr + 32, true);
+      var off = dv.getUint32(ptr + 42, true), name = DEC.decode(u.subarray(ptr + 46, ptr + 46 + nl));
+      ptr += 46 + nl + xl + cl;
+      map[name] = { method: method, comp: comp, off: off };
+    }
+    return async function getText(name) {
+      var f = map[name];
+      if (!f) return null;
+      var nl = dv.getUint16(f.off + 26, true), xl = dv.getUint16(f.off + 28, true);
+      var raw = u.subarray(f.off + 30 + nl + xl, f.off + 30 + nl + xl + f.comp);
+      var out = f.method === 0 ? raw : await inflateRaw(raw);
+      return DEC.decode(out).replace(/\r\n?/g, '\n');
+    };
+  }
+
+  function unesc(s) {
+    return String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, function (m, c) {
+      if (c[0] === '#') return String.fromCodePoint(c[1] === 'x' || c[1] === 'X' ? parseInt(c.slice(2), 16) : parseInt(c.slice(1), 10));
+      return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[c.toLowerCase()] || m;
+    });
+  }
+  function attr(str, name) {
+    var m = new RegExp('(?:^|\\s)' + name.replace(/[:.]/g, '\\$&') + '="([^"]*)"').exec(str);
+    return m ? unesc(m[1]) : null;
+  }
+  function textRuns(xml) {
+    var out = '';
+    xml.replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, '').replace(/<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?t>/g, function (_m, t) { out += unesc(t); return ''; });
+    return out;
+  }
+  function colIdx(ref) {
+    var n = 0;
+    for (var i = 0; i < ref.length; i++) { var c = ref.charCodeAt(i); if (c < 65 || c > 90) break; n = n * 26 + (c - 64); }
+    return n - 1;
+  }
+  function normDate(v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number' && v >= 25000 && v <= 80000) {
+      var d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
+      return d.toISOString().slice(0, 10);
+    }
+    var s = String(v).trim();
+    if (/^\d{5}(?:\.\d+)?$/.test(s)) return normDate(Number(s));
+    var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3];
+    var dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+    return dmy ? dmy[3] + '-' + ('0' + dmy[2]).slice(-2) + '-' + ('0' + dmy[1]).slice(-2) : '';
+  }
+
+  function parseSheet(xml, ss) {
+    var rows = [];
+    var body = (/<(?:\w+:)?sheetData\b[^>]*>([\s\S]*?)<\/(?:\w+:)?sheetData>/.exec(xml) || ['', ''])[1];
+    body.replace(/<(?:\w+:)?row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?row>)/g, function (_m, ra, rc) {
+      var ri = attr(ra, 'r') ? Number(attr(ra, 'r')) - 1 : rows.length;
+      var arr = rows[ri] || (rows[ri] = []), col = 0;
+      (rc || '').replace(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g, function (_m2, ca, cb) {
+        var ref = attr(ca, 'r'), ci = ref ? colIdx(ref) : col; col = ci + 1;
+        var t = attr(ca, 't'), inner = cb || '';
+        var fm = /<(?:\w+:)?f(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?f>/.exec(inner);
+        var vm = /<(?:\w+:)?v>([\s\S]*?)<\/(?:\w+:)?v>/.exec(inner);
+        var v = null;
+        if (t === 'inlineStr') v = textRuns(inner) || null;
+        else if (vm) {
+          var raw = unesc(vm[1]);
+          v = t === 's' ? (ss[Number(raw)] || '') : t === 'b' ? (raw === '1') : (t === 'str' || t === 'e') ? raw : (raw === '' ? null : Number(raw));
+        }
+        arr[ci] = { v: v, f: fm ? unesc(fm[1]) : null };
+        return '';
+      });
+      return '';
+    });
+    if (rows.length < 2) return [];
+    var head = (rows[0] || []).map(function (c, i) { return c && c.v != null ? String(c.v).trim() : '__c' + i; });
+    var out = [];
+    for (var r = 1; r < rows.length; r++) {
+      var row = rows[r] || [], any = false, o = { _cells: {} };
+      for (var c = 0; c < head.length; c++) {
+        var cell = row[c], val = cell ? cell.v : null;
+        if (val != null && val !== '') any = true;
+        o[head[c]] = val == null ? '' : val;
+        if (cell) o._cells[head[c]] = cell;
+      }
+      if (any) out.push(o);
+    }
+    return out;
+  }
+
+  async function parseXlsx(ab) {
+    var getText = await unzipEntries(ab);
+    var wbXml = await getText('xl/workbook.xml');
+    if (!wbXml) throw new Error('Không tìm thấy xl/workbook.xml.');
+    var relsXml = (await getText('xl/_rels/workbook.xml.rels')) || '', targets = {};
+    relsXml.replace(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g, function (_m, a) {
+      var id = attr(a, 'Id'), tg = attr(a, 'Target'); if (id && tg) targets[id] = tg; return '';
+    });
+    var ssXml = await getText('xl/sharedStrings.xml'), ss = [];
+    if (ssXml) ssXml.replace(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>|<(?:\w+:)?si\b[^>]*\/>/g, function (_m, b) { ss.push(b ? textRuns(b) : ''); return ''; });
+    var sheets = {}, firstSheet = '';
+    var defs = [];
+    wbXml.replace(/<(?:\w+:)?sheet\b([^>]*?)\/?>/g, function (_m, a) {
+      var nm = attr(a, 'name'), rid = attr(a, 'r:id') || attr(a, 'id');
+      if (nm && rid) defs.push({ nm: nm, rid: rid }); return '';
+    });
+    for (var i = 0; i < defs.length; i++) {
+      var tg = (targets[defs[i].rid] || '').replace(/^\/+/, '');
+      if (!tg.startsWith('xl/')) tg = 'xl/' + tg.replace(/^\.\//, '');
+      var xml = await getText(tg);
+      if (xml) { if (!firstSheet) firstSheet = defs[i].nm; sheets[defs[i].nm] = parseSheet(xml, ss); }
+    }
+
+    var config = { Default_Start_Date: '2026-12-07', Weekend_Code: 11 };
+    var holidays = [];
+    (sheets['Config_Metadata'] || []).forEach(function (r) {
+      var k = String(r.Key || '').trim();
+      if (k === 'Default_Start_Date') { var d = normDate(r.Value); if (d) config.Default_Start_Date = d; }
+      else if (k === 'Weekend_Code') config.Weekend_Code = Number(r.Value) === 1 ? 1 : 11;
+      else if (k === 'Holidays') String(r.Value || '').split(/[,;]/).forEach(function (p) { var hd = normDate(p); if (hd) holidays.push({ date: hd, name: 'Ngày nghỉ lễ' }); });
+      else if (k && r.Value !== '') config[k] = String(r.Value).trim();
+      var hd2 = normDate(r.Holiday_Date);
+      if (hd2) holidays.push({ date: hd2, name: String(r.Holiday_Name || 'Ngày nghỉ lễ').trim() });
+    });
+
+    var blocksRef = (sheets['Prioritized_Blocks_Ref'] || []).map(function (b, idx) {
+      var t = String(b.Group_Tone || b.Tone || (idx >= 3 ? 'deep' : 'gold')).trim().toLowerCase();
+      return { Rank: String(b.Rank || '').trim(), Block: String(b.Block || '').trim(), Tone: (t === 'amber' || t === 'deep') ? 'amber' : 'gold',
+        Owner: String(b.Owner || '').trim(), Wave: String(b.Wave || '').trim(), Steps: String(b.Steps || '').trim(), Layers: String(b.Layers || '').trim() };
+    }).filter(function (b) { return Boolean(b.Block); });
+
+    var meetings = (sheets['Weekly_Meetings'] || []).map(function (m) {
+      return {
+        timeLabel: String(m.Time_Label || m.Time || '').trim(),
+        wbsLink: String(m.WBS_Link || m.WBS || '').trim(),
+        sessionTitle: String(m.Session_Title || m.Session || '').trim(),
+        pic: String(m.PIC || m.Chair_Note || '').trim(),
+        supportUnits: String(m.Support_Units || m.Support || '').trim(),
+        deliverableGoal: String(m.Deliverable_Goal || m.Goal || '').trim(),
+        accent: /^(deep|amber)$/i.test(String(m.Accent || '').trim()) ? 'amber' : 'gold',
+        maHop: String(m.MaHop || '').trim(),
+        ngay: normDate(m.Ngay) || String(m.Ngay || '').trim(),
+        gioBatDau: String(m.Gio_BatDau || '').trim().slice(0, 5),
+        maTB: String(m.MaTB || '').trim(),
+        loai: String(m.Loai || '').trim(),
+        diaDiem: String(m.DiaDiem || '').trim(),
+      };
+    }).filter(function (m) { return Boolean(m.sessionTitle || m.timeLabel); });
+
+    var gRows = sheets['Gantt_Database'] || sheets[firstSheet] || [];
+    var hasFormulaDates = gRows.some(function (r) { return Boolean((r._cells.Start_Date && r._cells.Start_Date.f) || (r._cells.End_Date && r._cells.End_Date.f)); });
+    var items = gRows.filter(function (r) { return String(r.WBS || '').trim() !== ''; }).map(function (r) {
+      var type = String(r.Row_Type || 'task').trim().toLowerCase() === 'phase' ? 'phase' : 'task';
+      var sCell = r._cells.Start_Date, eCell = r._cells.End_Date;
+      var sOv = (hasFormulaDates && sCell && !sCell.f) ? normDate(r.Start_Date) : '';
+      var eOv = (hasFormulaDates && eCell && !eCell.f) ? normDate(r.End_Date) : '';
+      var autoRoll = type === 'phase' && !(r._cells.Start_Day && !r._cells.Start_Day.f) && !sOv && !eOv;
+      return {
+        period: String(r.Period || 'Kế hoạch chính').trim(),
+        wbs: String(r.WBS).trim(),
+        parent: String(r.Parent || '').trim(),
+        type: type,
+        name: String(r.Task_Name || '').trim(),
+        pic: String(r.PIC || '').trim(),
+        support: String(r.Support_Units || '').trim(),
+        deliverable: String(r.Deliverable || '').trim(),
+        blocks: String(r.Focus_Blocks || '').split(/[,;]/).map(function (x) { return x.trim(); }).filter(Boolean),
+        compartment: String(r.Compartment || '').trim(),
+        layers: String(r.Layers_Scope || '').trim(),
+        start: parseInt(r.Start_Day, 10) || 1,
+        end: parseInt(r.End_Day, 10) || parseInt(r.Start_Day, 10) || 1,
+        startDateOverride: sOv,
+        endDateOverride: eOv,
+        autoRollup: autoRoll,
+        mode: String(r.Mode || '').trim(),
+        priority: String(r.Priority || 'Trung bình').trim() === 'Định khung' ? 'Dự kiến' : String(r.Priority || 'Trung bình').trim(),
+        deps: String(r.Deps || '').split(/[,;]/).map(function (x) { return x.trim(); }).filter(Boolean),
+        milestone: String(r.Milestone_Label || '').trim(),
+        showGateLine: /^(có|co|yes|true|1)$/i.test(String(r.Show_Gate_Line || '').trim()),
+        notes: String(r.Alignment_Notes || '').trim(),
+        cauPhan: String(r.CauPhan || '').trim(),
+        maTB: String(r.MaTB || '').trim(),
+        trangThai: String(r.TrangThai || '').trim(),
+        pct: r.Pct_HoanThanh !== '' && r.Pct_HoanThanh != null ? Number(r.Pct_HoanThanh) : undefined,
+        maXN: String(r.MaXN || '').trim(),
+      };
+    });
+    if (!items.length) throw new Error('Không tìm thấy dữ liệu hợp lệ trong sheet Gantt_Database.');
+    return { config: config, holidays: holidays, blocksRef: blocksRef, meetings: meetings, items: items };
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    try {
+      parsedPayload = await parseXlsx(await file.arrayBuffer());
+      document.getElementById('pvFile').textContent = file.name;
+      document.getElementById('pvItems').textContent = String(parsedPayload.items.length);
+      document.getElementById('pvMeet').textContent = String(parsedPayload.meetings.length);
+      document.getElementById('pvBlocks').textContent = String(parsedPayload.blocksRef.length);
+      document.getElementById('pvStart').textContent = parsedPayload.config.Default_Start_Date || '—';
+      document.getElementById('preview').classList.add('show');
+      document.getElementById('btnImport').disabled = false;
+      document.getElementById('statusMsg').className = 'msg';
+    } catch (err) {
+      parsedPayload = null;
+      document.getElementById('btnImport').disabled = true;
+      showMsg('Lỗi đọc file: ' + (err && err.message ? err.message : String(err)), true);
+    }
+  }
+
+  var input = document.getElementById('fileInput');
+  var zone = document.getElementById('dropZone');
+  zone.addEventListener('click', function () { input.click(); });
+  zone.addEventListener('dragover', function (e) { e.preventDefault(); });
+  zone.addEventListener('drop', function (e) {
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+  input.addEventListener('change', function (e) {
+    if (e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
+    input.value = '';
+  });
+
+  document.getElementById('btnImport').addEventListener('click', function () {
+    if (!parsedPayload) return;
+    var btn = document.getElementById('btnImport');
+    btn.disabled = true;
+    btn.textContent = 'Đang ghi Google Sheet & cập nhật Public…';
+    var payload = Object.assign({}, parsedPayload, {
+      overwriteStatus: document.getElementById('chkOverwrite').checked,
+    });
+    google.script.run
+      .withSuccessHandler(function (res) {
+        btn.disabled = false;
+        btn.textContent = 'Nạp vào Google Sheet & Cập nhật Public';
+        showMsg('Đã nạp ' + res.items + ' hạng mục & ' + res.meetings + ' lịch họp và cập nhật file Public lúc ' + res.updatedAt + '.', false);
+      })
+      .withFailureHandler(function (err) {
+        btn.disabled = false;
+        btn.textContent = 'Nạp vào Google Sheet & Cập nhật Public';
+        showMsg('Lỗi ghi Google Sheet: ' + (err && err.message ? err.message : String(err)), true);
+      })
+      .importGanttPayload(payload);
+  });
+})();
+</script>
+</body>
+</html>
