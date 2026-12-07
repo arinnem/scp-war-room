@@ -221,6 +221,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   </footer>
 </main>
 <div id="tip"></div>
+<script src="../gantt/gantt-sync.js"></script>
 <script>
 (function () {
   var P = new URLSearchParams(location.search);
@@ -547,8 +548,13 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     if (D.P_DauViec) renderCharts();
     var a = document.querySelector('.tab[aria-selected=true]'); a.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   }
+  function captureAdminHash() {
+    if (window.GanttSync && typeof window.GanttSync.captureSyncKeyFromLocation === 'function') {
+      window.GanttSync.captureSyncKeyFromLocation(location, history, typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    }
+  }
   tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.p, true); }); });
-  window.addEventListener('hashchange', function () { show(location.hash.slice(1)); });
+  window.addEventListener('hashchange', function () { captureAdminHash(); show(location.hash.slice(1)); });
   window.addEventListener('resize', function () { moveInd(); if (D.P_DauViec) renderCharts(); });
   ['fCP', 'fTB', 'fST'].forEach(function (id) { $(id).addEventListener('change', renderDV); });
   $('fQ').addEventListener('input', renderDV);
@@ -565,6 +571,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   });
+  captureAdminHash();
   show(location.hash.slice(1) || 'tongquan');
   if (document.fonts) document.fonts.ready.then(moveInd);
 

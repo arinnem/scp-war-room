@@ -78,3 +78,26 @@ test('NAV-3 dashboard/index.html: Biểu đồ Gantt link propagates both ?sheet
   assert.match(dashHtml, /\$\('ganttLink'\)\.setAttribute\('href',\s*'\.\.\/gantt\/\?sheet='\s*\+\s*encodeURIComponent\(SHEET_ID\)\)/);
   assert.match(dashHtml, /\$\('ganttLink'\)\.setAttribute\('href',\s*'\.\.\/gantt\/\?src=local'\)/);
 });
+
+test('NAV-4 admin bookmark #key= flow: index.html forwards hash, dashboard & gantt capture/scrub key via GanttSync, and gantt exposes bookmark copy control', () => {
+  // 1. Root index.html redirects ?sheet= while preserving #key=... for dashboard capture
+  const rAdmin = runIndexRedirect('?sheet=SHEET_ADMIN_1', '#key=secret_hash_key');
+  assert.equal(rAdmin.replacedTo, 'dashboard/?sheet=SHEET_ADMIN_1#key=secret_hash_key');
+
+  // 2. dashboard/index.html loads ../gantt/gantt-sync.js and scrubs #key= BEFORE tab show()
+  const dashHtml = fs.readFileSync(path.join(ROOT, 'dashboard', 'index.html'), 'utf8');
+  assert.match(dashHtml, /<script\s+src="\.\.\/gantt\/gantt-sync\.js"><\/script>/, 'dashboard/index.html must load shared ../gantt/gantt-sync.js');
+  const captureIdx = dashHtml.indexOf('captureSyncKeyFromLocation');
+  const showIdx = dashHtml.indexOf("show(location.hash.slice(1) || 'tongquan')");
+  assert.ok(captureIdx > 0, 'dashboard/index.html must call captureSyncKeyFromLocation');
+  assert.ok(showIdx > captureIdx, 'dashboard/index.html must scrub #key= BEFORE routing initial tab hash');
+
+  // 3. gantt/gantt-app.js captures #key= on boot and wires bookmark copy button in gantt/index.html
+  const appJs = fs.readFileSync(path.join(ROOT, 'gantt', 'gantt-app.js'), 'utf8');
+  assert.match(appJs, /captureSyncKeyFromLocation/, 'gantt-app.js must capture and scrub #key= from location hash on boot');
+  assert.match(appJs, /buildAdminBookmarkUrl/, 'gantt-app.js must build private admin bookmark URL via GanttSync.buildAdminBookmarkUrl');
+
+  const ganttHtml = fs.readFileSync(path.join(ROOT, 'gantt', 'index.html'), 'utf8');
+  assert.match(ganttHtml, /id="btnCopyAdminBookmark"/, 'gantt/index.html sync modal must include #btnCopyAdminBookmark helper');
+});
+

@@ -1739,6 +1739,38 @@ body[data-standalone="1"] #syncSheetModal {
   margin-bottom: 4px;
 }
 
+.sync-bookmark-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.sync-bookmark-btn {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: #FFFDF7;
+  color: var(--espresso-amber);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sync-bookmark-btn:hover {
+  background: #FEF3D1;
+  border-color: var(--sun-gold);
+}
+
+.sync-bookmark-hint {
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.35;
+  flex: 1 1 200px;
+}
+
 .sync-check-row {
   display: flex;
   align-items: flex-start;
