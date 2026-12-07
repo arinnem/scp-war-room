@@ -13,10 +13,87 @@
   'use strict';
 
   const WEB_APP_URL_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(?:\?[^\s]*)?$/;
+  const SYNC_KEY_SESSION = 'scp_gantt_sync_key_session';
 
   function str(v, fallback) {
     if (v === undefined || v === null || v === '') return fallback === undefined ? '' : fallback;
     return String(v).trim();
+  }
+
+  function safeDecode(raw) {
+    try {
+      return decodeURIComponent(raw);
+    } catch (err) {
+      console.warn('Invalid percent-encoding in URL hash key:', err);
+      return raw;
+    }
+  }
+
+  function extractSyncKeyFromHash(hash) {
+    const raw = String(hash == null ? '' : hash);
+    if (!raw || raw === '#') return { syncKey: '', cleanedHash: '' };
+    const body = raw.charAt(0) === '#' ? raw.slice(1) : raw;
+    const parts = body.split('&');
+    const kept = [];
+    let syncKey = '';
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i];
+      const match = /^(?:key|syncKey)=(.*)$/i.exec(seg);
+      if (match) {
+        const candidate = safeDecode(match[1]).trim();
+        if (candidate) syncKey = candidate;
+      } else if (seg !== '') {
+        kept.push(seg);
+      }
+    }
+    return {
+      syncKey,
+      cleanedHash: kept.length ? ('#' + kept.join('&')) : '',
+    };
+  }
+
+  function captureSyncKeyFromLocation(loc, hist, storage) {
+    if (!loc || !loc.hash) return { captured: false, syncKey: '', cleanedUrl: '' };
+    const extracted = extractSyncKeyFromHash(loc.hash);
+    if (!extracted.syncKey) return { captured: false, syncKey: '', cleanedUrl: '' };
+    if (storage && typeof storage.setItem === 'function') {
+      try {
+        storage.setItem(SYNC_KEY_SESSION, extracted.syncKey);
+      } catch (err) {
+        console.warn('sessionStorage write unavailable while capturing bookmark key:', err);
+      }
+    }
+    const cleanedUrl = String(loc.pathname || '') + String(loc.search || '') + extracted.cleanedHash;
+    if (hist && typeof hist.replaceState === 'function') {
+      try {
+        hist.replaceState(null, '', cleanedUrl);
+      } catch (err) {
+        console.warn('history.replaceState unavailable while scrubbing bookmark key:', err);
+      }
+    }
+    return {
+      captured: true,
+      syncKey: extracted.syncKey,
+      cleanedUrl,
+    };
+  }
+
+  function buildAdminBookmarkUrl(pageUrl, syncKey) {
+    const key = str(syncKey);
+    if (!key) {
+      throw new Error('Vui lòng nhập Mã đồng bộ (GANTT_SYNC_KEY) trước khi tạo link Bookmark.');
+    }
+    let parsed;
+    try {
+      parsed = new URL(str(pageUrl));
+    } catch (_err) {
+      throw new Error('URL trang War Room không hợp lệ để tạo link Bookmark.');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('URL trang War Room phải dùng giao thức https:// hoặc http://.');
+    }
+    parsed.hash = 'key=' + encodeURIComponent(key);
+    return parsed.toString();
   }
 
   function isValidWebAppUrl(url) {
@@ -159,6 +236,10 @@
   }
 
   return {
+    SYNC_KEY_SESSION,
+    extractSyncKeyFromHash,
+    captureSyncKeyFromLocation,
+    buildAdminBookmarkUrl,
     isValidWebAppUrl,
     buildSyncDataset,
     pushGanttToSheet,

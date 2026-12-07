@@ -219,6 +219,10 @@
         <div>
           <label class="sync-field-lbl" for="syncKeyInput">Mã đồng bộ (<code>GANTT_SYNC_KEY</code> trong tab <code>CauHinh</code> của Google Sheet)</label>
           <input id="syncKeyInput" type="password" class="edit-field" placeholder="Nhập mã đồng bộ nội bộ..." autocomplete="off" />
+          <div class="sync-bookmark-row">
+            <button type="button" id="btnCopyAdminBookmark" class="sync-bookmark-btn">Chép link Bookmark tự đồng bộ</button>
+            <span class="sync-bookmark-hint">Lưu thành dấu trang riêng — từ sau thả file <code>.xlsx</code> sẽ tự đồng bộ không cần nhập mã (không chia sẻ công khai).</span>
+          </div>
         </div>
         <label class="sync-check-row">
           <input id="syncOverwriteStatus" type="checkbox" />
