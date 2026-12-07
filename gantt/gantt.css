@@ -1889,3 +1889,44 @@ body[data-standalone="1"] #syncSheetModal {
   }
 }
 
+/* 3-level WBS summary tasks & indented sub-tasks */
+.left-task-row.is-summary-task {
+  background: #FCF9F4;
+}
+.left-task-row.is-summary-task .task-name-clamp {
+  font-weight: 500;
+  color: var(--espresso-amber);
+}
+.left-task-row.is-subtask .task-name-clamp {
+  color: var(--ink-secondary);
+}
+.sub-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  padding: 0;
+  border: 1px solid var(--border-hairline);
+  border-radius: 4px;
+  background: #FFFFFF;
+  color: var(--rich-amber);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.sub-toggle:hover {
+  background: var(--sun-gold-bg);
+  border-color: var(--sun-gold);
+}
+.subtask-indent {
+  padding-left: 14px;
+}
+.subtask-marker {
+  color: var(--draft-border);
+  margin-right: 4px;
+  font-size: 12px;
+}

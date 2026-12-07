@@ -377,6 +377,30 @@
     },
   ];
 
+  const SWAP_OUTLIER_MIN_DAYS = 25;
+  const SWAP_TARGET_MAX_DAYS = 31;
+  const MIN_VALID_YEAR = 1970;
+  const MAX_VALID_YEAR = 2100;
+
+  function createEmptyData() {
+    return {
+      config: {
+        Project_Title: 'Kế hoạch Triển khai Dự án Sun Construction Platform (SCP)',
+        Project_Subtitle: '',
+        Default_Start_Date: '',
+        Weekend_Code: WEEKEND_SUN_ONLY,
+        Lead_Badge_Label: 'Đầu mối MVPs',
+        Lead_Badge_Value: '—',
+        Weekly_Heading: 'Lịch họp tuần',
+        Weekly_Summary_Goal: '',
+      },
+      holidays: [],
+      blocksRef: [],
+      meetings: [],
+      items: [],
+    };
+  }
+
   function createDefaultData() {
     return {
       config: Object.assign({}, DEFAULT_CONFIG),
@@ -406,6 +430,28 @@
       .split(/[,;]/)
       .map(function (s) { return s.trim(); })
       .filter(Boolean);
+  }
+
+  function isValidCalendarYMD(y, mo, d) {
+    if (!Number.isInteger(y) || !Number.isInteger(mo) || !Number.isInteger(d)) return false;
+    if (y < MIN_VALID_YEAR || y > MAX_VALID_YEAR || mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === mo && dt.getUTCDate() === d;
+  }
+
+  function formatYMD(y, mo, d) {
+    if (!isValidCalendarYMD(y, mo, d)) return '';
+    return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+
+  function swapMonthDayIso(isoStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoStr == null ? '' : isoStr));
+    if (!m) return '';
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    if (mo === d || d > 12) return '';
+    return formatYMD(y, d, mo);
   }
 
   function parseISODate(str) {
@@ -440,24 +486,230 @@
     return toISODate(d);
   }
 
-  function normalizeExcelDate(val) {
-    if (val == null || val === '') return '';
+  function distDaysToRange(ms, minMs, maxMs) {
+    if (ms < minMs) return Math.round((minMs - ms) / MS_PER_DAY);
+    if (ms > maxMs) return Math.round((ms - maxMs) / MS_PER_DAY);
+    return 0;
+  }
+
+  function computeSpanMetrics(isoList) {
+    const msList = [];
+    const months = new Set();
+    for (let i = 0; i < isoList.length; i++) {
+      const iso = isoList[i];
+      if (!iso) continue;
+      msList.push(parseISODate(iso).getTime());
+      months.add(iso.slice(0, 7));
+    }
+    if (!msList.length) return { count: 0, spanDays: Infinity, distinctMonths: Infinity, minMs: 0, maxMs: 0 };
+    const minMs = Math.min.apply(null, msList);
+    const maxMs = Math.max.apply(null, msList);
+    return {
+      count: msList.length,
+      spanDays: Math.round((maxMs - minMs) / MS_PER_DAY),
+      distinctMonths: months.size,
+      minMs,
+      maxMs,
+    };
+  }
+
+  function classifyDateToken(val) {
+    if (val == null || val === '') return null;
     if (typeof val === 'number') {
-      return excelSerialToISO(val);
+      const iso = excelSerialToISO(val);
+      if (!iso) return null;
+      return { kind: 'serial', iso, y: Number(iso.slice(0, 4)), m: Number(iso.slice(5, 7)), d: Number(iso.slice(8, 10)) };
     }
     const s = String(val).trim();
+    if (!s) return null;
     if (/^\d{5}(?:\.\d+)?$/.test(s)) {
-      return excelSerialToISO(Number(s));
+      const iso = excelSerialToISO(Number(s));
+      if (!iso) return null;
+      return { kind: 'serial', iso, y: Number(iso.slice(0, 4)), m: Number(iso.slice(5, 7)), d: Number(iso.slice(8, 10)) };
     }
-    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-    if (iso) {
-      return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    const yf = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/.exec(s);
+    if (yf) {
+      return { kind: 'yearFirst', y: Number(yf[1]), a: Number(yf[2]), b: Number(yf[3]) };
     }
-    const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
-    if (dmy) {
-      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    const yl = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})(?:[T\s].*)?$/.exec(s);
+    if (yl) {
+      return { kind: 'yearLast', a: Number(yl[1]), b: Number(yl[2]), y: Number(yl[3]) };
+    }
+    return null;
+  }
+
+  function inferDateOrderFromSamples(samples) {
+    const list = Array.isArray(samples) ? samples : [];
+    const tokens = [];
+    let ymdProof = 0;
+    let ydmProof = 0;
+    let dmyProof = 0;
+    let mdyProof = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const tok = classifyDateToken(list[i]);
+      if (!tok) continue;
+      tokens.push(tok);
+      if (tok.kind === 'yearFirst') {
+        if (tok.b > 12 && isValidCalendarYMD(tok.y, tok.a, tok.b)) ymdProof += 1;
+        else if (tok.a > 12 && isValidCalendarYMD(tok.y, tok.b, tok.a)) ydmProof += 1;
+      } else if (tok.kind === 'yearLast') {
+        if (tok.a > 12 && isValidCalendarYMD(tok.y, tok.b, tok.a)) dmyProof += 1;
+        else if (tok.b > 12 && isValidCalendarYMD(tok.y, tok.a, tok.b)) mdyProof += 1;
+      }
+    }
+
+    const dashYearFirstOrder = (ydmProof > ymdProof) ? 'YDM' : 'YMD';
+
+    // Collect non-slash unambiguous anchors (day > 12) to help disambiguate slash dates too
+    const preAnchors = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.kind === 'serial' && tok.d > 12) {
+        preAnchors.push(parseISODate(tok.iso).getTime());
+      } else if (tok.kind === 'yearFirst') {
+        const iso = dashYearFirstOrder === 'YDM' ? formatYMD(tok.y, tok.b, tok.a) : formatYMD(tok.y, tok.a, tok.b);
+        if (iso && Number(iso.slice(8, 10)) > 12) {
+          preAnchors.push(parseISODate(iso).getTime());
+        }
+      }
+    }
+
+    let slashOrder = 'DMY';
+    if (dmyProof > mdyProof) {
+      slashOrder = 'DMY';
+    } else if (mdyProof > dmyProof) {
+      slashOrder = 'MDY';
+    } else {
+      const ylTokens = tokens.filter(function (t) { return t.kind === 'yearLast'; });
+      if (ylTokens.length) {
+        const dmyDates = ylTokens.map(function (t) { return formatYMD(t.y, t.b, t.a); }).filter(Boolean);
+        const mdyDates = ylTokens.map(function (t) { return formatYMD(t.y, t.a, t.b); }).filter(Boolean);
+        if (preAnchors.length) {
+          const pMin = Math.min.apply(null, preAnchors);
+          const pMax = Math.max.apply(null, preAnchors);
+          const dmyDist = dmyDates.reduce(function (acc, iso) { return acc + distDaysToRange(parseISODate(iso).getTime(), pMin, pMax); }, 0);
+          const mdyDist = mdyDates.reduce(function (acc, iso) { return acc + distDaysToRange(parseISODate(iso).getTime(), pMin, pMax); }, 0);
+          if (mdyDist < dmyDist) slashOrder = 'MDY';
+          else slashOrder = 'DMY';
+        } else {
+          const dmyM = computeSpanMetrics(dmyDates);
+          const mdyM = computeSpanMetrics(mdyDates);
+          if (mdyM.count > dmyM.count) {
+            slashOrder = 'MDY';
+          } else if (dmyM.count === mdyM.count && mdyM.count >= 2) {
+            if (mdyM.spanDays + 15 < dmyM.spanDays || (mdyM.spanDays < dmyM.spanDays && mdyM.distinctMonths < dmyM.distinctMonths)) {
+              slashOrder = 'MDY';
+            } else {
+              slashOrder = 'DMY';
+            }
+          }
+        }
+      }
+    }
+
+    // Build full unambiguous anchor cluster (all dates whose day > 12 under inferred format)
+    const anchors = preAnchors.slice();
+    const ambigSwappable = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.kind === 'yearLast') {
+        const iso = (tok.a > 12)
+          ? formatYMD(tok.y, tok.b, tok.a)
+          : ((tok.b > 12) ? formatYMD(tok.y, tok.a, tok.b)
+            : (slashOrder === 'MDY' ? formatYMD(tok.y, tok.a, tok.b) : formatYMD(tok.y, tok.b, tok.a)));
+        if (iso && Number(iso.slice(8, 10)) > 12) {
+          anchors.push(parseISODate(iso).getTime());
+        }
+      } else if (tok.kind === 'serial' || tok.kind === 'yearFirst') {
+        const iso = tok.kind === 'serial'
+          ? tok.iso
+          : (dashYearFirstOrder === 'YDM' ? formatYMD(tok.y, tok.b, tok.a) : formatYMD(tok.y, tok.a, tok.b));
+        if (iso) {
+          const sw = swapMonthDayIso(iso);
+          if (sw) ambigSwappable.push({ raw: iso, swapped: sw });
+        }
+      }
+    }
+
+    let anchorMinMs = 0;
+    let anchorMaxMs = 0;
+    let anchorCount = anchors.length;
+    let preferSwapAmbiguous = false;
+
+    if (anchorCount > 0) {
+      anchorMinMs = Math.min.apply(null, anchors);
+      anchorMaxMs = Math.max.apply(null, anchors);
+    } else if (ambigSwappable.length >= 2) {
+      const rawM = computeSpanMetrics(ambigSwappable.map(function (x) { return x.raw; }));
+      const swapM = computeSpanMetrics(ambigSwappable.map(function (x) { return x.swapped; }));
+      if (rawM.spanDays >= 60 && swapM.spanDays <= 21 && swapM.distinctMonths < rawM.distinctMonths) {
+        preferSwapAmbiguous = true;
+        anchorMinMs = swapM.minMs;
+        anchorMaxMs = swapM.maxMs;
+      }
+    }
+
+    return {
+      slashOrder,
+      dashYearFirstOrder,
+      anchorMinMs,
+      anchorMaxMs,
+      anchorCount,
+      preferSwapAmbiguous,
+    };
+  }
+
+  function normalizeExcelDate(val, dateContext) {
+    const tok = classifyDateToken(val);
+    if (!tok) return '';
+    const ctx = dateContext || {};
+    if (tok.kind === 'serial') {
+      return tok.iso;
+    }
+    if (tok.kind === 'yearFirst') {
+      if (ctx.dashYearFirstOrder === 'YDM') {
+        return formatYMD(tok.y, tok.b, tok.a) || (tok.b > 12 ? formatYMD(tok.y, tok.a, tok.b) : '');
+      }
+      return formatYMD(tok.y, tok.a, tok.b);
+    }
+    if (tok.kind === 'yearLast') {
+      if (tok.a > 12) return formatYMD(tok.y, tok.b, tok.a);
+      if (tok.b > 12) return formatYMD(tok.y, tok.a, tok.b);
+      return ctx.slashOrder === 'MDY' ? formatYMD(tok.y, tok.a, tok.b) : formatYMD(tok.y, tok.b, tok.a);
     }
     return '';
+  }
+
+  function resolveDateWithContext(rawVal, expectedIso, dateContext) {
+    const tok = classifyDateToken(rawVal);
+    if (!tok) return { iso: '', swapped: false };
+    const iso = normalizeExcelDate(rawVal, dateContext);
+    if (!iso) return { iso: '', swapped: false };
+
+    const swapped = swapMonthDayIso(iso);
+    if (!swapped) return { iso, swapped: false };
+
+    if (expectedIso) {
+      if (iso === expectedIso) return { iso, swapped: false };
+      if (swapped === expectedIso) return { iso: swapped, swapped: true };
+    }
+
+    // Repair US-locale month<->day swapped Excel serials / ISO cells using workbook anchor cluster
+    const ctx = dateContext || {};
+    if (tok.kind === 'serial' || tok.kind === 'yearFirst') {
+      if (ctx.anchorCount > 0) {
+        const rawDist = distDaysToRange(parseISODate(iso).getTime(), ctx.anchorMinMs, ctx.anchorMaxMs);
+        const swapDist = distDaysToRange(parseISODate(swapped).getTime(), ctx.anchorMinMs, ctx.anchorMaxMs);
+        if (rawDist >= SWAP_OUTLIER_MIN_DAYS && swapDist <= SWAP_TARGET_MAX_DAYS && rawDist >= swapDist * 3 + 15) {
+          return { iso: swapped, swapped: true };
+        }
+      } else if (ctx.preferSwapAmbiguous) {
+        return { iso: swapped, swapped: true };
+      }
+    }
+
+    return { iso, swapped: false };
   }
 
   function getHolidaySet(holidays) {
@@ -546,6 +798,42 @@
     return `${cal} (${rel})`;
   }
 
+  function buildHierarchyIndex(items) {
+    const byWbs = new Map();
+    const childrenByParent = new Map();
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it && it.wbs) byWbs.set(it.wbs, it);
+    }
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!it || !it.wbs) continue;
+      if (it.type !== 'phase' && it.parent && byWbs.has(it.parent) && it.parent !== it.wbs) {
+        if (!childrenByParent.has(it.parent)) childrenByParent.set(it.parent, []);
+        childrenByParent.get(it.parent).push(it);
+      }
+    }
+    function calcDepth(it) {
+      if (it.type === 'phase') return 0;
+      let depth = 0;
+      let cur = it;
+      const seen = new Set([it.wbs]);
+      while (cur && cur.parent && byWbs.has(cur.parent) && !seen.has(cur.parent)) {
+        seen.add(cur.parent);
+        depth += 1;
+        cur = byWbs.get(cur.parent);
+      }
+      return depth;
+    }
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      it.depth = calcDepth(it);
+      const kids = childrenByParent.get(it.wbs) || [];
+      it.hasChildren = kids.length > 0;
+    }
+    return { byWbs, childrenByParent };
+  }
+
   function recomputeScheduleAndValidate(data, extraWarnings) {
     const items = data.items;
     const config = data.config;
@@ -561,9 +849,10 @@
       }
     }
 
+    const { childrenByParent } = buildHierarchyIndex(items);
     const allWbsSet = new Set(items.map(function (x) { return x.wbs; }));
 
-    // Pass 1: validate dependencies and resolve effective bounds for tasks
+    // Pass 1: validate dependencies and resolve initial effective bounds for tasks
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const rawDeps = Array.isArray(it.deps) ? it.deps : [];
@@ -589,11 +878,14 @@
       }
     }
 
-    // Pass 2: resolve phases with auto-rollup and parent-child mismatch detection
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (it.type !== 'phase') continue;
-      const children = items.filter(function (c) { return c.type === 'task' && c.parent === it.wbs; });
+    // Pass 2: bottom-up rollup across summary tasks (depth >= 1) then phases (depth 0)
+    const containers = items
+      .filter(function (it) { return it.type === 'phase' || it.hasChildren; })
+      .sort(function (a, b) { return (b.depth || 0) - (a.depth || 0); });
+
+    for (let i = 0; i < containers.length; i++) {
+      const it = containers[i];
+      const children = childrenByParent.get(it.wbs) || [];
       const hasChildren = children.length > 0;
       const minChild = hasChildren ? Math.min.apply(null, children.map(function (c) { return c.effStart; })) : 1;
       const maxChild = hasChildren ? Math.max.apply(null, children.map(function (c) { return c.effEnd; })) : 1;
@@ -605,7 +897,7 @@
         it.effEnd = maxChild;
         it.start = minChild;
         it.end = maxChild;
-      } else {
+      } else if (it.type === 'phase') {
         let s = it.startDateOverride ? calendarDateToWorkingDay(it.startDateOverride, config, holidays) : Number(it.start);
         let e = it.endDateOverride ? calendarDateToWorkingDay(it.endDateOverride, config, holidays) : Number(it.end);
         if (!s || isNaN(s) || s < 1) s = minChild;
@@ -660,36 +952,80 @@
     const activeBlock = filters.activeBlock || '';
     const collapsed = filters.collapsed || new Set();
 
+    const { byWbs, childrenByParent } = buildHierarchyIndex(items);
+
+    function taskMatches(t) {
+      if (priority !== 'all' && t.priority !== priority) return false;
+      if (activeBlock && (!Array.isArray(t.blocks) || t.blocks.indexOf(activeBlock) < 0)) return false;
+      if (picFilter !== 'all') {
+        const taskUnits = splitUnits(t.pic).concat(splitUnits(t.support));
+        if (taskUnits.indexOf(picFilter) < 0) return false;
+      }
+      if (q) {
+        const hay = [
+          t.wbs, t.name, t.pic, t.support, t.compartment, t.layers,
+          (t.blocks || []).join(' '), t.deliverable, t.notes,
+        ].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    }
+
+    function collectSubtree(parentWbs, visited) {
+      const kids = childrenByParent.get(parentWbs) || [];
+      const out = [];
+      for (let i = 0; i < kids.length; i++) {
+        const child = kids[i];
+        if (visited.has(child.wbs)) continue;
+        visited.add(child.wbs);
+        const childSub = collectSubtree(child.wbs, visited);
+        if (taskMatches(child) || childSub.length > 0) {
+          out.push(child);
+          if (!collapsed.has(child.wbs)) {
+            for (let j = 0; j < childSub.length; j++) out.push(childSub[j]);
+          }
+        }
+      }
+      return out;
+    }
+
     const phases = items.filter(function (x) { return x.type === 'phase'; });
     const result = [];
+    const emitted = new Set();
+    const noTaskFilterActive = !q && priority === 'all' && picFilter === 'all' && !activeBlock;
 
     for (let i = 0; i < phases.length; i++) {
       const p = phases[i];
       if (period !== 'all' && p.period !== period) continue;
-      const children = items.filter(function (x) { return x.type === 'task' && x.parent === p.wbs; });
-      const matchedChildren = children.filter(function (t) {
-        if (priority !== 'all' && t.priority !== priority) return false;
-        if (activeBlock && (!Array.isArray(t.blocks) || t.blocks.indexOf(activeBlock) < 0)) return false;
-        if (picFilter !== 'all') {
-          const taskUnits = splitUnits(t.pic).concat(splitUnits(t.support));
-          if (taskUnits.indexOf(picFilter) < 0) return false;
-        }
-        if (q) {
-          const hay = [
-            t.wbs, t.name, t.pic, t.support, t.compartment, t.layers,
-            (t.blocks || []).join(' '), t.deliverable, t.notes,
-          ].join(' ').toLowerCase();
-          if (hay.indexOf(q) < 0) return false;
-        }
-        return true;
-      });
-
-      const noTaskFilterActive = !q && priority === 'all' && picFilter === 'all' && !activeBlock;
-      if (matchedChildren.length > 0 || noTaskFilterActive) {
+      const visited = new Set([p.wbs]);
+      const matchedDesc = collectSubtree(p.wbs, visited);
+      if (matchedDesc.length > 0 || noTaskFilterActive) {
         result.push(p);
+        emitted.add(p.wbs);
         if (!collapsed.has(p.wbs)) {
-          for (let j = 0; j < matchedChildren.length; j++) {
-            result.push(matchedChildren[j]);
+          for (let j = 0; j < matchedDesc.length; j++) {
+            result.push(matchedDesc[j]);
+            emitted.add(matchedDesc[j].wbs);
+          }
+        }
+      }
+    }
+
+    // Preserve any top-level orphan tasks whose parent does not exist in items
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.type === 'phase' || emitted.has(it.wbs)) continue;
+      if (it.parent && byWbs.has(it.parent)) continue;
+      if (period !== 'all' && it.period !== period) continue;
+      const visited = new Set([it.wbs]);
+      const sub = collectSubtree(it.wbs, visited);
+      if (taskMatches(it) || sub.length > 0) {
+        result.push(it);
+        emitted.add(it.wbs);
+        if (!collapsed.has(it.wbs)) {
+          for (let j = 0; j < sub.length; j++) {
+            result.push(sub[j]);
+            emitted.add(sub[j].wbs);
           }
         }
       }
@@ -741,14 +1077,18 @@
     DEFAULT_SIX_BLOCKS,
     COMPACT_COLS,
     FULL_COLS,
+    createEmptyData,
     createDefaultData,
     esc,
     splitUnits,
+    isValidCalendarYMD,
     parseISODate,
     toISODate,
     isoToExcelSerial,
     excelSerialToISO,
+    inferDateOrderFromSamples,
     normalizeExcelDate,
+    resolveDateWithContext,
     getHolidaySet,
     isWorkingDay,
     getWorkingDate,
@@ -767,3 +1107,4 @@
     extractUniqueUnits,
   };
 });
+

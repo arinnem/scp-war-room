@@ -332,7 +332,7 @@
             v = sharedStrings[Number(raw)] !== undefined ? sharedStrings[Number(raw)] : '';
           } else if (t === 'b') {
             v = raw === '1';
-          } else if (t === 'str' || t === 'e') {
+          } else if (t === 'str' || t === 'e' || t === 'd') {
             v = raw;
           } else {
             v = raw === '' ? null : Number(raw);
@@ -432,10 +432,45 @@
     return /^(có|co|yes|true|1)$/i.test(String(val == null ? '' : val).trim());
   }
 
-  function parseGanttRows(gRows, config, holidays, core) {
+  function collectDateSamples(cfgRows, gRows, mRows) {
+    const samples = [];
+    for (let i = 0; i < (cfgRows || []).length; i++) {
+      const r = cfgRows[i];
+      const k = String(r.Key == null ? '' : r.Key).trim();
+      if (k === 'Default_Start_Date' && r.Value !== '' && r.Value != null) {
+        samples.push(r.Value);
+      } else if (k === 'Holidays' && r.Value !== '' && r.Value != null) {
+        String(r.Value).split(/[,;]/).forEach(function (p) { if (p.trim()) samples.push(p.trim()); });
+      }
+      if (r.Holiday_Date !== '' && r.Holiday_Date != null) {
+        samples.push(r.Holiday_Date);
+      }
+    }
+    for (let i = 0; i < (gRows || []).length; i++) {
+      const r = gRows[i];
+      if (r.Start_Date !== '' && r.Start_Date != null) samples.push(r.Start_Date);
+      if (r.End_Date !== '' && r.End_Date != null) samples.push(r.End_Date);
+      if (r.Start_Date_Override !== '' && r.Start_Date_Override != null) samples.push(r.Start_Date_Override);
+      if (r.End_Date_Override !== '' && r.End_Date_Override != null) samples.push(r.End_Date_Override);
+    }
+    for (let i = 0; i < (mRows || []).length; i++) {
+      const r = mRows[i];
+      if (r.Ngay !== '' && r.Ngay != null) samples.push(r.Ngay);
+    }
+    return samples;
+  }
+
+  function parseGanttRows(gRows, config, holidays, core, dateContext) {
     const sheetHasDateFormulas = gRows.some(function (r) {
       const sc = r._cells && r._cells.Start_Date;
       const ec = r._cells && r._cells.End_Date;
+      return Boolean((sc && sc.f) || (ec && ec.f));
+    });
+    const sheetHasRollupFormulas = gRows.some(function (r) {
+      const rt = String(r.Row_Type || r.Type || '').trim().toLowerCase();
+      if (rt !== 'phase') return false;
+      const sc = r._cells && r._cells.Start_Day;
+      const ec = r._cells && r._cells.End_Day;
       return Boolean((sc && sc.f) || (ec && ec.f));
     });
 
@@ -447,20 +482,36 @@
 
       const rawType = String(r.Row_Type || r.Type || 'task').trim().toLowerCase();
       const type = rawType === 'phase' ? 'phase' : 'task';
-      const startDay = parseInt(r.Start_Day, 10) || 1;
-      const endDay = parseInt(r.End_Day, 10) || startDay;
+      const rawStartDay = parseInt(r.Start_Day, 10);
+      const rawEndDay = parseInt(r.End_Day, 10);
+      const hasStartDay = Number.isFinite(rawStartDay) && rawStartDay >= 1;
+      const hasEndDay = Number.isFinite(rawEndDay) && rawEndDay >= 1;
 
-      const sDateStr = core.normalizeExcelDate(r.Start_Date);
-      const eDateStr = core.normalizeExcelDate(r.End_Date);
+      const preExpectedS = (type !== 'phase' && hasStartDay) ? core.toISODate(core.getWorkingDate(rawStartDay, config, holidays)) : '';
+      const preExpectedE = (type !== 'phase' && hasEndDay) ? core.toISODate(core.getWorkingDate(rawEndDay, config, holidays)) : '';
+
+      const sRes = core.resolveDateWithContext(r.Start_Date, preExpectedS, dateContext);
+      const eRes = core.resolveDateWithContext(r.End_Date, preExpectedE, dateContext);
+      const sDateStr = sRes.iso;
+      const eDateStr = eRes.iso;
+
+      let startDay = (!hasStartDay || (type === 'phase' && sRes.swapped))
+        ? (sDateStr ? core.calendarDateToWorkingDay(sDateStr, config, holidays) : 1)
+        : rawStartDay;
+      let endDay = (!hasEndDay || (type === 'phase' && eRes.swapped))
+        ? (eDateStr ? core.calendarDateToWorkingDay(eDateStr, config, holidays) : startDay)
+        : rawEndDay;
+      if (endDay < startDay) endDay = startDay;
+
       const expectedS = core.toISODate(core.getWorkingDate(startDay, config, holidays));
       const expectedE = core.toISODate(core.getWorkingDate(endDay, config, holidays));
       const sDateCell = r._cells && r._cells.Start_Date;
       const eDateCell = r._cells && r._cells.End_Date;
-      const sManualLiteral = Boolean(sheetHasDateFormulas && sDateStr && sDateCell && !sDateCell.f);
-      const eManualLiteral = Boolean(sheetHasDateFormulas && eDateStr && eDateCell && !eDateCell.f);
+      const sManualLiteral = Boolean(sheetHasDateFormulas && sDateStr && sDateCell && !sDateCell.f && !sRes.swapped);
+      const eManualLiteral = Boolean(sheetHasDateFormulas && eDateStr && eDateCell && !eDateCell.f && !eRes.swapped);
 
-      const explicitStartOv = core.normalizeExcelDate(r.Start_Date_Override);
-      const explicitEndOv = core.normalizeExcelDate(r.End_Date_Override);
+      const explicitStartOv = core.resolveDateWithContext(r.Start_Date_Override, expectedS, dateContext).iso;
+      const explicitEndOv = core.resolveDateWithContext(r.End_Date_Override, expectedE, dateContext).iso;
       const startDateOverride = explicitStartOv || ((sDateStr && (sDateStr !== expectedS || sManualLiteral)) ? sDateStr : '');
       const endDateOverride = explicitEndOv || ((eDateStr && (eDateStr !== expectedE || eManualLiteral)) ? eDateStr : '');
 
@@ -470,7 +521,8 @@
       } else if (type === 'phase') {
         const startCell = r._cells && r._cells.Start_Day;
         const endCell = r._cells && r._cells.End_Day;
-        if ((startCell && !startCell.f) || (endCell && !endCell.f) || startDateOverride || endDateOverride) {
+        const manualDayOverride = sheetHasRollupFormulas && ((startCell && !startCell.f) || (endCell && !endCell.f));
+        if (manualDayOverride || startDateOverride || endDateOverride) {
           autoRollup = false;
         }
       }
@@ -526,7 +578,7 @@
     return parsed;
   }
 
-  function applyConfigRows(cfgRows, config, fallbackHolidays, core) {
+  function applyConfigRows(cfgRows, config, fallbackHolidays, core, dateContext) {
     const parsedHolidays = [];
     for (let i = 0; i < cfgRows.length; i++) {
       const r = cfgRows[i];
@@ -534,20 +586,20 @@
       const v = r.Value;
       if (k && v !== '' && v != null) {
         if (k === 'Default_Start_Date') {
-          const dNorm = core.normalizeExcelDate(v);
+          const dNorm = core.resolveDateWithContext(v, '', dateContext).iso;
           if (dNorm) config.Default_Start_Date = dNorm;
         } else if (k === 'Weekend_Code') {
           config.Weekend_Code = Number(v) === core.WEEKEND_SAT_SUN ? core.WEEKEND_SAT_SUN : core.WEEKEND_SUN_ONLY;
         } else if (k === 'Holidays') {
           String(v).split(/[,;]/).forEach(function (part) {
-            const dt = core.normalizeExcelDate(part);
+            const dt = core.resolveDateWithContext(part, '', dateContext).iso;
             if (dt) parsedHolidays.push({ date: dt, name: 'Ngày nghỉ lễ' });
           });
         } else if (Object.prototype.hasOwnProperty.call(config, k)) {
           config[k] = String(v).trim();
         }
       }
-      const hDate = core.normalizeExcelDate(r.Holiday_Date);
+      const hDate = core.resolveDateWithContext(r.Holiday_Date, '', dateContext).iso;
       if (hDate) {
         parsedHolidays.push({
           date: hDate,
@@ -566,9 +618,9 @@
     return Array.from(byDate.values());
   }
 
-  function parseMeetingsRows(mRows, core) {
+  function parseMeetingsRows(mRows, core, dateContext) {
     return mRows.map(function (r, idx) {
-      const ngayNorm = core.normalizeExcelDate(r.Ngay);
+      const ngayNorm = core.resolveDateWithContext(r.Ngay, '', dateContext).iso;
       return {
         id: String(r.MaHop || '').trim() || ('m_imp_' + idx),
         timeLabel: String(r.Time_Label || r.Time || r['Thời gian'] || '').trim(),
@@ -605,29 +657,50 @@
     }).filter(function (b) { return Boolean(b.Block); });
   }
 
+  function inferEarliestStartDate(gRows, core, dateContext) {
+    let earliest = '';
+    for (let i = 0; i < (gRows || []).length; i++) {
+      const r = gRows[i];
+      const candidates = [r.Start_Date_Override, r.Start_Date, r.End_Date_Override, r.End_Date];
+      for (let j = 0; j < candidates.length; j++) {
+        const iso = core.resolveDateWithContext(candidates[j], '', dateContext).iso;
+        if (iso && (!earliest || iso < earliest)) earliest = iso;
+      }
+    }
+    return earliest || new Date().toISOString().slice(0, 10);
+  }
+
   async function importWorkbookBuffer(arrayBuffer, core) {
     const book = await readXlsxBuffer(arrayBuffer);
-    const base = core.createDefaultData();
+    const base = typeof core.createEmptyData === 'function' ? core.createEmptyData() : core.createDefaultData();
     const config = base.config;
-    let holidays = base.holidays;
-    let meetings = base.meetings;
-    let blocksRef = base.blocksRef;
+    let holidays = [];
+    let meetings = [];
+    let blocksRef = [];
     const importWarnings = [];
 
-    if (book.sheets['Config_Metadata']) {
-      holidays = applyConfigRows(sheetToObjects(book.sheets['Config_Metadata']), config, holidays, core);
-    }
-    if (book.sheets['Weekly_Meetings']) {
-      meetings = parseMeetingsRows(sheetToObjects(book.sheets['Weekly_Meetings']), core);
-    }
-    if (book.sheets['Prioritized_Blocks_Ref']) {
-      const parsedBlocks = parseBlocksRows(sheetToObjects(book.sheets['Prioritized_Blocks_Ref']));
-      if (parsedBlocks.length) blocksRef = parsedBlocks;
-    }
-
+    const cfgRows = book.sheets['Config_Metadata'] ? sheetToObjects(book.sheets['Config_Metadata']) : [];
+    const mRows = book.sheets['Weekly_Meetings'] ? sheetToObjects(book.sheets['Weekly_Meetings']) : [];
     const gSheetName = book.sheets['Gantt_Database'] ? 'Gantt_Database' : book.sheetNames[0];
     const gRows = gSheetName ? sheetToObjects(book.sheets[gSheetName]) : [];
-    const items = parseGanttRows(gRows, config, holidays, core);
+
+    // Infer date order & unambiguous anchor cluster across ALL date cells in the workbook
+    const dateContext = core.inferDateOrderFromSamples(collectDateSamples(cfgRows, gRows, mRows));
+
+    if (book.sheets['Config_Metadata']) {
+      holidays = applyConfigRows(cfgRows, config, [], core, dateContext);
+    }
+    if (!config.Default_Start_Date) {
+      config.Default_Start_Date = inferEarliestStartDate(gRows, core, dateContext);
+    }
+    if (book.sheets['Weekly_Meetings']) {
+      meetings = parseMeetingsRows(mRows, core, dateContext);
+    }
+    if (book.sheets['Prioritized_Blocks_Ref']) {
+      blocksRef = parseBlocksRows(sheetToObjects(book.sheets['Prioritized_Blocks_Ref']));
+    }
+
+    const items = parseGanttRows(gRows, config, holidays, core, dateContext);
     if (!items.length) {
       throw new Error(MSG_EMPTY_DB);
     }
@@ -745,15 +818,31 @@
       GANTT_HEADERS.map(function (h) { return { t: 's', v: h, s: 1 }; }),
     ];
 
+    const rowByWbs = Object.create(null);
     const phaseRowByWbs = Object.create(null);
+    const itemByWbs = Object.create(null);
     const childRowsByPhase = Object.create(null);
     for (let i = 0; i < items.length; i++) {
       const rowNum = i + 2;
+      rowByWbs[items[i].wbs] = rowNum;
+      itemByWbs[items[i].wbs] = items[i];
       if (items[i].type === 'phase') {
         phaseRowByWbs[items[i].wbs] = rowNum;
-      } else if (items[i].parent) {
-        if (!childRowsByPhase[items[i].parent]) childRowsByPhase[items[i].parent] = [];
-        childRowsByPhase[items[i].parent].push(rowNum);
+      }
+    }
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.type === 'phase' || !it.parent) continue;
+      let cur = it;
+      const seen = new Set([it.wbs]);
+      while (cur && cur.parent && !seen.has(cur.parent)) {
+        seen.add(cur.parent);
+        if (phaseRowByWbs[cur.parent]) {
+          if (!childRowsByPhase[cur.parent]) childRowsByPhase[cur.parent] = [];
+          childRowsByPhase[cur.parent].push(i + 2);
+          break;
+        }
+        cur = itemByWbs[cur.parent];
       }
     }
 
@@ -829,7 +918,7 @@
         warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(OR(O${r}<>MIN(O${rMin}:O${rMax}),P${r}<>MAX(P${rMin}:P${rMax})),"⚠ Lệch cha–con: Đã đổi ngày nhóm cha, cần cập nhật ngày việc con","✓ Đồng bộ"))`;
         warnCached = warns.length ? warns.join(' | ') : '✓ Đồng bộ';
       } else {
-        const pRow = it.parent ? phaseRowByWbs[it.parent] : null;
+        const pRow = it.parent ? rowByWbs[it.parent] : null;
         if (pRow) {
           warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(OR(O${r}<O$${pRow},P${r}>P$${pRow}),"⚠ Vượt khung nhóm cha: Cần đối chiếu ngày cha/con",IF(AND(L${r}<>"",M${r}<>"",OR(O${r}<>WORKDAY.INTL(Config_Metadata!$B$4-1,L${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30),P${r}<>WORKDAY.INTL(Config_Metadata!$B$4-1,M${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30))),"ℹ Gõ đè ngày dương lịch (ưu tiên ngày thực tế)","✓ Hợp lệ")))`;
         } else {
@@ -981,9 +1070,9 @@
 
     const minDay = items.length ? Math.min.apply(null, items.map(function (x) { return x.effStart || 1; })) : 1;
     const maxDay = items.length ? Math.max.apply(null, items.map(function (x) { return x.effEnd || 1; })) : 1;
-    const startFmt = core.fmtDDMMYYYY(core.getWorkingDate(minDay, data.config, data.holidays));
-    const endFmt = core.fmtDDMMYYYY(core.getWorkingDate(maxDay, data.config, data.holidays));
-    const rangeStr = `${startFmt} → ${endFmt}`;
+    const startFmt = core.toISODate(core.getWorkingDate(minDay, data.config, data.holidays));
+    const endFmt = core.toISODate(core.getWorkingDate(maxDay, data.config, data.holidays));
+    const rangeStr = items.length ? `${startFmt} → ${endFmt}` : 'Chưa có dữ liệu';
 
     const rows = [
       [{ t: 's', v: 'TỔNG HỢP TIẾN ĐỘ & CẢNH BÁO ĐỒNG BỘ DỰ ÁN SCP', s: 5 }],
@@ -1028,7 +1117,7 @@
         {
           t: 's',
           v: rangeStr,
-          f: `TEXT(MIN(Gantt_Database!O2:O${lastGanttRow}),"dd/mm/yyyy")&" → "&TEXT(MAX(Gantt_Database!P2:P${lastGanttRow}),"dd/mm/yyyy")`,
+          f: `IF(COUNT(Gantt_Database!O2:O${lastGanttRow})>0,TEXT(MIN(Gantt_Database!O2:O${lastGanttRow}),"yyyy-mm-dd")&" → "&TEXT(MAX(Gantt_Database!P2:P${lastGanttRow}),"yyyy-mm-dd"),"Chưa có dữ liệu")`,
           s: 0,
         },
         { t: 's', v: 'Dựa trên Config_Metadata!B4, B5 & danh sách Holidays E2:E30', s: 0 },
@@ -1241,11 +1330,19 @@
     return objs;
   }
 
+  function csvHasColumn(csvText, colName) {
+    const rawRows = parseCsvRows(csvText);
+    if (!rawRows.length) return false;
+    return rawRows[0].some(function (h) { return String(h).trim() === colName; });
+  }
+
   function importCsvText(csvText, core) {
     const objs = csvTextToObjects(csvText);
     if (!objs.length) throw new Error(MSG_EMPTY_DB);
-    const base = core.createDefaultData();
-    const items = parseGanttRows(objs, base.config, base.holidays, core);
+    const base = typeof core.createEmptyData === 'function' ? core.createEmptyData() : core.createDefaultData();
+    const dateContext = core.inferDateOrderFromSamples(collectDateSamples([], objs, []));
+    base.config.Default_Start_Date = inferEarliestStartDate(objs, core, dateContext);
+    const items = parseGanttRows(objs, base.config, base.holidays, core, dateContext);
     if (!items.length) throw new Error(MSG_EMPTY_DB);
     return {
       config: base.config,
@@ -1258,9 +1355,12 @@
     };
   }
 
-  function importPublicSheetCsvs(csvMap, core) {
+  function importPublicSheetCsvs(csvMap, core, opts) {
     const src = csvMap || {};
-    const base = core.createDefaultData();
+    const allowEmpty = Boolean(opts && opts.allowEmpty);
+    const base = allowEmpty && typeof core.createEmptyData === 'function'
+      ? core.createEmptyData()
+      : core.createDefaultData();
     const config = base.config;
     let holidays = base.holidays;
     let blocksRef = base.blocksRef;
@@ -1277,22 +1377,41 @@
         if (key === 'webAppUrl' && val) webAppUrl = val;
       }
     }
-    if (src.configCsv) {
-      const cfgRows = csvTextToObjects(src.configCsv);
-      if (cfgRows.length) holidays = applyConfigRows(cfgRows, config, holidays, core);
+
+    const cfgRows = src.configCsv ? csvTextToObjects(src.configCsv) : [];
+    const mRows = src.meetingsCsv ? csvTextToObjects(src.meetingsCsv) : [];
+    const gRows = src.ganttCsv ? csvTextToObjects(src.ganttCsv) : [];
+    const dateContext = core.inferDateOrderFromSamples(collectDateSamples(cfgRows, gRows, mRows));
+
+    if (cfgRows.length) {
+      holidays = applyConfigRows(cfgRows, config, holidays, core, dateContext);
     }
     if (src.blocksCsv) {
       const parsedBlocks = parseBlocksRows(csvTextToObjects(src.blocksCsv));
-      if (parsedBlocks.length) blocksRef = parsedBlocks;
+      if (parsedBlocks.length || allowEmpty) blocksRef = parsedBlocks;
     }
     if (src.meetingsCsv) {
-      meetings = parseMeetingsRows(csvTextToObjects(src.meetingsCsv), core);
+      meetings = parseMeetingsRows(mRows, core, dateContext);
     }
 
-    const gRows = src.ganttCsv ? csvTextToObjects(src.ganttCsv) : [];
-    const items = parseGanttRows(gRows, config, holidays, core);
+    const hasValidGanttSchema = Boolean(src.ganttCsv && csvHasColumn(src.ganttCsv, 'WBS'));
+    const items = parseGanttRows(gRows, config, holidays, core, dateContext);
     if (!items.length) {
-      throw new Error(MSG_EMPTY_PUBLIC_DB);
+      if (!allowEmpty || !hasValidGanttSchema) {
+        throw new Error(MSG_EMPTY_PUBLIC_DB);
+      }
+      return {
+        config,
+        holidays,
+        blocksRef,
+        meetings,
+        items: [],
+        isEmpty: true,
+        updatedAt,
+        webAppUrl,
+        importWarnings: [],
+        sheetNames: ['P_Gantt_Database', 'P_Weekly_Meetings', 'P_Prioritized_Blocks_Ref', 'P_Config_Metadata'],
+      };
     }
 
     return {
@@ -1301,6 +1420,7 @@
       blocksRef,
       meetings,
       items,
+      isEmpty: false,
       updatedAt,
       webAppUrl,
       importWarnings: [],

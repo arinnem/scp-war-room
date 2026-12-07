@@ -181,3 +181,142 @@ test('GC-5 filtering, connected graph, period ranges, and XSS escaping', () => {
   assert.deepEqual(Core.getPeriodRange(data.items, 'all'), { startDay: 1, endDay: 30 });
   assert.equal(Core.esc('<img src="x" onerror=alert(1)> & \'ok\''), '&lt;img src=&quot;x&quot; onerror=alert(1)&gt; &amp; &#39;ok&#39;');
 });
+
+test('GC-6 createEmptyData: returns honest empty state with zero fake items/meetings/blocks and computes safely', () => {
+  const empty = Core.createEmptyData();
+  assert.deepEqual(empty.items, []);
+  assert.deepEqual(empty.meetings, []);
+  assert.deepEqual(empty.blocksRef, []);
+  assert.deepEqual(empty.holidays, []);
+  assert.equal(empty.config.Weekend_Code, Core.WEEKEND_SUN_ONLY);
+
+  const res = Core.recomputeScheduleAndValidate(empty);
+  assert.deepEqual(res.warnings, []);
+  assert.deepEqual(Core.getVisibleRows(empty.items, {
+    search: '', period: 'all', picFilter: 'all', priority: 'all', activeBlock: '', collapsed: new Set(),
+  }), []);
+  assert.equal(Core.getMaxDay(empty.items), 5);
+  assert.deepEqual(Core.getPeriodRange(empty.items, 'all'), { startDay: 1, endDay: 5 });
+});
+
+test('GC-7 inferDateOrderFromSamples & resolveDateWithContext: resiliently infers yyyy-mm-dd, dd/mm/yyyy, mm/dd/yyyy, and repairs US-swapped serials from workbook cells', () => {
+  // 1. Slash dates with DMY proof (14/12/2026)
+  const dmyCtx = Core.inferDateOrderFromSamples(['07/12/2026', '09/12/2026', '14/12/2026', '31/12/2026', '06/01/2027']);
+  assert.equal(dmyCtx.slashOrder, 'DMY');
+  assert.equal(Core.normalizeExcelDate('07/12/2026', dmyCtx), '2026-12-07');
+  assert.equal(Core.normalizeExcelDate('06/01/2027', dmyCtx), '2027-01-06');
+
+  // 2. Slash dates with MDY proof (12/14/2026)
+  const mdyCtx = Core.inferDateOrderFromSamples(['12/07/2026', '12/09/2026', '12/14/2026', '12/31/2026', '01/06/2027']);
+  assert.equal(mdyCtx.slashOrder, 'MDY');
+  assert.equal(Core.normalizeExcelDate('12/07/2026', mdyCtx), '2026-12-07');
+  assert.equal(Core.normalizeExcelDate('12/14/2026', mdyCtx), '2026-12-14');
+  assert.equal(Core.normalizeExcelDate('01/06/2027', mdyCtx), '2027-01-06');
+
+  // 3. Ambiguous-only slash dates in DMY vs MDY (no day > 12 -> cohesion selects December cluster)
+  const ambigDmy = Core.inferDateOrderFromSamples(['07/12/2026', '08/12/2026', '09/12/2026', '10/12/2026', '11/12/2026']);
+  assert.equal(ambigDmy.slashOrder, 'DMY');
+  assert.equal(Core.normalizeExcelDate('07/12/2026', ambigDmy), '2026-12-07');
+
+  const ambigMdy = Core.inferDateOrderFromSamples(['12/07/2026', '12/08/2026', '12/09/2026', '12/10/2026', '12/11/2026']);
+  assert.equal(ambigMdy.slashOrder, 'MDY');
+  assert.equal(Core.normalizeExcelDate('12/07/2026', ambigMdy), '2026-12-07');
+
+  // 4. Year-first YYYY-DD-MM vs YYYY-MM-DD
+  const ydmCtx = Core.inferDateOrderFromSamples(['2026-07-12', '2026-14-12', '2026-31-12', '2027-06-01']);
+  assert.equal(ydmCtx.dashYearFirstOrder, 'YDM');
+  assert.equal(Core.normalizeExcelDate('2026-07-12', ydmCtx), '2026-12-07');
+  assert.equal(Core.normalizeExcelDate('2026-14-12', ydmCtx), '2026-12-14');
+  assert.equal(Core.normalizeExcelDate('2027-06-01', ydmCtx), '2027-01-06');
+
+  // 5. Excel US-locale swapped serials mixed with intact day>12 serials (exact live-sheet bug)
+  const mixedSerialSamples = [
+    46215, // 2026-07-12 (swapped Dec 7)
+    46246, // 2026-08-12 (swapped Dec 8)
+    46277, // 2026-09-12 (swapped Dec 9)
+    46370, // 2026-12-14 (intact)
+    46371, // 2026-12-15 (intact)
+    46387, // 2026-12-31 (intact)
+    46539, // 2027-06-01 (swapped Jan 6)
+    46692, // 2027-11-01 (swapped Jan 11)
+  ];
+  const serialCtx = Core.inferDateOrderFromSamples(mixedSerialSamples);
+  assert.deepEqual(Core.resolveDateWithContext(46215, '2026-12-07', serialCtx), { iso: '2026-12-07', swapped: true });
+  assert.deepEqual(Core.resolveDateWithContext(46215, '', serialCtx), { iso: '2026-12-07', swapped: true });
+  assert.deepEqual(Core.resolveDateWithContext(46539, '', serialCtx), { iso: '2027-01-06', swapped: true });
+  assert.deepEqual(Core.resolveDateWithContext(46692, '', serialCtx), { iso: '2027-01-11', swapped: true });
+  // Intentional close override (2026-12-10 on anchor cluster Dec 2026) must NOT be swapped
+  assert.deepEqual(Core.resolveDateWithContext('2026-12-10', '2026-12-07', serialCtx), { iso: '2026-12-10', swapped: false });
+
+  // 5b. Sparse single-anchor cluster (only one day>12 date 2026-12-18; swapped 2027-11-01 -> 2027-01-11 is 24d away vs 318d raw)
+  const sparseCtx = Core.inferDateOrderFromSamples([46363, 46368, 46374, 46508, 46692]);
+  assert.deepEqual(Core.resolveDateWithContext(46692, '', sparseCtx), { iso: '2027-01-11', swapped: true });
+
+  // 6. Negative & non-regression: real multi-month project must NOT swap March 10; invalid calendar dates return ''
+  const multiMonthCtx = Core.inferDateOrderFromSamples(['2026-12-14', '2027-01-20', '2027-02-18', '2027-03-10', '2027-03-25']);
+  assert.deepEqual(Core.resolveDateWithContext('2027-03-10', '', multiMonthCtx), { iso: '2027-03-10', swapped: false });
+  for (const invalid of ['2026-02-30', '2026-13-01', '32/12/2026', '2026-00-10']) {
+    assert.equal(Core.normalizeExcelDate(invalid), '', `invalid date must return empty: ${invalid}`);
+  }
+});
+
+test('GC-8 3-level WBS hierarchy: renders sub-tasks under parent tasks, supports collapsing summary tasks, and rolls up descendants', () => {
+  const data = Core.createEmptyData();
+  data.config.Default_Start_Date = '2026-12-07';
+  data.items = [
+    {
+      wbs: '2', parent: '', type: 'phase', period: 'Nhóm 2', name: 'Nền tảng lõi',
+      start: 1, end: 1, startDateOverride: '', endDateOverride: '', autoRollup: true,
+      priority: 'Đợt', deps: [], blocks: ['Giá'], pic: 'Tiểu ban Số hóa', support: '', deliverable: '', notes: '',
+    },
+    {
+      wbs: '2.3', parent: '2', type: 'task', period: 'Nhóm 2', name: 'Tích hợp hệ sinh thái CNTT',
+      start: 8, end: 10, startDateOverride: '', endDateOverride: '', autoRollup: true,
+      priority: 'Cao', deps: [], blocks: ['Giá'], pic: 'Tiểu ban Số hóa', support: '', deliverable: '', notes: '',
+    },
+    {
+      wbs: '2.3.1', parent: '2.3', type: 'task', period: 'Nhóm 2', name: 'Tích hợp ECM',
+      start: 8, end: 15, startDateOverride: '', endDateOverride: '', autoRollup: false,
+      priority: 'Cao', deps: [], blocks: ['Mua sắm'], pic: 'Đội ECM', support: '', deliverable: '', notes: '',
+    },
+    {
+      wbs: '2.3.2', parent: '2.3', type: 'task', period: 'Nhóm 2', name: 'Tích hợp Data Platform & SAP',
+      start: 8, end: 26, startDateOverride: '', endDateOverride: '', autoRollup: false,
+      priority: 'Đường găng', deps: ['2.3.1'], blocks: ['Giá'], pic: 'Đội Dữ liệu', support: '', deliverable: '', notes: '',
+    },
+    {
+      wbs: '2.5', parent: '2', type: 'task', period: 'Nhóm 2', name: 'Cấu hình BPM',
+      start: 9, end: 20, startDateOverride: '', endDateOverride: '', autoRollup: false,
+      priority: 'Cao', deps: [], blocks: ['Giá'], pic: 'Tiểu ban Số hóa', support: '', deliverable: '', notes: '',
+    },
+  ];
+
+  const res = Core.recomputeScheduleAndValidate(data);
+  assert.equal(res.warnings.length, 0);
+  const byWbs = Object.fromEntries(data.items.map((x) => [x.wbs, x]));
+  // Summary task 2.3 and phase 2 must roll up to include sub-task 2.3.2 (end=26)
+  assert.deepEqual([byWbs['2.3'].effStart, byWbs['2.3'].effEnd], [8, 26]);
+  assert.deepEqual([byWbs['2'].effStart, byWbs['2'].effEnd], [8, 26]);
+  assert.equal(byWbs['2.3'].hasChildren, true);
+  assert.equal(byWbs['2.3.1'].depth, 2);
+  assert.equal(byWbs['2.3.1'].hasChildren, false);
+
+  // All 3 levels visible when expanded
+  const allVis = Core.getVisibleRows(data.items, {
+    search: '', period: 'all', picFilter: 'all', priority: 'all', activeBlock: '', collapsed: new Set(),
+  });
+  assert.deepEqual(allVis.map((x) => x.wbs), ['2', '2.3', '2.3.1', '2.3.2', '2.5']);
+
+  // Collapsing summary task 2.3 hides 2.3.1 & 2.3.2 while keeping 2.3 and 2.5
+  const colSub = Core.getVisibleRows(data.items, {
+    search: '', period: 'all', picFilter: 'all', priority: 'all', activeBlock: '', collapsed: new Set(['2.3']),
+  });
+  assert.deepEqual(colSub.map((x) => x.wbs), ['2', '2.3', '2.5']);
+
+  // Filtering for sub-task 2.3.1 retains ancestor chain 2 -> 2.3 -> 2.3.1
+  const filtered = Core.getVisibleRows(data.items, {
+    search: 'ECM', period: 'all', picFilter: 'all', priority: 'all', activeBlock: '', collapsed: new Set(),
+  });
+  assert.deepEqual(filtered.map((x) => x.wbs), ['2', '2.3', '2.3.1']);
+});
+

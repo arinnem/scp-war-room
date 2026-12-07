@@ -41,7 +41,9 @@
       }
     }
 
-    const data = Core.createDefaultData();
+    const data = (sheetId && typeof Core.createEmptyData === 'function')
+      ? Core.createEmptyData()
+      : Core.createDefaultData();
 
     const SYNC_KEY_SESSION = (window.GanttSync && window.GanttSync.SYNC_KEY_SESSION) || 'scp_gantt_sync_key_session';
     const SYNC_URL_SESSION = 'scp_gantt_webapp_url_session';
@@ -182,7 +184,10 @@
     }
 
     function applyDataset(src) {
-      data.config = Object.assign({}, Core.createDefaultData().config, src.config || {});
+      const baseCfg = (src && src.isEmpty && typeof Core.createEmptyData === 'function')
+        ? Core.createEmptyData().config
+        : Core.createDefaultData().config;
+      data.config = Object.assign({}, baseCfg, src.config || {});
       data.holidays = Array.isArray(src.holidays) ? src.holidays.map(function (h) { return Object.assign({}, h); }) : [];
       data.blocksRef = Array.isArray(src.blocksRef) ? src.blocksRef.map(function (b) { return Object.assign({}, b); }) : [];
       data.meetings = Array.isArray(src.meetings) ? src.meetings.map(function (m) { return Object.assign({}, m); }) : [];
@@ -224,7 +229,7 @@
       document.getElementById('kpiLeadVal').textContent = data.config.Lead_Badge_Value || '—';
       document.getElementById('weeklyHeading').textContent = data.config.Weekly_Heading || 'Lịch họp tuần';
       document.getElementById('weeklyGoalText').textContent = data.config.Weekly_Summary_Goal || '';
-      startDateInput.value = data.config.Default_Start_Date || '2026-12-07';
+      startDateInput.value = data.config.Default_Start_Date || '';
       document.getElementById('weekendSelect').value = String(
         Number(data.config.Weekend_Code) === Core.WEEKEND_SAT_SUN ? Core.WEEKEND_SAT_SUN : Core.WEEKEND_SUN_ONLY
       );
@@ -233,7 +238,7 @@
       const totalTasks = data.items.filter(function (x) { return x.type === 'task'; }).length;
       document.getElementById('kpiPhases').textContent = `${totalPhases} Nhóm · ${totalTasks} Việc`;
       document.getElementById('kpiMilestones').textContent = `${totalPhases} Mốc ◆`;
-      document.getElementById('kpiDays').textContent = `${Core.getMaxDay(data.items)} ngày`;
+      document.getElementById('kpiDays').textContent = `${data.items.length ? Core.getMaxDay(data.items) : 0} ngày`;
 
       const warnCount = state.warnings.length;
       const warnPill = document.getElementById('kpiWarnPill');
@@ -265,6 +270,11 @@
         state.activeBlock = '';
       }
 
+      if (!list.length) {
+        container.innerHTML = '<span class="ribbon-label">Chưa có Block trọng tâm</span>';
+        return;
+      }
+
       container.innerHTML = `<span class="ribbon-label">${list.length} Block trọng tâm ưu tiên:</span>` +
         list.map(function (b, idx) {
           const isDeep = b.Tone === 'amber' || b.Tone === 'deep' || (!b.Tone && idx >= Math.ceil(list.length / 2));
@@ -280,7 +290,7 @@
       if (state.period !== 'all' && periods.indexOf(state.period) < 0) {
         state.period = 'all';
       }
-      const maxD = Core.getMaxDay(data.items);
+      const maxD = data.items.length ? Core.getMaxDay(data.items) : 0;
       seg.innerHTML =
         `<button type="button" class="seg-btn ${state.period === 'all' ? 'active' : ''}" data-period="all">Toàn trình (${maxD}n)</button>` +
         periods.map(function (p) {
@@ -380,7 +390,10 @@
 
       // Left Frozen Body
       if (!rows.length) {
-        leftBody.innerHTML = '<div style="padding:32px;text-align:center;color:#5A5854;">Không có hạng mục nào khớp bộ lọc hiện tại.</div>';
+        const emptyMsg = data.items.length === 0
+          ? 'Chưa có dữ liệu kế hoạch. Bấm "Nạp .xlsx" hoặc kéo-thả file Excel (.xlsx) vào trang để nạp dữ liệu mới.'
+          : 'Không có hạng mục nào khớp bộ lọc hiện tại.';
+        leftBody.innerHTML = `<div style="padding:32px;text-align:center;color:#5A5854;">${esc(emptyMsg)}</div>`;
       } else {
         leftBody.innerHTML = `<div style="width:${totalTableW}px">` + rows.map(function (item) {
           const selCls = state.selectedWbs === item.wbs ? 'is-selected' : '';
@@ -399,14 +412,21 @@
                 </div>
               </div>`;
           }
+          const isSummaryTask = Boolean(item.hasChildren);
+          const isSubtask = (item.depth || 0) >= 2;
+          const hierarchyCls = (isSummaryTask ? ' is-summary-task' : '') + (isSubtask ? ' is-subtask' : '');
           const cells = cols.map(function (c) {
             let val = '';
             if (c.key === 'wbs') {
               val = `<span class="tabular-nums" style="font-size:calc(13px * var(--text-scale));font-weight:500;color:#5A5854;">${esc(item.wbs)}</span>`;
             } else if (c.key === 'name') {
+              const toggleBtn = isSummaryTask
+                ? `<button type="button" class="sub-toggle" data-toggle-sub="${esc(item.wbs)}" title="Mở / thu gọn mục con">${state.collapsed.has(item.wbs) ? '▶' : '▼'}</button>`
+                : '';
+              const subMarker = isSubtask ? '<span class="subtask-marker">↳</span>' : '';
               const star = item.priority === 'Đường găng' ? '<span style="color:#D99B26;margin-right:4px;">★</span>' : '';
               const warnMark = rowWarns.length ? `<span style="color:#8C4A08;margin-left:4px;" title="${esc(rowWarns.join(' | '))}">⚠</span>` : '';
-              val = `<div class="task-name-clamp" title="${esc(item.name)}">${star}${esc(item.name)}${warnMark}</div>`;
+              val = `<div class="task-name-clamp${isSubtask ? ' subtask-indent' : ''}" title="${esc(item.name)}">${toggleBtn}${subMarker}${star}${esc(item.name)}${warnMark}</div>`;
             } else if (c.key === 'pic') {
               val = `<div class="sub-clamp" style="color:#1D1D1F;" title="${esc(item.pic)}">${esc(item.pic || '—')}</div>`;
             } else if (c.key === 'support') {
@@ -426,7 +446,7 @@
             }
             return `<div class="td-cell ${c.align === 'center' ? 'center' : ''}" style="width:${c.width}px">${val}</div>`;
           }).join('');
-          return `<div class="left-task-row ${selCls}" data-wbs="${esc(item.wbs)}" data-type="task">${cells}</div>`;
+          return `<div class="left-task-row${hierarchyCls} ${selCls}" data-wbs="${esc(item.wbs)}" data-type="task">${cells}</div>`;
         }).join('') + '</div>';
       }
 
@@ -695,7 +715,16 @@
         const wbs = el.dataset.wbs;
         el.addEventListener('mouseenter', function () { applyHover(wbs); });
         el.addEventListener('mouseleave', function () { clearHover(); hideTooltip(); });
-        el.addEventListener('click', function () { openDrawer(wbs); });
+        el.addEventListener('click', function (e) {
+          if (e.target && e.target.closest && e.target.closest('[data-toggle-sub]')) {
+            e.stopPropagation();
+            if (state.collapsed.has(wbs)) state.collapsed.delete(wbs);
+            else state.collapsed.add(wbs);
+            renderAll();
+            return;
+          }
+          openDrawer(wbs);
+        });
       });
 
       document.querySelectorAll('.task-bar, .ms-diamond').forEach(function (el) {
@@ -1636,7 +1665,8 @@
         ]);
         const imported = Xlsx.importPublicSheetCsvs(
           { tongQuanCsv, ganttCsv, meetingsCsv, blocksCsv, configCsv },
-          Core
+          Core,
+          { allowEmpty: !isLocalCsv }
         );
         applyDataset(imported);
         state.loadError = '';
@@ -1647,7 +1677,9 @@
           state.sourceLabel = 'Dữ liệu đồng bộ · ' + (imported.updatedAt || 'cục bộ');
         } else {
           state.sourceMode = 'live';
-          state.sourceLabel = imported.updatedAt || 'Đã đồng bộ';
+          state.sourceLabel = imported.isEmpty
+            ? (imported.updatedAt ? (imported.updatedAt + ' · Chưa có dữ liệu') : 'Chưa có dữ liệu')
+            : (imported.updatedAt || 'Đã đồng bộ');
           if (!refreshTimer) {
             refreshTimer = setInterval(function () {
               if (state.sourceMode === 'live') loadFromPublicSheet(true);
@@ -1656,13 +1688,17 @@
         }
         renderAll(imported.importWarnings);
         if (!silent) {
-          showToast(`Đã đồng bộ ${data.items.length} hạng mục & ${data.meetings.length} lịch họp từ ${isLocalCsv ? 'dữ liệu cục bộ' : 'Google Sheet'}`);
+          if (imported.isEmpty) {
+            showToast('Google Sheet hiện đang trống — bấm "Nạp .xlsx" hoặc kéo-thả file Excel để nạp kế hoạch mới.');
+          } else {
+            showToast(`Đã đồng bộ ${data.items.length} hạng mục & ${data.meetings.length} lịch họp từ ${isLocalCsv ? 'dữ liệu cục bộ' : 'Google Sheet'}`);
+          }
         }
       } catch (err) {
         const msg = err && err.message ? err.message : String(err);
         state.sourceMode = 'offline';
         state.loadError = msg;
-        state.sourceLabel = 'Mẫu chuẩn v4 (lỗi tải Sheet)';
+        state.sourceLabel = 'Lỗi tải Google Sheet';
         renderAll([{ wbs: '', type: 'load', msg: `Không tải được dữ liệu Google Sheet (${msg}). Kiểm tra chia sẻ file "SCP War Room – Public" (Bất kỳ ai có đường liên kết – Người xem).` }]);
         if (!silent) {
           showToast(`Không tải được Google Sheet: ${msg}`, true);
