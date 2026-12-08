@@ -52,14 +52,14 @@ test('AC-20 setup: 1 bộ dữ liệu chủ duy nhất (5 tab Gantt có công th
   assert.ok(cfg.GANTT_URL.includes('sheet=' + cfg.PUBLIC_SHEET_ID));
   assert.ok(g.files[cfg.PUBLIC_SHEET_ID].sharing);
   assert.equal(g.files[cfg.DONGGOP_SHEET_ID].sharing, undefined, 'file đóng góp không được chia sẻ công khai');
-  assert.deepEqual(g.triggers.map((t) => t.fn).sort(), ['hourlyJob', 'onFormSubmitHandler', 'weeklyScore']);
+  assert.deepEqual(g.triggers.map((t) => t.fn).sort(), ['hourlyJob', 'onFormSubmitHandler', 'onSheetEditHandler', 'weeklyScore']);
 
   // Idempotent re-run
   const n = g.sheet('Gantt_Database').table().length;
   g.ctx.setup();
   assert.equal(g.sheet('Gantt_Database').table().length, n);
   assert.equal(g.forms.length, 3);
-  assert.equal(g.triggers.length, 3);
+  assert.equal(g.triggers.length, 4);
   const f1 = g.forms[0];
   const dvChoices = f1.items.find((i) => i.title === 'Đầu việc').choices;
   assert.ok(dvChoices.some((c) => c.startsWith('1.1 – ')), 'Form cập nhật phải lấy đầu việc từ Gantt_Database');
@@ -683,6 +683,132 @@ test('AC-37 webUrl_: prefers configured CauHinh.WEB_APP_URL over ScriptApp fallb
     g.ctx.ScriptApp.getService = origGetService;
   }
 });
+
+test('AC-38 DataValidation boxes: setup(), importGanttPayload(), and clearGanttData() apply and PRESERVE dropdowns across Gantt_Database, Weekly_Meetings, DM_TieuBan, and DM_ThanhVien', () => {
+  const g = boot();
+  const gd = g.sheet('Gantt_Database');
+  const wm = g.sheet('Weekly_Meetings');
+
+  // Verify required validation boxes exist after setup()
+  const assertHasList = (sh, row, col, expectedSubset, label) => {
+    const dv = sh.getRange(row, col).getDataValidation();
+    assert.ok(dv, `${label} must have data validation`);
+    assert.equal(dv.getCriteriaType(), 'VALUE_IN_LIST', `${label} must be VALUE_IN_LIST`);
+    const vals = dv.getCriteriaValues()[0];
+    for (const v of expectedSubset) assert.ok(vals.includes(v), `${label} missing choice ${v}`);
+  };
+  const assertHasRange = (sh, row, col, expectedSheet, label) => {
+    const dv = sh.getRange(row, col).getDataValidation();
+    assert.ok(dv, `${label} must have data validation`);
+    assert.equal(dv.getCriteriaType(), 'VALUE_IN_RANGE', `${label} must be VALUE_IN_RANGE`);
+    assert.ok(String(dv.getCriteriaValues()[0]).startsWith(expectedSheet + '!'), `${label} must reference ${expectedSheet}`);
+  };
+
+  // Row 2 is phase '1', Row 3 is task '1.1'
+  assertHasList(gd, 3, 4, ['phase', 'task'], 'Gantt_Database.Row_Type');
+  assertHasList(gd, 3, 18, ['Đường găng', 'Cao', 'Trung bình', 'Dự kiến'], 'Gantt_Database.Priority');
+  assertHasList(gd, 3, 21, ['Có', 'Không'], 'Gantt_Database.Show_Gate_Line');
+  assertHasList(gd, 3, 24, ['Quy trình', 'Dữ liệu', 'Số hóa'], 'Gantt_Database.CauPhan (task)');
+  assert.ok(!gd.getRange(3, 24).getDataValidation().getCriteriaValues()[0].includes('Chung'), 'Task row CauPhan dropdown must NOT include Chung');
+  assertHasList(gd, 2, 24, ['Chung', 'Quy trình', 'Dữ liệu', 'Số hóa'], 'Gantt_Database.CauPhan (phase)');
+  assertHasRange(gd, 3, 25, 'DM_TieuBan', 'Gantt_Database.MaTB');
+  assertHasRange(gd, 3, 26, 'DM_ThanhVien', 'Gantt_Database.PhuTrach_MaTV');
+  assertHasList(gd, 3, 27, ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'], 'Gantt_Database.TrangThai');
+  const pctRule = gd.getRange(3, 28).getDataValidation();
+  assert.ok(pctRule && pctRule.getCriteriaType() === 'NUMBER_BETWEEN', 'Gantt_Database.Pct_HoanThanh must have 0-100 validation');
+  assert.deepEqual(pctRule.getCriteriaValues(), [0, 100]);
+  assertHasList(gd, 3, 31, ['Đạt lần đầu', 'Làm lại'], 'Gantt_Database.NghiemThu');
+
+  // Weekly_Meetings dropdowns
+  assertHasList(wm, 2, 7, ['gold', 'amber'], 'Weekly_Meetings.Accent');
+  assertHasRange(wm, 2, 9, 'DM_TieuBan', 'Weekly_Meetings.MaTB');
+  assertHasList(wm, 2, 13, ['Họp', 'Làm việc', 'Hạn nộp sản phẩm'], 'Weekly_Meetings.Loai');
+  assertHasList(wm, 2, 16, ['Dự kiến', 'Đã họp', 'Hủy'], 'Weekly_Meetings.TrangThai_Hop');
+
+  // Importing new Gantt payload (which clears sheet data) MUST preserve all validation boxes
+  g.ctx.importGanttPayload({
+    config: { Default_Start_Date: '2026-12-07', Weekend_Code: 11, Project_Title: 'Import Validation Check' },
+    holidays: [],
+    blocksRef: [],
+    meetings: [{ timeLabel: 'T2 · 07/12', wbsLink: '1.1', sessionTitle: 'Họp thử', pic: 'TB-SH' }],
+    items: [
+      { wbs: '1', parent: '', type: 'phase', period: 'Nhóm 1', name: 'Nhóm 1', start: 1, end: 2, autoRollup: true, priority: 'Đợt' },
+      { wbs: '1.1', parent: '1', type: 'task', period: 'Nhóm 1', name: 'Thiết kế luồng quy trình', compartment: 'Quy trình', start: 1, end: 2, priority: 'Cao' },
+    ],
+  });
+  assertHasList(gd, 3, 24, ['Quy trình', 'Dữ liệu', 'Số hóa'], 'CauPhan dropdown preserved after importGanttPayload');
+  assertHasRange(gd, 3, 25, 'DM_TieuBan', 'MaTB dropdown preserved after importGanttPayload');
+  assertHasList(gd, 3, 27, ['Chưa bắt đầu', 'Hoàn thành'], 'TrangThai dropdown preserved after importGanttPayload');
+
+  // clearGanttData() MUST preserve dropdowns on row 2+ for manual entry
+  g.ctx.clearGanttData();
+  assertHasList(gd, 2, 27, ['Chưa bắt đầu', 'Hoàn thành'], 'TrangThai dropdown preserved after clearGanttData');
+  assertHasRange(gd, 2, 25, 'DM_TieuBan', 'MaTB dropdown preserved after clearGanttData');
+});
+
+test('AC-39 CauPhan enforcement on tasks, 3-level progress rollup, no double-counting in P_TieuBan, and onSheetEditHandler instant Public sync', () => {
+  const g = boot();
+  // Every seeded v4 task must have canonical CauPhan (never 'Chung' or empty)
+  const v4Tasks = g.sheet('Gantt_Database').table().filter((r) => r.Row_Type === 'task');
+  for (const t of v4Tasks) {
+    assert.ok(['Quy trình', 'Dữ liệu', 'Số hóa'].includes(t.CauPhan), `v4 task ${t.WBS} CauPhan must be canonical, got "${t.CauPhan}"`);
+  }
+
+  // Import a 3-level WBS where tasks arrive with blank or 'Chung' CauPhan (simulating uploaded Excel)
+  g.ctx.importGanttPayload({
+    config: { Default_Start_Date: '2026-12-07', Weekend_Code: 11, Project_Title: 'SCP 3-Level Progress' },
+    holidays: [],
+    blocksRef: [],
+    meetings: [],
+    overwriteStatus: true,
+    items: [
+      { wbs: '2', parent: '', type: 'phase', period: 'Nhóm 2', name: 'Nền tảng lõi số hóa', start: 1, end: 10, autoRollup: true, priority: 'Đợt', cauPhan: 'Chung' },
+      { wbs: '2.3', parent: '2', type: 'task', period: 'Nhóm 2', name: 'Tích hợp hệ sinh thái CNTT', compartment: 'Công nghệ & Tích hợp', pic: 'Tiểu ban Số hóa', start: 1, end: 10, autoRollup: true, priority: 'Đợt', cauPhan: 'Chung' },
+      { wbs: '2.3.1', parent: '2.3', type: 'task', period: 'Nhóm 2', name: 'Tích hợp ECM', compartment: 'Dữ liệu & Công nghệ', pic: 'Tiểu ban Số hóa', start: 1, end: 5, priority: 'Cao', cauPhan: '', maTB: 'TB-SH', trangThai: 'Đang làm', pct: 40 },
+      { wbs: '2.3.2', parent: '2.3', type: 'task', period: 'Nhóm 2', name: 'Tích hợp Data Platform & Master Data 4 thư viện', compartment: 'Dữ liệu & Công nghệ', pic: 'Tiểu ban Số hóa', start: 1, end: 10, priority: 'Đường găng', cauPhan: 'Chung', maTB: 'TB-DL', trangThai: 'Hoàn thành', pct: 100 },
+      { wbs: '2.5', parent: '2', type: 'task', period: 'Nhóm 2', name: 'Thiết kế luồng quy trình E2E', compartment: 'Quy trình', pic: 'Tiểu ban Quy trình', start: 2, end: 8, priority: 'Cao', cauPhan: '', maTB: 'TB-QT', trangThai: 'Chưa bắt đầu', pct: 0 },
+    ],
+  });
+
+  const rows = g.sheet('Gantt_Database').table();
+  const byWbs = Object.fromEntries(rows.map((r) => [r.WBS, r]));
+  // Tasks must NEVER stay 'Chung' or blank
+  for (const w of ['2.3', '2.3.1', '2.3.2', '2.5']) {
+    assert.ok(['Quy trình', 'Dữ liệu', 'Số hóa'].includes(byWbs[w].CauPhan), `Task ${w} must have canonical CauPhan, got "${byWbs[w].CauPhan}"`);
+  }
+  assert.equal(byWbs['2'].CauPhan, 'Chung');
+  assert.equal(byWbs['2.3.2'].CauPhan, 'Dữ liệu');
+  assert.equal(byWbs['2.5'].CauPhan, 'Quy trình');
+
+  // Rollup formulas on summary task 2.3 and phase 2
+  const gd = g.sheet('Gantt_Database');
+  assert.match(gd.getFormula(3, 28), /AVERAGE\(AB4,AB5\)/);
+  assert.match(gd.getFormula(2, 28), /AVERAGE\(.*AB4.*AB5.*AB6.*\)/);
+
+  // Public P_TieuBan must count ONLY leaf tasks (3 leaf tasks: 2.3.1, 2.3.2, 2.5), NOT double-count summary task 2.3!
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  const pub = g.files[cfg.PUBLIC_SHEET_ID];
+  const pTB = pub.getSheetByName('P_TieuBan').table();
+  const tbSH = pTB.find((t) => t.ma === 'TB-SH');
+  assert.equal(Number(tbSH.soDV), 1, 'TB-SH has 1 leaf task (2.3.1), must not double-count summary task 2.3');
+  const pGD = pub.getSheetByName('P_Gantt_Database').table();
+  assert.equal(pGD.find((r) => r.WBS === '2.3').Is_Summary, 'Có');
+  assert.equal(pGD.find((r) => r.WBS === '2.3.1').Is_Summary, 'Không');
+
+  // onSheetEditHandler: editing Pct_HoanThanh or TrangThai in Gantt_Database updates Public immediately
+  assert.equal(typeof g.ctx.onSheetEditHandler, 'function', 'onSheetEditHandler must be defined');
+  gd.put(4, 28, 80); // 2.3.1 Pct_HoanThanh = 80
+  g.ctx.onSheetEditHandler({ range: gd.getRange(4, 28, 1, 1) });
+  const pGD2 = pub.getSheetByName('P_Gantt_Database').table();
+  assert.equal(Number(pGD2.find((r) => r.WBS === '2.3.1').Pct_HoanThanh), 80);
+
+  // Editing TrangThai to 'Hoàn thành' auto-sets Pct_HoanThanh to 100
+  gd.put(6, 27, 'Hoàn thành'); // 2.5 TrangThai
+  g.ctx.onSheetEditHandler({ range: gd.getRange(6, 27, 1, 1) });
+  assert.equal(gd.get(6, 28), 100);
+  assert.equal(Number(pub.getSheetByName('P_Gantt_Database').table().find((r) => r.WBS === '2.5').Pct_HoanThanh), 100);
+});
+
 
 
 

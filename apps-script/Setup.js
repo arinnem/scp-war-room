@@ -265,7 +265,7 @@ function canonicalV4Seed_() {
         pic: 'Tiểu ban Thư ký', support: 'Toàn bộ các Tiểu ban',
         deliverable: 'Biên bản chốt Kế hoạch MVPs, ưu tiên 6 Block & 4 thư viện',
         notes: 'Phiên chốt trọng tâm Tuần 1 vào tối Thứ Năm: hợp nhất đồng bộ 3 cấu phần, yêu cầu 4 thư viện và kế hoạch MVPs.',
-        cauPhan: 'Chung', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
+        cauPhan: 'Quy trình', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
       },
       {
         wbs: '2.3', parent: '2', type: 'task', period: 'Tuần 1 · MVPs',
@@ -276,7 +276,7 @@ function canonicalV4Seed_() {
         pic: 'Tiểu Ban Thư ký', support: 'Toàn bộ các Tiểu ban',
         deliverable: 'Bảng Deliverables & danh sách nhân sự bổ sung',
         notes: 'Khóa cứng phạm vi 6 Block & 4 thư viện, mở khóa đồng thời Nhóm 3 và luồng 4.1 (Lọc, nạp dữ liệu).',
-        cauPhan: 'Chung', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
+        cauPhan: 'Quy trình', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
       },
       {
         wbs: '3', parent: '', type: 'phase', period: 'Tuần 2–3 · Thiết kế',
@@ -331,7 +331,7 @@ function canonicalV4Seed_() {
         pic: 'Tiểu Ban Thư ký', support: 'Toàn bộ các Tiểu ban',
         deliverable: 'Biên bản thống nhất BRD, Master Data & Workflow',
         notes: 'Khóa toàn bộ đặc tả 6 Block & Form 4 thư viện làm chuẩn kiểm thử tổng thể cho Nhóm 4.',
-        cauPhan: 'Chung', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
+        cauPhan: 'Quy trình', maTB: 'TB-TK', phuTrach: 'TV09', trangThai: 'Chưa bắt đầu', pct: 0,
       },
       {
         wbs: '4', parent: '', type: 'phase', period: 'Nhóm 4 · Dự kiến (25n)',
@@ -417,19 +417,62 @@ function seed_() {
 }
 
 function formats_() {
-  var rule = function (list) { return SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build(); };
+  var listRule = function (list) { return SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build(); };
+  var rangeRule = function (rng) { return SpreadsheetApp.newDataValidation().requireValueInRange(rng, true).setAllowInvalid(false).build(); };
+  var pctRule = SpreadsheetApp.newDataValidation().requireNumberBetween(0, 100).setAllowInvalid(false).build();
   var col = function (def, name) { return def.head.indexOf(name) + 1; };
+
+  var tbSheet = sheet_(SH.TIEU_BAN);
+  var tvSheet = sheet_(SH.THANH_VIEN);
+  var xnTypeSheet = sheet_(SH.LOAI_XN);
+  var tbRange = tbSheet.getRange(2, 1, 49, 1);
+  var tvRange = tvSheet.getRange(2, 1, 199, 1);
+  var xnTypeRange = xnTypeSheet.getRange(2, 1, 20, 1);
+
   var gd = sheet_(SH.GANTT_DB);
-  gd.getRange(2, col(SH.GANTT_DB, 'Row_Type'), 500, 1).setDataValidation(rule(['phase', 'task']));
-  gd.getRange(2, col(SH.GANTT_DB, 'TrangThai'), 500, 1).setDataValidation(rule(TRANG_THAI_DV));
-  gd.getRange(2, col(SH.GANTT_DB, 'CauPhan'), 500, 1).setDataValidation(rule(['Quy trình', 'Dữ liệu', 'Số hóa', 'Chung']));
-  gd.getRange(2, col(SH.GANTT_DB, 'NghiemThu'), 500, 1).setDataValidation(rule(['Đạt lần đầu', 'Làm lại']));
-  gd.getRange(2, col(SH.GANTT_DB, 'Start_Date'), 500, 2).setNumberFormat('yyyy-MM-dd');
-  gd.getRange(2, col(SH.GANTT_DB, 'Ngay_HoanThanh'), 500, 1).setNumberFormat('dd/MM/yyyy');
+  var gdMax = Math.max(500, gd.getLastRow() + 50);
+  gd.getRange(2, col(SH.GANTT_DB, 'Row_Type'), gdMax, 1).setDataValidation(listRule(['phase', 'task']));
+  gd.getRange(2, col(SH.GANTT_DB, 'Priority'), gdMax, 1).setDataValidation(listRule(['Đường găng', 'Cao', 'Trung bình', 'Dự kiến', 'Đợt']));
+  gd.getRange(2, col(SH.GANTT_DB, 'Show_Gate_Line'), gdMax, 1).setDataValidation(listRule(['Có', 'Không']));
+  var taskCpRule = listRule(['Quy trình', 'Dữ liệu', 'Số hóa']);
+  var phaseCpRule = listRule(['Chung', 'Quy trình', 'Dữ liệu', 'Số hóa']);
+  var cpCol = col(SH.GANTT_DB, 'CauPhan');
+  gd.getRange(2, cpCol, gdMax, 1).setDataValidation(taskCpRule);
+  if (gd.getLastRow() >= 2) {
+    var rtCol = col(SH.GANTT_DB, 'Row_Type');
+    var rtVals = gd.getRange(2, rtCol, gd.getLastRow() - 1, 1).getValues();
+    for (var ri = 0; ri < rtVals.length; ri++) {
+      if (String(rtVals[ri][0] || '').trim().toLowerCase() === 'phase') {
+        gd.getRange(ri + 2, cpCol, 1, 1).setDataValidation(phaseCpRule);
+      }
+    }
+  }
+  gd.getRange(2, col(SH.GANTT_DB, 'MaTB'), gdMax, 1).setDataValidation(rangeRule(tbRange));
+  gd.getRange(2, col(SH.GANTT_DB, 'PhuTrach_MaTV'), gdMax, 1).setDataValidation(rangeRule(tvRange));
+  gd.getRange(2, col(SH.GANTT_DB, 'TrangThai'), gdMax, 1).setDataValidation(listRule(TRANG_THAI_DV));
+  gd.getRange(2, col(SH.GANTT_DB, 'Pct_HoanThanh'), gdMax, 1).setDataValidation(pctRule).setNumberFormat('0');
+  gd.getRange(2, col(SH.GANTT_DB, 'NghiemThu'), gdMax, 1).setDataValidation(listRule(['Đạt lần đầu', 'Làm lại']));
+  gd.getRange(2, col(SH.GANTT_DB, 'Start_Date'), gdMax, 2).setNumberFormat('yyyy-MM-dd');
+  gd.getRange(2, col(SH.GANTT_DB, 'Ngay_HoanThanh'), gdMax, 1).setNumberFormat('dd/MM/yyyy');
+
   var wm = sheet_(SH.WEEKLY_MEETINGS);
-  wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'Ngay'), 500, 3).setNumberFormat('@');
-  sheet_(SH.DIEM_DANH).getRange(2, 3, 1000, 1).setDataValidation(rule(TINH_TRANG_HOP));
+  var wmMax = Math.max(500, wm.getLastRow() + 50);
+  wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'Accent'), wmMax, 1).setDataValidation(listRule(['gold', 'amber']));
+  wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'MaTB'), wmMax, 1).setDataValidation(rangeRule(tbRange));
+  wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'Ngay'), wmMax, 3).setNumberFormat('@');
+  wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'Loai'), wmMax, 1).setDataValidation(listRule(['Họp', 'Làm việc', 'Hạn nộp sản phẩm']));
+  wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'TrangThai_Hop'), wmMax, 1).setDataValidation(listRule(['Dự kiến', 'Đã họp', 'Hủy']));
+
+  tbSheet.getRange(2, col(SH.TIEU_BAN, 'Cấu phần chính'), 50, 1).setDataValidation(phaseCpRule);
+  tvSheet.getRange(2, col(SH.THANH_VIEN, 'Mã TB'), 200, 1).setDataValidation(rangeRule(tbRange));
+  tvSheet.getRange(2, col(SH.THANH_VIEN, 'Ban Triển khai'), 200, 2).setDataValidation(listRule(['Có', 'Không']));
+
+  sheet_(SH.DIEM_DANH).getRange(2, 3, 1000, 1).setDataValidation(listRule(TINH_TRANG_HOP));
   var xn = sheet_(SH.XAC_NHAN);
+  xn.getRange(2, col(SH.XAC_NHAN, 'Loại'), 2000, 1).setDataValidation(rangeRule(xnTypeRange));
+  xn.getRange(2, col(SH.XAC_NHAN, 'Trạng thái'), 2000, 1).setDataValidation(listRule([
+    Core.ST.CHUA_GUI, Core.ST.CHO, Core.ST.DONG_Y, Core.ST.MAC_NHIEN, Core.ST.KHONG, Core.ST.CHUYEN, Core.ST.HUY,
+  ]));
   ['Tạo lúc', 'Hạn', 'Gửi lúc', 'Kết quả lúc'].forEach(function (h) { xn.getRange(2, col(SH.XAC_NHAN, h), 2000, 1).setNumberFormat('HH:mm dd/MM/yyyy'); });
   xn.getRange(2, col(SH.XAC_NHAN, 'Token'), 2000, 1).setFontColor('#9aa5b1');
 }
@@ -488,9 +531,10 @@ function createForms_() {
 }
 
 function installTriggers_() {
-  var keep = { onFormSubmitHandler: 1, hourlyJob: 1, weeklyScore: 1 };
+  var keep = { onFormSubmitHandler: 1, onSheetEditHandler: 1, hourlyJob: 1, weeklyScore: 1 };
   ScriptApp.getProjectTriggers().forEach(function (t) { if (keep[t.getHandlerFunction()]) ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('onFormSubmitHandler').forSpreadsheet(ss_()).onFormSubmit().create();
+  ScriptApp.newTrigger('onSheetEditHandler').forSpreadsheet(ss_()).onEdit().create();
   ScriptApp.newTrigger('hourlyJob').timeBased().everyHours(1).create();
   ScriptApp.newTrigger('weeklyScore').timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(15).inTimezone(TZ).create();
 }

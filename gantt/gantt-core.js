@@ -31,24 +31,30 @@
     'Mua sắm',
   ];
 
+  const CANONICAL_CAU_PHAN = ['Quy trình', 'Dữ liệu', 'Số hóa'];
+  const TRANG_THAI_LIST = ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'];
+
   const COMPACT_COLS = [
     { key: 'wbs', label: 'WBS', width: 52, align: 'center' },
-    { key: 'name', label: 'Hạng mục', width: 245, align: 'left' },
-    { key: 'pic', label: 'PIC', width: 145, align: 'left' },
-    { key: 'support', label: 'Phối hợp', width: 185, align: 'left' },
-    { key: 'range', label: 'Thời gian', width: 96, align: 'center' },
+    { key: 'name', label: 'Hạng mục', width: 225, align: 'left' },
+    { key: 'cauPhan', label: 'Cấu phần', width: 96, align: 'center' },
+    { key: 'pic', label: 'PIC', width: 135, align: 'left' },
+    { key: 'progress', label: 'Tiến độ', width: 112, align: 'center' },
+    { key: 'range', label: 'Thời gian', width: 92, align: 'center' },
   ];
 
   const FULL_COLS = [
     { key: 'wbs', label: 'WBS', width: 52, align: 'center' },
-    { key: 'name', label: 'Hạng mục', width: 235, align: 'left' },
-    { key: 'pic', label: 'PIC', width: 140, align: 'left' },
-    { key: 'support', label: 'Phối hợp', width: 175, align: 'left' },
-    { key: 'deliverable', label: 'Sản phẩm đầu ra', width: 230, align: 'left' },
-    { key: 'priority', label: 'Ưu tiên', width: 100, align: 'center' },
-    { key: 'compartment', label: 'Cấu phần', width: 130, align: 'left' },
-    { key: 'range', label: 'Thời gian', width: 96, align: 'center' },
-    { key: 'deps', label: 'Phụ thuộc', width: 82, align: 'center' },
+    { key: 'name', label: 'Hạng mục', width: 220, align: 'left' },
+    { key: 'cauPhan', label: 'Cấu phần', width: 96, align: 'center' },
+    { key: 'maTB', label: 'Mã TB', width: 90, align: 'center' },
+    { key: 'pic', label: 'PIC', width: 135, align: 'left' },
+    { key: 'support', label: 'Phối hợp', width: 165, align: 'left' },
+    { key: 'deliverable', label: 'Sản phẩm đầu ra', width: 220, align: 'left' },
+    { key: 'priority', label: 'Ưu tiên', width: 98, align: 'center' },
+    { key: 'progress', label: 'Tiến độ', width: 116, align: 'center' },
+    { key: 'range', label: 'Thời gian', width: 92, align: 'center' },
+    { key: 'deps', label: 'Phụ thuộc', width: 80, align: 'center' },
   ];
 
   // Canonical v4 SCP MVPs & 30-day plan (approved by user for public GitHub Pages default)
@@ -243,7 +249,7 @@
       support: 'Toàn bộ các Tiểu ban',
       deliverable: 'Biên bản chốt Kế hoạch MVPs, ưu tiên 6 Block & 4 thư viện',
       notes: 'Phiên chốt trọng tâm Tuần 1 vào tối Thứ Năm: hợp nhất đồng bộ 3 cấu phần, yêu cầu 4 thư viện và kế hoạch MVPs.',
-      cauPhan: 'Chung', maTB: 'TB-TK', trangThai: 'Chưa bắt đầu', pct: 0, maXN: '',
+      cauPhan: 'Quy trình', maTB: 'TB-TK', trangThai: 'Chưa bắt đầu', pct: 0, maXN: '',
     },
     {
       wbs: '2.3', parent: '2', type: 'task', period: 'Tuần 1 · MVPs',
@@ -257,7 +263,7 @@
       support: 'Toàn bộ các Tiểu ban',
       deliverable: 'Bảng Deliverables & danh sách nhân sự bổ sung',
       notes: 'Khóa cứng phạm vi 6 Block & 4 thư viện, mở khóa đồng thời Nhóm 3 và luồng 4.1 (Lọc, nạp dữ liệu).',
-      cauPhan: 'Chung', maTB: 'TB-TK', trangThai: 'Chưa bắt đầu', pct: 0, maXN: '',
+      cauPhan: 'Quy trình', maTB: 'TB-TK', trangThai: 'Chưa bắt đầu', pct: 0, maXN: '',
     },
 
     // NHÓM 3
@@ -329,7 +335,7 @@
       support: 'Toàn bộ các Tiểu ban',
       deliverable: 'Biên bản thống nhất BRD, Master Data & Workflow',
       notes: 'Khóa toàn bộ đặc tả 6 Block & Form 4 thư viện làm chuẩn kiểm thử tổng thể cho Nhóm 4.',
-      cauPhan: 'Chung', maTB: 'TB-TK', trangThai: 'Chưa bắt đầu', pct: 0, maXN: '',
+      cauPhan: 'Quy trình', maTB: 'TB-TK', trangThai: 'Chưa bắt đầu', pct: 0, maXN: '',
     },
 
     // NHÓM 4 (DỰ KIẾN — 25 NGÀY GỐI ĐẦU)
@@ -834,6 +840,55 @@
     return { byWbs, childrenByParent };
   }
 
+  function normalizeCauPhanToken(raw) {
+    const s = String(raw == null ? '' : raw).trim().toLowerCase();
+    if (!s) return '';
+    if (s === 'quy trình' || s === 'quy trinh') return 'Quy trình';
+    if (s === 'dữ liệu' || s === 'du lieu') return 'Dữ liệu';
+    if (s === 'số hóa' || s === 'so hoa') return 'Số hóa';
+    if (s === 'chung') return 'Chung';
+    return '';
+  }
+
+  function inferTaskCauPhan(task) {
+    const t = task || {};
+    const norm = normalizeCauPhanToken(t.cauPhan);
+    if (String(t.type || '').toLowerCase() === 'phase') {
+      return norm || 'Chung';
+    }
+    if (norm && norm !== 'Chung') return norm;
+    const comp = String(t.compartment || '').trim().toLowerCase();
+    const text = `${comp} ${String(t.name || '')} ${String(t.deliverable || '')} ${String(t.pic || '')}`.toLowerCase();
+    if (comp === 'dữ liệu' || /data platform|master data|4 thư viện|lọc,\s*nạp|nhập liệu|form upload 4 thư viện|tra cứu thư viện/.test(text)) {
+      return 'Dữ liệu';
+    }
+    if (/^quy trình\b/.test(comp) || /tiểu ban g1|tiểu ban g2|tiểu ban g4|ban thư ký|chốt kế hoạch mvps|chốt phạm vi|nghiệm thu gói đặc tả|thiết kế chi tiết (?:quy hoạch|giá)/.test(text)) {
+      return 'Quy trình';
+    }
+    if (/công nghệ|số hóa|hạ tầng|kiểm thử|cổng thông tin|tích hợp|ecm|\bai\b|bpm|dashboard|anbm|dev,\s*test|demo số hóa/.test(text)) {
+      return 'Số hóa';
+    }
+    if (/dữ liệu/.test(text)) return 'Dữ liệu';
+    if (/quy trình|thư ký/.test(text)) return 'Quy trình';
+    return 'Số hóa';
+  }
+
+  function collectLeafTasks(wbs, childrenByParent, visited) {
+    const kids = childrenByParent.get(wbs) || [];
+    let out = [];
+    for (let i = 0; i < kids.length; i++) {
+      const c = kids[i];
+      if (visited.has(c.wbs)) continue;
+      visited.add(c.wbs);
+      if (c.hasChildren) {
+        out = out.concat(collectLeafTasks(c.wbs, childrenByParent, visited));
+      } else {
+        out.push(c);
+      }
+    }
+    return out;
+  }
+
   function recomputeScheduleAndValidate(data, extraWarnings) {
     const items = data.items;
     const config = data.config;
@@ -852,7 +907,7 @@
     const { childrenByParent } = buildHierarchyIndex(items);
     const allWbsSet = new Set(items.map(function (x) { return x.wbs; }));
 
-    // Pass 1: validate dependencies and resolve initial effective bounds for tasks
+    // Pass 1: validate dependencies and resolve initial effective bounds & leaf progress for tasks
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const rawDeps = Array.isArray(it.deps) ? it.deps : [];
@@ -875,10 +930,26 @@
         }
         it.effStart = s;
         it.effEnd = e;
+
+        if (!it.hasChildren) {
+          if (it.cauPhan !== undefined) {
+            const normCp = normalizeCauPhanToken(it.cauPhan);
+            if (!normCp || normCp === 'Chung') {
+              addWarn(it.wbs, 'cauphan', `WBS ${it.wbs}: Đầu việc chưa được gán Cấu phần (Quy trình / Dữ liệu / Số hóa).`);
+            }
+          }
+          const st = String(it.trangThai || 'Chưa bắt đầu').trim() || 'Chưa bắt đầu';
+          let p = Number(it.pct);
+          if (!isFinite(p)) p = 0;
+          p = Math.max(0, Math.min(100, Math.round(p)));
+          if (st === 'Hoàn thành') p = 100;
+          it.effPct = p;
+          it.effTrangThai = st;
+        }
       }
     }
 
-    // Pass 2: bottom-up rollup across summary tasks (depth >= 1) then phases (depth 0)
+    // Pass 2: bottom-up schedule & progress rollup across summary tasks (depth >= 1) then phases (depth 0)
     const containers = items
       .filter(function (it) { return it.type === 'phase' || it.hasChildren; })
       .sort(function (a, b) { return (b.depth || 0) - (a.depth || 0); });
@@ -918,6 +989,24 @@
           );
         }
       }
+
+      const progressBasis = it.type === 'phase'
+        ? collectLeafTasks(it.wbs, childrenByParent, new Set([it.wbs]))
+        : children;
+      if (progressBasis.length) {
+        const avg = Math.round(progressBasis.reduce(function (acc, c) { return acc + (Number(c.effPct) || 0); }, 0) / progressBasis.length);
+        it.effPct = avg;
+        if (progressBasis.every(function (c) { return c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Hoàn thành';
+        else if (progressBasis.every(function (c) { return c.effTrangThai === 'Tạm dừng'; })) it.effTrangThai = 'Tạm dừng';
+        else if (avg > 0 || progressBasis.some(function (c) { return c.effTrangThai === 'Đang làm' || c.effTrangThai === 'Chờ nghiệm thu' || c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Đang làm';
+        else it.effTrangThai = 'Chưa bắt đầu';
+      } else {
+        const st = String(it.trangThai || 'Chưa bắt đầu').trim() || 'Chưa bắt đầu';
+        let p = Math.max(0, Math.min(100, Math.round(Number(it.pct) || 0)));
+        if (st === 'Hoàn thành') p = 100;
+        it.effPct = p;
+        it.effTrangThai = st;
+      }
     }
 
     return { warnings, rowWarningsMap };
@@ -949,6 +1038,8 @@
     const period = filters.period || 'all';
     const picFilter = filters.picFilter || 'all';
     const priority = filters.priority || 'all';
+    const cauPhanFilter = filters.cauPhanFilter || 'all';
+    const statusFilter = filters.statusFilter || 'all';
     const activeBlock = filters.activeBlock || '';
     const collapsed = filters.collapsed || new Set();
 
@@ -956,6 +1047,11 @@
 
     function taskMatches(t) {
       if (priority !== 'all' && t.priority !== priority) return false;
+      if (cauPhanFilter !== 'all' && (t.cauPhan || 'Chung') !== cauPhanFilter) return false;
+      if (statusFilter !== 'all') {
+        const effSt = t.effTrangThai || t.trangThai || 'Chưa bắt đầu';
+        if (effSt !== statusFilter) return false;
+      }
       if (activeBlock && (!Array.isArray(t.blocks) || t.blocks.indexOf(activeBlock) < 0)) return false;
       if (picFilter !== 'all') {
         const taskUnits = splitUnits(t.pic).concat(splitUnits(t.support));
@@ -963,7 +1059,7 @@
       }
       if (q) {
         const hay = [
-          t.wbs, t.name, t.pic, t.support, t.compartment, t.layers,
+          t.wbs, t.name, t.pic, t.support, t.compartment, t.cauPhan, t.maTB, t.layers,
           (t.blocks || []).join(' '), t.deliverable, t.notes,
         ].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
@@ -979,7 +1075,12 @@
         if (visited.has(child.wbs)) continue;
         visited.add(child.wbs);
         const childSub = collectSubtree(child.wbs, visited);
-        if (taskMatches(child) || childSub.length > 0) {
+        const matched = child.hasChildren ? (childSub.length > 0 || taskMatches(child)) : taskMatches(child);
+        if (matched) {
+          // When a specific CauPhan or Status filter is active and a summary task only matched via its own fields while having NO matching children, only keep if its children matched or it has no children
+          if (child.hasChildren && (cauPhanFilter !== 'all' || statusFilter !== 'all' || q || picFilter !== 'all' || activeBlock) && childSub.length === 0) {
+            continue;
+          }
           out.push(child);
           if (!collapsed.has(child.wbs)) {
             for (let j = 0; j < childSub.length; j++) out.push(childSub[j]);
@@ -992,7 +1093,7 @@
     const phases = items.filter(function (x) { return x.type === 'phase'; });
     const result = [];
     const emitted = new Set();
-    const noTaskFilterActive = !q && priority === 'all' && picFilter === 'all' && !activeBlock;
+    const noTaskFilterActive = !q && priority === 'all' && picFilter === 'all' && cauPhanFilter === 'all' && statusFilter === 'all' && !activeBlock;
 
     for (let i = 0; i < phases.length; i++) {
       const p = phases[i];
@@ -1074,6 +1175,8 @@
     PHASE_ROW_HEIGHT,
     TASK_ROW_HEIGHT,
     VN_DOW,
+    CANONICAL_CAU_PHAN,
+    TRANG_THAI_LIST,
     DEFAULT_SIX_BLOCKS,
     COMPACT_COLS,
     FULL_COLS,
@@ -1081,6 +1184,8 @@
     createDefaultData,
     esc,
     splitUnits,
+    normalizeCauPhanToken,
+    inferTaskCauPhan,
     isValidCalendarYMD,
     parseISODate,
     toISODate,

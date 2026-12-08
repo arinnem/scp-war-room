@@ -101,3 +101,25 @@ test('NAV-4 admin bookmark #key= flow: index.html forwards hash, dashboard & gan
   assert.match(ganttHtml, /id="btnCopyAdminBookmark"/, 'gantt/index.html sync modal must include #btnCopyAdminBookmark helper');
 });
 
+test('UI-1 dashboard/index.html: renders Phase progress section, CauPhan % progress & drilldown, TieuBan pctTB column, and excludes summary tasks from KPI double-counting', () => {
+  const dashHtml = fs.readFileSync(path.join(ROOT, 'dashboard', 'index.html'), 'utf8');
+  assert.match(dashHtml, /id="phases"/, 'dashboard/index.html must include #phases progress section');
+  assert.match(dashHtml, /Is_Summary|isSummary/, 'dashboard/index.html must recognize summary tasks to avoid double-counting');
+  assert.match(dashHtml, /data-cp=/, 'Ba cấu phần cards must support click-to-filter drilldown');
+  assert.match(dashHtml, /pctTB/, 'Tiểu ban table must display pctTB progress');
+});
+
+test('UI-2 gantt/index.html & gantt-app.js: exposes CauPhan/status filters, header progress KPI, progress bar overlay, and quick-edit inputs for CauPhan, MaTB, TrangThai, and Pct_HoanThanh', () => {
+  const ganttHtml = fs.readFileSync(path.join(ROOT, 'gantt', 'index.html'), 'utf8');
+  assert.match(ganttHtml, /id="cauPhanSelect"/, 'gantt/index.html must include CauPhan filter dropdown');
+  assert.match(ganttHtml, /id="statusSelect"/, 'gantt/index.html must include TrangThai filter dropdown');
+  assert.match(ganttHtml, /id="kpiProgress"/, 'gantt/index.html must include header progress KPI pill');
+
+  const appJs = fs.readFileSync(path.join(ROOT, 'gantt', 'gantt-app.js'), 'utf8');
+  for (const fieldId of ['edCauPhan', 'edMaTB', 'edTrangThai', 'edPct', 'ntCauPhan', 'ntMaTB', 'ntTrangThai', 'ntPct']) {
+    assert.ok(appJs.includes(fieldId), `gantt-app.js quick-edit/add form must include #${fieldId}`);
+  }
+  assert.match(appJs, /task-bar-prog/, 'gantt-app.js must render progress fill overlay inside Gantt bars');
+});
+
+

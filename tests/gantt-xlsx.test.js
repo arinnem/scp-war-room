@@ -339,3 +339,62 @@ test('GX-9 importPublicSheetCsvs({ allowEmpty: true }): returns honest empty sta
   assert.throws(() => Xlsx.importPublicSheetCsvs({ ganttCsv: '<html>404</html>' }, Core, { allowEmpty: true }), /P_Gantt_Database|không có dữ liệu/i);
 });
 
+test('GX-10 exportWorkbookBuffer emits OOXML dataValidations & progress rollup formulas, and importWorkbookBuffer infers CauPhan & normalizes % decimals', async () => {
+  const data = Core.createEmptyData();
+  data.config.Default_Start_Date = '2026-12-07';
+  data.items = [
+    { wbs: '2', parent: '', type: 'phase', period: 'Nhóm 2', name: 'Nền tảng lõi', start: 1, end: 10, autoRollup: true, priority: 'Đợt', cauPhan: 'Chung', trangThai: 'Chưa bắt đầu', pct: 0, blocks: ['Giá'], deps: [] },
+    { wbs: '2.3', parent: '2', type: 'task', period: 'Nhóm 2', name: 'Tích hợp hệ sinh thái', start: 1, end: 10, autoRollup: true, priority: 'Đợt', cauPhan: 'Số hóa', trangThai: 'Chưa bắt đầu', pct: 0, blocks: ['Giá'], deps: [] },
+    { wbs: '2.3.1', parent: '2.3', type: 'task', period: 'Nhóm 2', name: 'Tích hợp ECM', start: 1, end: 5, autoRollup: false, priority: 'Cao', cauPhan: 'Số hóa', trangThai: 'Đang làm', pct: 40, blocks: ['Mua sắm'], deps: [] },
+    { wbs: '2.3.2', parent: '2.3', type: 'task', period: 'Nhóm 2', name: 'Tích hợp Data Platform', start: 1, end: 10, autoRollup: false, priority: 'Đường găng', cauPhan: 'Dữ liệu', trangThai: 'Hoàn thành', pct: 100, blocks: ['Giá'], deps: [] },
+  ];
+  Core.recomputeScheduleAndValidate(data);
+
+  const buf = await Xlsx.exportWorkbookBuffer(data, Core);
+  const entries = await Xlsx.unzipRawEntries(buf);
+  const sheet1Xml = new TextDecoder('utf-8').decode(entries['xl/worksheets/sheet1.xml']);
+  assert.match(sheet1Xml, /<dataValidations\b/, 'Gantt_Database worksheet XML must contain <dataValidations>');
+  assert.match(sheet1Xml, /Quy trình,Dữ liệu,Số hóa/, 'Gantt_Database CauPhan dropdown must be embedded in .xlsx');
+  assert.match(sheet1Xml, /Chưa bắt đầu,Đang làm,Chờ nghiệm thu,Hoàn thành,Tạm dừng/, 'Gantt_Database TrangThai dropdown must be embedded in .xlsx');
+
+  const sheet2Xml = new TextDecoder('utf-8').decode(entries['xl/worksheets/sheet2.xml']);
+  assert.match(sheet2Xml, /<dataValidations\b/, 'Weekly_Meetings worksheet XML must contain <dataValidations>');
+
+  const book = await Xlsx.readXlsxBuffer(buf);
+  const gSheet = book.sheets['Gantt_Database'];
+  // Phase (row 2) and summary task (row 3) must carry live AVERAGE rollup formulas on Pct_HoanThanh (col AA = index 26)
+  assert.match(String(gSheet.cells['AA3'].f || ''), /AVERAGE\(AA4,AA5\)/);
+  assert.match(String(gSheet.cells['AA2'].f || ''), /AVERAGE\(AA4,AA5\)/);
+
+  // Import workbook where tasks lack CauPhan and Pct_HoanThanh is string "60%" or % formatted decimal 0.5
+  const pctXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+    '<row r="1"><c r="A1" t="inlineStr"><is><t>WBS</t></is></c><c r="B1" t="inlineStr"><is><t>Row_Type</t></is></c><c r="C1" t="inlineStr"><is><t>Task_Name</t></is></c><c r="D1" t="inlineStr"><is><t>Compartment</t></is></c><c r="E1" t="inlineStr"><is><t>CauPhan</t></is></c><c r="F1" t="inlineStr"><is><t>Pct_HoanThanh</t></is></c><c r="G1" t="inlineStr"><is><t>Start_Day</t></is></c><c r="H1" t="inlineStr"><is><t>End_Day</t></is></c></row>' +
+    '<row r="2"><c r="A2" t="inlineStr"><is><t>1.1</t></is></c><c r="B2" t="inlineStr"><is><t>task</t></is></c><c r="C2" t="inlineStr"><is><t>Lọc nạp dữ liệu</t></is></c><c r="D2" t="inlineStr"><is><t>Dữ liệu</t></is></c><c r="E2" t="inlineStr"><is><t>Chung</t></is></c><c r="F2" t="inlineStr"><is><t>60%</t></is></c><c r="G2"><v>1</v></c><c r="H2"><v>3</v></c></row>' +
+    '<row r="3"><c r="A3" t="inlineStr"><is><t>1.2</t></is></c><c r="B3" t="inlineStr"><is><t>task</t></is></c><c r="C3" t="inlineStr"><is><t>Demo số hóa</t></is></c><c r="D3" t="inlineStr"><is><t>Công nghệ</t></is></c><c r="E3" t="inlineStr"><is><t></t></is></c><c r="F3" s="1"><v>0.5</v></c><c r="G3"><v>1</v></c><c r="H3"><v>2</v></c></row>' +
+    '</sheetData></worksheet>';
+  const stylesPct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<numFmts count="0"/>' +
+    '<fonts count="1"><font><sz val="10"/></font></fonts>' +
+    '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>' +
+    '<borders count="1"><border/></borders>' +
+    '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="9" fontId="0" fillId="0" borderId="0" applyNumberFormat="1"/></cellXfs>' +
+    '</styleSheet>';
+  const pctZip = await Xlsx.zipFiles({
+    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    'xl/workbook.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Gantt_Database" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+    'xl/styles.xml': stylesPct,
+    'xl/worksheets/sheet1.xml': pctXml,
+  });
+
+  const impPct = await Xlsx.importWorkbookBuffer(pctZip, Core);
+  assert.equal(impPct.items[0].cauPhan, 'Dữ liệu');
+  assert.equal(impPct.items[0].pct, 60);
+  assert.equal(impPct.items[1].cauPhan, 'Số hóa');
+  assert.equal(impPct.items[1].pct, 50);
+});
+
+

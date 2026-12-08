@@ -19,15 +19,17 @@
    - Giao diện (`.html`): `Confirm.html`, `Composer.html`, `Report.html`, `GanttImport.html`.
    - Bật **"Hiển thị tệp kê khai appsscript.json"** trong Cài đặt dự án rồi dán nội dung `appsscript.json`.
 3. Chọn hàm `setup` → **Chạy** → cấp quyền (Sheets, Forms, Drive, gửi email). Khi xong:
-   - Hệ thống tự khởi tạo đủ 5 tab Gantt từ bộ mẫu chuẩn `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx` kèm công thức Google Sheets động (`WORKDAY.INTL`, `NETWORKDAYS.INTL`, `MIN`/`MAX`, `COUNTIF`).
-   - Nếu nâng cấp từ file Google Sheet cũ, `setup()` tự xóa các tab cũ (`DauViec`, `Hop`, `LichTuan`, `NgayNghi` và `P_DauViec`, `P_Lich` ở file Public) và bổ sung `GANTT_URL` vào `CauHinh` mà không ghi đè cấu hình hiện có.
+   - Hệ thống tự khởi tạo đủ 5 tab Gantt từ bộ mẫu chuẩn `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx` kèm công thức Google Sheets động (`WORKDAY.INTL`, `NETWORKDAYS.INTL`, `MIN`/`MAX`, `COUNTIF`, và công thức gộp tiến độ `TrangThai`/`Pct_HoanThanh` 3 cấp WBS) và **khóa Data Validation dạng danh sách chọn (Dropdown)** cho mọi cột chuẩn (`Row_Type`, `CauPhan`, `Priority`, `Show_Gate_Line`, `MaTB`, `PhuTrach_MaTV`, `TrangThai`, `Pct_HoanThanh` 0–100, `NghiemThu`...).
+   - **Quy tắc gán Cấu phần (`CauPhan`):** Mỗi đầu việc (`Row_Type = task`) **bắt buộc** thuộc 1 trong 3 cấu phần `Quy trình`, `Dữ liệu`, `Số hóa` (`Chung` chỉ dùng cho dòng nhóm/giai đoạn `Row_Type = phase`). Nếu nhập thiếu hoặc `Chung` trên dòng đầu việc, hệ thống tự gợi ý theo `MaTB`/`DM_TieuBan` hoặc gắn cờ `Validation_Warning`.
+   - Nếu nâng cấp từ file Google Sheet cũ, `setup()` tự xóa các tab cũ (`DauViec`, `Hop`, `LichTuan`, `NgayNghi` và `P_DauViec`, `P_Lich` ở file Public), giữ nguyên `CauHinh`, và cài thêm trigger `onSheetEditHandler` để đồng bộ tức thì lên War Room mỗi khi sửa trực tiếp trên Sheet.
    - Nhật ký và tab `CauHinh` hiển thị link 3 Form, `DASHBOARD_URL` và `GANTT_URL` đã gắn sẵn `?sheet=<PUBLIC_SHEET_ID>`.
-   - **Xóa sạch dữ liệu Gantt/họp để nạp file Excel mới (`clearGanttData`):** Chọn menu **SCP War Room → "Xóa sạch dữ liệu Gantt (về trạng thái trống)"** (hoặc chạy hàm `clearGanttData`). Hàm này xóa toàn bộ dữ liệu trên 5 tab Gantt, `DiemDanh`, `KetLuan` và làm trống các tab Public tương ứng, **giữ nguyên** `DM_ThanhVien`, `DM_TieuBan`, `CauHinh` (gồm `GANTT_SYNC_KEY`, Form IDs, `WEB_APP_URL`), `LoaiXN` và `P_TongQuan.webAppUrl`. Trang `/gantt/?sheet=<PUBLIC_SHEET_ID>` sẽ hiển thị trạng thái trống trung thực và sẵn sàng kéo-thả file `.xlsx` mới để đồng bộ lên Google Sheet.
-   - **Thay thế sạch toàn bộ việc cũ bằng dữ liệu v4:** Nếu muốn nạp lại bộ mẫu chuẩn v4 (16 hạng mục WBS + 4 lịch họp + 6 Block trọng tâm), chọn hàm `replaceWithV4Template` → **Chạy** (hoặc dùng menu **SCP War Room → "Xóa việc cũ & nạp mẫu chuẩn v4"**). Hàm này **giữ nguyên** `DM_ThanhVien`, `DM_TieuBan`, `CauHinh`, `XacNhan`, tự làm mới dropdown Form và cập nhật file Public.
+   - **Áp dụng / khôi phục ô chọn (Dropdown):** Chọn menu **SCP War Room → "Áp dụng / khôi phục ô chọn (Dropdown)"** (hoặc hàm `menuApplyValidations`) bất cứ lúc nào nếu cần gắn lại toàn bộ Data Validation cho Sheet. Mọi thao tác `importGanttPayload` hay `clearGanttData` đều tự động bảo toàn các ô chọn này.
+   - **Xóa sạch dữ liệu Gantt/họp để nạp file Excel mới (`clearGanttData`):** Chọn menu **SCP War Room → "Xóa sạch dữ liệu Gantt (về trạng thái trống)"** (hoặc chạy hàm `clearGanttData`). Hàm này xóa toàn bộ dữ liệu trên 5 tab Gantt, `DiemDanh`, `KetLuan` và làm trống các tab Public tương ứng, **giữ nguyên** `DM_ThanhVien`, `DM_TieuBan`, `CauHinh` (gồm `GANTT_SYNC_KEY`, Form IDs, `WEB_APP_URL`), `LoaiXN`, toàn bộ quy tắc Dropdown và `P_TongQuan.webAppUrl`.
+   - **Thay thế sạch toàn bộ việc cũ bằng dữ liệu v4:** Nếu muốn nạp lại bộ mẫu chuẩn v4, chọn hàm `replaceWithV4Template` → **Chạy** (hoặc dùng menu **SCP War Room → "Xóa việc cũ & nạp mẫu chuẩn v4"**).
 4. **Triển khai → Triển khai mới → Ứng dụng web**: Thực thi với tư cách **"Tôi"**; Ai có quyền truy cập **"Bất kỳ ai"**. Bấm Triển khai.
    Mỗi lần sửa mã: **Quản lý các lần triển khai → Chỉnh sửa → Phiên bản mới** (giữ nguyên địa chỉ web).
 5. Tải lại Google Sheet → xuất hiện menu **"SCP War Room"**.
-6. Thay dữ liệu MẪU bằng dữ liệu thật trong `DM_TieuBan`, `DM_ThanhVien` (email công ty, vai trò "Trưởng tiểu ban", cột Ban Triển khai), kiểm tra cột `CauPhan`, `MaTB`, `PhuTrach_MaTV` trên `Gantt_Database` và `MaTB`, `ThanhPhan_MaTV` trên `Weekly_Meetings`.
+6. Thay dữ liệu MẪU bằng dữ liệu thật trong `DM_TieuBan`, `DM_ThanhVien` (email công ty, vai trò "Trưởng tiểu ban", cột Ban Triển khai), dùng ô chọn dropdown để gán `CauPhan` (`Quy trình` / `Dữ liệu` / `Số hóa`), `MaTB`, `PhuTrach_MaTV` trên `Gantt_Database` và `MaTB`, `ThanhPhan_MaTV` trên `Weekly_Meetings`.
    Sau đó chọn menu **SCP War Room → "Làm mới danh sách chọn trong Form"** và **"Cập nhật dashboard & Gantt ngay"**.
 7. Gửi thử: tạo một mã XN cho chính email của mình, dán vào Outlook (bản cài và bản web), kiểm tra ảnh QR hiển thị, quét bằng điện thoại.
 
@@ -35,25 +37,25 @@
 
 1. **Xuất gói Offline (từ trang `/gantt/`):**
    - Bấm **"Xuất Offline (HTML + .xlsx)"** để tải về 1 file `SCP_Gantt_Offline_YYYY-MM-DD.zip` chứa đồng thời:
-     - `SCP_Gantt_Offline_YYYY-MM-DD.html`: mở trực tiếp trên trình duyệt không cần mạng (`file://`), giữ nguyên giao diện Sun Group Warm Amber, font `SVN-Gilroy` và logo (đã nhúng base64), vẫn xem/lọc/sửa nhanh và nạp/xuất lại `.xlsx` hoặc `.zip`.
-     - `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx`: sổ làm việc Excel 5 sheet đầy đủ công thức (`Gantt_Database`, `Weekly_Meetings`, `Prioritized_Blocks_Ref`, `Config_Metadata`, `Summary_Dashboard`, định dạng ngày `yyyy-mm-dd` và hỗ trợ công thức WBS 3 cấp) để chỉnh sửa sâu trong Microsoft Excel.
-2. **Nạp ngược file `.xlsx` đã sửa offline lên Google Sheet (2 cách, đồng bộ tức thì cả Dashboard & Gantt):**
+     - `SCP_Gantt_Offline_YYYY-MM-DD.html`: mở trực tiếp trên trình duyệt không cần mạng (`file://`), giữ nguyên giao diện Sun Group Warm Amber, font `SVN-Gilroy` và logo (đã nhúng base64), vẫn xem/lọc theo Cấu phần/Trạng thái, chỉnh sửa nhanh tiến độ `%` và nạp/xuất lại `.xlsx` hoặc `.zip`.
+     - `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx`: sổ làm việc Excel 5 sheet đầy đủ công thức (`Gantt_Database`, `Weekly_Meetings`, `Prioritized_Blocks_Ref`, `Config_Metadata`, `Summary_Dashboard`), định dạng ngày `yyyy-mm-dd`, hỗ trợ công thức WBS 3 cấp và gắn sẵn **Data Validation dropdown** ngay trong file Excel.
+2. **Nạp ngược file `.xlsx` hoặc sửa trực tiếp trên `/gantt/` lên Google Sheet:**
    - **Cách A — Trực tiếp ngay trên trang `/gantt/` của War Room (khuyên dùng):**
-     - Mở `/gantt/?sheet=<PUBLIC_SHEET_ID>` → bấm **"Nạp .xlsx"** (hoặc kéo-thả file `.xlsx` mới vào trang — hoạt động cả khi Google Sheet đang trống; hoặc chỉnh sửa trực tiếp trên Gantt rồi bấm **"↑ Lưu lên Google Sheet"**).
-     - Hộp thoại **Đồng bộ dữ liệu lên Google Sheet War Room** mở tự động → nhập mã bí mật `GANTT_SYNC_KEY` (lấy trong tab `CauHinh` của file Google Sheet chính — chỉ lưu tạm trong phiên tab trình duyệt, không lưu `localStorage` và không công khai) → bấm **"Đồng bộ lên Google Sheet"**.
-     - **Tự đồng bộ không cần nhập lại mã (Link Bookmark quản trị riêng):** Bấm **"Chép link Bookmark tự đồng bộ"** trong hộp thoại đồng bộ (hoặc lưu dấu trang riêng dạng `https://arinnem.github.io/scp-war-room/?sheet=<PUBLIC_SHEET_ID>#key=<GANTT_SYNC_KEY>`). Khi mở từ Bookmark này, trình duyệt tự nạp mã vào `sessionStorage`, **xóa ngay `#key=...` khỏi thanh địa chỉ** để tránh lộ khi chia sẻ màn hình, và mỗi lần kéo-thả/chọn file `.xlsx` trên `/gantt/` sẽ tự đồng bộ thẳng lên Google Sheet không hỏi lại mã. **Không chia sẻ link Bookmark này công khai** (người xem thường vẫn dùng link không có `#key=...`).
+     - Mở `/gantt/?sheet=<PUBLIC_SHEET_ID>` → bấm **"Nạp .xlsx"** (hoặc kéo-thả file `.xlsx` mới vào trang; hoặc bấm vào một đầu việc → **Chỉnh sửa nhanh** `CauPhan`, `MaTB`, `TrangThai`, `Pct_HoanThanh` rồi bấm **"↑ Lưu lên Google Sheet"**).
+     - Hộp thoại **Đồng bộ dữ liệu lên Google Sheet War Room** mở tự động → nhập mã bí mật `GANTT_SYNC_KEY` → bấm **"Đồng bộ lên Google Sheet"**.
+     - **Tự đồng bộ không cần nhập lại mã (Link Bookmark quản trị riêng):** Bấm **"Chép link Bookmark tự đồng bộ"** trong hộp thoại đồng bộ (hoặc lưu dấu trang riêng dạng `https://arinnem.github.io/scp-war-room/?sheet=<PUBLIC_SHEET_ID>#key=<GANTT_SYNC_KEY>`). Khi mở từ Bookmark này, trình duyệt tự nạp mã vào `sessionStorage`, **xóa ngay `#key=...` khỏi thanh địa chỉ** để tránh lộ khi chia sẻ màn hình, và mỗi lần kéo-thả/chọn file `.xlsx` trên `/gantt/` sẽ tự đồng bộ thẳng lên Google Sheet không hỏi lại mã.
      - Yêu cầu điều kiện một lần duy nhất: đã cập nhật `Code.gs`/`Setup.gs` và **Triển khai Ứng dụng web** (Thực thi: Tôi; Ai có quyền truy cập: Bất kỳ ai), sau đó chạy **"Cập nhật dashboard & Gantt ngay"** để `P_TongQuan` có `webAppUrl`.
    - **Cách B — Từ sidebar ngay trong Google Sheet:**
      - Mở Google Sheet **"SCP War Room"** → menu **SCP War Room → "Nạp file .xlsx Gantt offline"** (mở sidebar bên phải).
      - Chọn hoặc kéo-thả file `.xlsx` đã chỉnh sửa → kiểm tra bản xem trước số hạng mục/lịch họp/block → bấm **"Nạp vào Google Sheet & Cập nhật Public"**.
-   - **Chuẩn hóa ngày & WBS 3 cấp khi nạp Excel:** Bộ nạp ở cả Cách A và Cách B tự phân tích toàn bộ ô ngày trong sổ tính để nhận diện chính xác `yyyy-mm-dd`, `dd/mm/yyyy`, `mm/dd/yyyy` và ô ngày OOXML `t="d"`, tự sửa các ô bị đảo tháng↔ngày do locale US (tránh nhầm tháng 12 thành ngày 12), không trộn dữ liệu mẫu nếu thiếu các tab phụ, hỗ trợ đầu việc con 3 cấp (`2` → `2.3` → `2.3.1`), và ghi thống nhất chuẩn `yyyy-mm-dd` vào Google Sheets & `Summary_Dashboard`.
-   - Cả 2 cách đều dùng chung hàm `importGanttPayload`: ghi lại 5 tab Gantt kèm công thức động, **tự giữ nguyên** các cột vận hành hiện có (`TrangThai`, `Pct_HoanThanh`, `Link_SanPham`, `PhuTrach_MaTV`, `Ngay_HoanThanh`, `NghiemThu`, `MaXN`) theo đúng khóa `WBS` / `MaHop` (trừ khi bạn tích chọn ghi đè trạng thái), làm mới danh sách Form và tự cập nhật file `"SCP War Room – Public"` ngay lập tức.
+   - **Chuẩn hóa ngày, tiến độ % & WBS 3 cấp khi nạp Excel:** Bộ nạp tự phân tích toàn bộ ô ngày (`yyyy-mm-dd`, `dd/mm/yyyy`, `mm/dd/yyyy`, OOXML `t="d"`), chuẩn hóa giá trị `%` trong Excel (`0.5` định dạng `%` → `50`), tự gán/chuẩn hóa `CauPhan` (không để đầu việc bị `Chung`), hỗ trợ đầu việc con 3 cấp (`2` → `2.3` → `2.3.1`), tự giữ/khôi phục dropdown và ghi thống nhất chuẩn `yyyy-mm-dd`.
+   - Cả 2 cách đều dùng chung hàm `importGanttPayload`: ghi lại 5 tab Gantt kèm công thức động, **tự giữ nguyên** các cột vận hành hiện có (`TrangThai`, `Pct_HoanThanh`, `Link_SanPham`, `PhuTrach_MaTV`, `Ngay_HoanThanh`, `NghiemThu`, `MaXN`) theo đúng khóa `WBS` / `MaHop` (trừ khi tích chọn ghi đè trạng thái — khi sửa tiến độ trên `/gantt/` hệ thống tự gợi ý tích sẵn ô này), làm mới danh sách Form và tự cập nhật file `"SCP War Room – Public"` ngay lập tức.
 
 ## 4. Nhịp vận hành
 
 | Khi nào | Ai | Làm gì |
 |---|---|---|
-| Trước 16:30 hằng ngày | Từng thành viên | Gửi Form "Cập nhật công việc hằng ngày" (ghi trực tiếp vào `Gantt_Database`) |
+| Hằng ngày / ngay khi cập nhật tiến độ | Từng thành viên / PM | Gửi Form "Cập nhật công việc hằng ngày" hoặc sửa trực tiếp `TrangThai` / `Pct_HoanThanh` trên Google Sheet (trigger `onEdit` tự đồng bộ % ↔ Trạng thái, gộp WBS 3 cấp và đẩy ra Dashboard/Gantt ngay) hoặc sửa trên `/gantt/` |
 | Trong 24 giờ sau họp | Thư ký tiểu ban | Gửi Form "Biên bản: điểm danh và kết luận cuộc họp" (cập nhật `Weekly_Meetings`, `DiemDanh`, `KetLuan`, `XacNhan`) |
 | Hằng ngày, trước 17:00 | Tổ Thư ký | Menu → Soạn email xác nhận: gửi email mới và email nhắc từ Outlook, bấm "Đã gửi từ Outlook" |
 | 17:30 hằng ngày | Tổ Thư ký | Menu → Soạn Tin nhanh hôm nay → gửi toàn ban |
@@ -61,7 +63,7 @@
 | 15:00 thứ Sáu | Hệ thống | Tự tính điểm đóng góp tuần vào file Đóng góp (trạng thái Chờ duyệt) |
 | Trước 17:00 thứ Sáu | Tổ Thư ký | Gửi Lịch tuần tới (toàn ban), Bản tin tuần (toàn ban), Báo cáo tuần (chỉ Ban Triển khai) |
 | Thứ Sáu – thứ Hai | Tiểu ban Thanh tra & KSRR | Duyệt "Đóng góp thêm", ghi nhận xét, đổi Trạng thái duyệt thành "Đã duyệt" |
-| Mỗi giờ | Hệ thống | Quét quá hạn SLA, cập nhật file Public cho cả Dashboard và Gantt |
+| Tức thì khi sửa Sheet & mỗi giờ | Hệ thống | `onSheetEditHandler` đồng bộ ngay thay đổi tiến độ/cấu phần ra Public; lịch hằng giờ quét quá hạn SLA và làm mới toàn bộ file Public |
 
 ## 5. Cơ chế xác nhận
 

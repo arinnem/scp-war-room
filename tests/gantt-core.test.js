@@ -320,3 +320,52 @@ test('GC-8 3-level WBS hierarchy: renders sub-tasks under parent tasks, supports
   assert.deepEqual(filtered.map((x) => x.wbs), ['2', '2.3', '2.3.1']);
 });
 
+test('GC-9 3-level progress rollup, CauPhan enforcement & filtering, and progress/CauPhan columns', () => {
+  // 1. Canonical v4 tasks must never use 'Chung'
+  const def = Core.createDefaultData();
+  for (const it of def.items.filter((x) => x.type === 'task')) {
+    assert.ok(['Quy trình', 'Dữ liệu', 'Số hóa'].includes(it.cauPhan), `Default task ${it.wbs} must belong to one of 3 CauPhan, got "${it.cauPhan}"`);
+  }
+
+  // 2. Columns in COMPACT_COLS and FULL_COLS must expose cauPhan and progress
+  assert.ok(Core.COMPACT_COLS.some((c) => c.key === 'cauPhan'), 'COMPACT_COLS must include cauPhan');
+  assert.ok(Core.COMPACT_COLS.some((c) => c.key === 'progress'), 'COMPACT_COLS must include progress');
+  assert.ok(Core.FULL_COLS.some((c) => c.key === 'cauPhan'), 'FULL_COLS must include cauPhan');
+  assert.ok(Core.FULL_COLS.some((c) => c.key === 'progress'), 'FULL_COLS must include progress');
+
+  // 3. inferTaskCauPhan maps blank/'Chung' tasks accurately and never returns 'Chung' for tasks
+  assert.equal(Core.inferTaskCauPhan({ type: 'task', name: 'Lọc, nạp dữ liệu 4 thư viện', compartment: 'Dữ liệu', cauPhan: '' }), 'Dữ liệu');
+  assert.equal(Core.inferTaskCauPhan({ type: 'task', name: 'Thiết kế chi tiết Quy hoạch', compartment: 'Quy trình & Dữ liệu', pic: 'Tiểu Ban G1, G2', cauPhan: 'Chung' }), 'Quy trình');
+  assert.equal(Core.inferTaskCauPhan({ type: 'task', name: 'Thiết lập ANBM', compartment: 'Công nghệ & Kiểm thử', pic: 'Tiểu ban Số hóa', cauPhan: '' }), 'Số hóa');
+
+  // 4. Bottom-up progress rollup + missing CauPhan warning + filtering by cauPhanFilter & statusFilter
+  const data = Core.createEmptyData();
+  data.config.Default_Start_Date = '2026-12-07';
+  data.items = [
+    { wbs: '2', parent: '', type: 'phase', period: 'Nhóm 2', name: 'Nền tảng lõi', start: 1, end: 10, autoRollup: true, priority: 'Đợt', cauPhan: 'Chung', trangThai: 'Chưa bắt đầu', pct: 0 },
+    { wbs: '2.3', parent: '2', type: 'task', period: 'Nhóm 2', name: 'Tích hợp hệ sinh thái', start: 1, end: 10, autoRollup: true, priority: 'Đợt', cauPhan: 'Số hóa', trangThai: 'Chưa bắt đầu', pct: 0 },
+    { wbs: '2.3.1', parent: '2.3', type: 'task', period: 'Nhóm 2', name: 'Tích hợp ECM', start: 1, end: 5, autoRollup: false, priority: 'Cao', cauPhan: 'Số hóa', trangThai: 'Đang làm', pct: 40 },
+    { wbs: '2.3.2', parent: '2.3', type: 'task', period: 'Nhóm 2', name: 'Tích hợp Data Platform', start: 1, end: 10, autoRollup: false, priority: 'Đường găng', cauPhan: 'Dữ liệu', trangThai: 'Hoàn thành', pct: 100 },
+    { wbs: '2.5', parent: '2', type: 'task', period: 'Nhóm 2', name: 'Thiếu cấu phần', start: 2, end: 8, autoRollup: false, priority: 'Cao', cauPhan: '', trangThai: 'Chưa bắt đầu', pct: 0 },
+  ];
+
+  const res = Core.recomputeScheduleAndValidate(data);
+  const byWbs = Object.fromEntries(data.items.map((x) => [x.wbs, x]));
+  assert.equal(byWbs['2.3'].effPct, 70);
+  assert.equal(byWbs['2.3'].effTrangThai, 'Đang làm');
+  assert.equal(byWbs['2'].effPct, 47); // avg(40, 100, 0) = 46.67 -> 47
+  assert.equal(byWbs['2'].effTrangThai, 'Đang làm');
+  assert.ok(res.warnings.some((w) => w.wbs === '2.5' && w.type === 'cauphan'), 'Missing CauPhan on leaf task must emit cauphan warning');
+
+  const dataOnly = Core.getVisibleRows(data.items, {
+    search: '', period: 'all', picFilter: 'all', priority: 'all', cauPhanFilter: 'Dữ liệu', statusFilter: 'all', activeBlock: '', collapsed: new Set(),
+  });
+  assert.deepEqual(dataOnly.map((x) => x.wbs), ['2', '2.3', '2.3.2']);
+
+  const doingOnly = Core.getVisibleRows(data.items, {
+    search: '', period: 'all', picFilter: 'all', priority: 'all', cauPhanFilter: 'all', statusFilter: 'Đang làm', activeBlock: '', collapsed: new Set(),
+  });
+  assert.deepEqual(doingOnly.map((x) => x.wbs), ['2', '2.3', '2.3.1']);
+});
+
+
