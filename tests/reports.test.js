@@ -72,3 +72,19 @@ test('AC-14 người nhận: toàn ban = thành viên đang hoạt động; BTK 
     assert.equal(m.cc, 'scp.hub@sungroup.com.vn');
   assert.throws(() => R.baoCaoBTK({ ...DATA, thanhVien: [] }, NOW), /Ban Triển khai/);
 });
+
+test('AC-15 báo cáo tuần không đếm trùng đầu việc tổng hợp (isSummary) trong thống kê cấu phần & tiểu ban', () => {
+  const d3 = {
+    ...DATA,
+    dauViec: [
+      { ma: '2.3', ten: 'Tích hợp hệ sinh thái', cauPhan: 'Số hóa', maTB: 'TB-SH', han: at('2026-12-10T17:00:00+07:00'), trangThai: 'Đang làm', pct: 50, isSummary: true },
+      { ma: '2.3.1', ten: 'Tích hợp ECM', cauPhan: 'Số hóa', maTB: 'TB-SH', han: at('2026-12-10T17:00:00+07:00'), trangThai: 'Hoàn thành', pct: 100, xongLuc: at('2026-11-26T10:00:00+07:00'), isSummary: false },
+      { ma: '2.3.2', ten: 'Tích hợp Data Platform', cauPhan: 'Dữ liệu', maTB: 'TB-SH', han: at('2026-12-10T17:00:00+07:00'), trangThai: 'Chưa bắt đầu', pct: 0, isSummary: false },
+    ],
+  };
+  const m = R.banTinTuan(d3, NOW);
+  // Summary task 2.3 must NOT be counted as a 3rd task under Số hóa or TB-SH (Số hóa has 1 task, Dữ liệu has 1 task, TB-SH has 2 tasks)
+  assert.match(m.html, /Số hóa<\/td><td[^>]*>1<\/td><td[^>]*>1<\/td><td[^>]*>100%/);
+  assert.match(m.html, /Tiểu ban Số hóa<\/td><td[^>]*>2<\/td><td[^>]*>1<\/td>/);
+});
+

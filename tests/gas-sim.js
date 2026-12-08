@@ -48,17 +48,45 @@ class Range {
     fs.forEach((row, i) => row.forEach((f, j) => this.sh.putFormula(this.r + i, this.c + j, f))); return this;
   }
   getRow() { return this.r; }
+  getColumn() { return this.c; }
   getSheet() { return this.sh; }
+  getDataValidation() { return this.sh.getValidation(this.r, this.c); }
+  setDataValidation(rule) {
+    for (let i = 0; i < this.nr; i++) {
+      for (let j = 0; j < this.nc; j++) this.sh.putValidation(this.r + i, this.c + j, rule || null);
+    }
+    return this;
+  }
+  getNumberFormat() { return this.sh.getNumFmt(this.r, this.c); }
+  getNumberFormats() {
+    const out = [];
+    for (let i = 0; i < this.nr; i++) {
+      const row = [];
+      for (let j = 0; j < this.nc; j++) row.push(this.sh.getNumFmt(this.r + i, this.c + j));
+      out.push(row);
+    }
+    return out;
+  }
+  setNumberFormat(fmtStr) {
+    for (let i = 0; i < this.nr; i++) {
+      for (let j = 0; j < this.nc; j++) this.sh.putNumFmt(this.r + i, this.c + j, fmtStr || '');
+    }
+    return this;
+  }
 }
-['setFontWeight', 'setBackground', 'setWrap', 'setNumberFormat', 'setDataValidation', 'setFontColor', 'setFontSize', 'setHorizontalAlignment'].forEach((m) => {
+['setFontWeight', 'setBackground', 'setWrap', 'setFontColor', 'setFontSize', 'setHorizontalAlignment'].forEach((m) => {
   Range.prototype[m] = function () { return this; };
 });
 
 let SID = 1;
 class Sheet {
-  constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; this.formulas = []; this.id = SID++; }
+  constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; this.formulas = []; this.validations = []; this.numFmts = []; this.id = SID++; }
   get(r, c) { const row = this.rows[r - 1]; const v = row ? row[c - 1] : undefined; return v === undefined || v === null ? '' : v; }
   getFormula(r, c) { const row = this.formulas[r - 1]; const f = row ? row[c - 1] : undefined; return f || ''; }
+  getValidation(r, c) { const row = this.validations[r - 1]; return (row ? row[c - 1] : null) || null; }
+  putValidation(r, c, rule) { while (this.validations.length < r) this.validations.push([]); this.validations[r - 1][c - 1] = rule; }
+  getNumFmt(r, c) { const row = this.numFmts[r - 1]; return (row ? row[c - 1] : '') || ''; }
+  putNumFmt(r, c, fmtStr) { while (this.numFmts.length < r) this.numFmts.push([]); this.numFmts[r - 1][c - 1] = fmtStr; }
   put(r, c, x) {
     while (this.rows.length < r) this.rows.push([]);
     this.rows[r - 1][c - 1] = x;
@@ -80,9 +108,14 @@ class Sheet {
   getSheetId() { return this.id; }
   getLastRow() { for (let i = this.rows.length; i > 0; i--) if ((this.rows[i - 1] || []).some((x) => x !== '' && x !== undefined && x !== null)) return i; return 0; }
   getLastColumn() { return Math.max(0, ...this.rows.map((r) => r.length)); }
-  getRange(r, c, nr, nc) { return new Range(this, r, c, nr, nc); }
-  deleteRow(r) { this.rows.splice(r - 1, 1); if (this.formulas[r - 1]) this.formulas.splice(r - 1, 1); }
-  clear() { this.rows = []; this.formulas = []; return this; }
+  getRange(r, c, nr = 1, nc = 1) { return new Range(this, r, c, nr, nc); }
+  deleteRow(r) {
+    this.rows.splice(r - 1, 1);
+    if (this.formulas[r - 1]) this.formulas.splice(r - 1, 1);
+    if (this.validations[r - 1]) this.validations.splice(r - 1, 1);
+    if (this.numFmts[r - 1]) this.numFmts.splice(r - 1, 1);
+  }
+  clear() { this.rows = []; this.formulas = []; this.validations = []; this.numFmts = []; return this; }
   setFrozenRows() { return this; }
   getActiveRange() { return new Range(this, this.ss.activeRow || 2, 1); }
   table() { const [h, ...rest] = this.rows; if (!h) return []; return rest.filter((r) => r && r.some((x) => x !== '' && x != null)).map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? '' : r[i]]))); }
@@ -108,7 +141,21 @@ function load(opts = {}) {
   const files = {}; const mails = []; const triggers = []; const forms = [];
   const main = new SS('SCP War Room');
   const ui = opts.ui || { alerts: [], sidebars: [], alert(m) { this.alerts.push(m); }, showSidebar(o) { this.sidebars.push(o); } };
-  const builder = () => { const b = { requireValueInList: () => b, setAllowInvalid: () => b, build: () => ({}) }; return b; };
+  const builder = () => {
+    const rule = { kind: '', values: null, range: null, min: null, max: null, allowInvalid: true, showDropdown: true };
+    const b = {
+      requireValueInList: (vals, showDrop = true) => { rule.kind = 'VALUE_IN_LIST'; rule.values = vals.slice(); rule.showDropdown = !!showDrop; return b; },
+      requireValueInRange: (rng, showDrop = true) => { rule.kind = 'VALUE_IN_RANGE'; rule.range = `${rng.getSheet().getName()}!R${rng.r}C${rng.c}:R${rng.r + rng.nr - 1}C${rng.c + rng.nc - 1}`; rule.showDropdown = !!showDrop; return b; },
+      requireNumberBetween: (mn, mx) => { rule.kind = 'NUMBER_BETWEEN'; rule.min = mn; rule.max = mx; return b; },
+      setAllowInvalid: (allow) => { rule.allowInvalid = !!allow; return b; },
+      build: () => Object.assign({}, rule, {
+        getCriteriaType: () => rule.kind,
+        getCriteriaValues: () => rule.kind === 'VALUE_IN_LIST' ? [rule.values] : rule.kind === 'NUMBER_BETWEEN' ? [rule.min, rule.max] : [rule.range],
+        getAllowInvalid: () => rule.allowInvalid,
+      }),
+    };
+    return b;
+  };
   const SpreadsheetApp = {
     getActive: () => main,
     create: (n) => { const s = new SS(n); files[s.id] = s; return s; },

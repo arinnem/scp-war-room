@@ -172,19 +172,133 @@ var Core = (function () {
     return 'Đã xác nhận đủ';
   }
 
+  var CANONICAL_CAU_PHAN = ['Quy trình', 'Dữ liệu', 'Số hóa'];
+
+  function normalizeCauPhanToken(raw) {
+    var s = String(raw == null ? '' : raw).trim().toLowerCase();
+    if (!s) return '';
+    if (s === 'quy trình' || s === 'quy trinh') return 'Quy trình';
+    if (s === 'dữ liệu' || s === 'du lieu') return 'Dữ liệu';
+    if (s === 'số hóa' || s === 'so hoa') return 'Số hóa';
+    if (s === 'chung') return 'Chung';
+    return '';
+  }
+
+  function inferTaskCauPhan(task, tbMap) {
+    var t = task || {};
+    var norm = normalizeCauPhanToken(t.cauPhan);
+    if (String(t.type || '').toLowerCase() === 'phase') {
+      return norm || 'Chung';
+    }
+    if (norm && norm !== 'Chung') return norm;
+    var maTB = String(t.maTB || '').trim();
+    if (maTB && tbMap && tbMap[maTB]) {
+      var tbCp = normalizeCauPhanToken(tbMap[maTB]);
+      if (tbCp && tbCp !== 'Chung') return tbCp;
+    }
+    var comp = String(t.compartment || '').trim().toLowerCase();
+    var text = (comp + ' ' + String(t.name || '') + ' ' + String(t.deliverable || '') + ' ' + String(t.pic || '')).toLowerCase();
+    if (comp === 'dữ liệu' || /data platform|master data|4 thư viện|lọc,\s*nạp|nhập liệu|form upload 4 thư viện|tra cứu thư viện/.test(text)) {
+      return 'Dữ liệu';
+    }
+    if (/^quy trình\b/.test(comp) || /tiểu ban g1|tiểu ban g2|tiểu ban g4|ban thư ký|chốt kế hoạch mvps|chốt phạm vi|nghiệm thu gói đặc tả|thiết kế chi tiết (?:quy hoạch|giá)/.test(text)) {
+      return 'Quy trình';
+    }
+    if (/công nghệ|số hóa|hạ tầng|kiểm thử|cổng thông tin|tích hợp|ecm|\bai\b|bpm|dashboard|anbm|dev,\s*test|demo số hóa/.test(text)) {
+      return 'Số hóa';
+    }
+    if (/dữ liệu/.test(text)) return 'Dữ liệu';
+    if (/quy trình|thư ký/.test(text)) return 'Quy trình';
+    return 'Số hóa';
+  }
+
+  function rollupHierarchyProgress(items) {
+    var list = items || [];
+    var byWbs = {}, childrenByParent = {};
+    list.forEach(function (it) { if (it && it.wbs) byWbs[it.wbs] = it; });
+    list.forEach(function (it) {
+      if (!it || !it.wbs) return;
+      if (it.type !== 'phase' && it.parent && byWbs[it.parent] && it.parent !== it.wbs) {
+        if (!childrenByParent[it.parent]) childrenByParent[it.parent] = [];
+        childrenByParent[it.parent].push(it);
+      }
+    });
+    function calcDepth(it) {
+      if (it.type === 'phase') return 0;
+      var d = 0, cur = it, seen = {};
+      seen[it.wbs] = true;
+      while (cur && cur.parent && byWbs[cur.parent] && !seen[cur.parent]) {
+        seen[cur.parent] = true;
+        d += 1;
+        cur = byWbs[cur.parent];
+      }
+      return d;
+    }
+    list.forEach(function (it) {
+      var kids = childrenByParent[it.wbs] || [];
+      it._depth = calcDepth(it);
+      it._hasChildren = kids.length > 0;
+      if (it.type !== 'phase' && !it._hasChildren) {
+        var st = String(it.trangThai || 'Chưa bắt đầu').trim() || 'Chưa bắt đầu';
+        var p = Number(it.pct);
+        if (!isFinite(p)) p = 0;
+        p = Math.max(0, Math.min(100, Math.round(p)));
+        if (st === 'Hoàn thành') p = 100;
+        it.effPct = p;
+        it.effTrangThai = st;
+      }
+    });
+    var containers = list.filter(function (it) { return it.type === 'phase' || it._hasChildren; })
+      .sort(function (a, b) { return b._depth - a._depth; });
+    function collectLeafTasks(wbs, seen) {
+      var kids = childrenByParent[wbs] || [], out = [];
+      kids.forEach(function (c) {
+        if (seen[c.wbs]) return;
+        seen[c.wbs] = true;
+        if (c._hasChildren) out = out.concat(collectLeafTasks(c.wbs, seen));
+        else out.push(c);
+      });
+      return out;
+    }
+    containers.forEach(function (it) {
+      var basis = it.type === 'phase' ? collectLeafTasks(it.wbs, {}) : (childrenByParent[it.wbs] || []);
+      if (!basis.length) {
+        var st = String(it.trangThai || 'Chưa bắt đầu').trim() || 'Chưa bắt đầu';
+        var p = Math.max(0, Math.min(100, Math.round(Number(it.pct) || 0)));
+        if (st === 'Hoàn thành') p = 100;
+        it.effPct = p;
+        it.effTrangThai = st;
+        return;
+      }
+      var avg = Math.round(basis.reduce(function (a, c) { return a + (Number(c.effPct) || 0); }, 0) / basis.length);
+      it.effPct = avg;
+      if (basis.every(function (c) { return c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Hoàn thành';
+      else if (basis.every(function (c) { return c.effTrangThai === 'Tạm dừng'; })) it.effTrangThai = 'Tạm dừng';
+      else if (avg > 0 || basis.some(function (c) { return c.effTrangThai === 'Đang làm' || c.effTrangThai === 'Chờ nghiệm thu' || c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Đang làm';
+      else it.effTrangThai = 'Chưa bắt đầu';
+    });
+    return list;
+  }
+
   /** Dữ liệu cho dashboard công khai: chỉ theo tiểu ban / đầu việc, không token, email, tên người. */
   function publicSnapshot(d, now) {
     var today = ymdOf(now);
     var lim = ymdFromUtcMs(parseYmd(today) + 14 * 86400000);
     var tbName = {};
     (d.tieuBan || []).forEach(function (t) { tbName[t.ma] = t.ten; });
-    var dauViec = (d.dauViec || []).map(function (v) {
+    var rawDv = d.dauViec || [];
+    var hasChild = {};
+    rawDv.forEach(function (v) { if (v.parent) hasChild[String(v.parent)] = true; });
+    var dauViec = rawDv.map(function (v) {
+      var isSum = Boolean(v.isSummary || hasChild[String(v.ma)]);
       var xong = v.trangThai === 'Hoàn thành';
       var qh = !xong && v.han && now.getTime() > new Date(v.han).getTime();
       return { ma: v.ma, ten: v.ten, cauPhan: v.cauPhan, maTB: v.maTB, tieuBan: tbName[v.maTB] || v.maTB,
         han: v.han ? formatShort(v.han).slice(6) : '', trangThai: v.trangThai, pct: Number(v.pct) || (xong ? 100 : 0),
-        quaHan: qh ? 'Có' : 'Không', maXN: v.maXN || '' };
+        quaHan: qh ? 'Có' : 'Không', maXN: v.maXN || '', isSummary: isSum };
     });
+    var leafDv = dauViec.filter(function (v) { return !v.isSummary; });
+    var tongTienDo = leafDv.length ? Math.round(leafDv.reduce(function (a, v) { return a + (Number(v.pct) || 0); }, 0) / leafDv.length) : 0;
     var groups = {}, order = [];
     (d.xacNhan || []).forEach(function (x) { if (!groups[x.ma]) { groups[x.ma] = []; order.push(x.ma); } groups[x.ma].push(x); });
     var xacNhan = [];
@@ -201,7 +315,7 @@ var Core = (function () {
       .sort(function (a, b) { return (a.ngay + a.gio) < (b.ngay + b.gio) ? -1 : 1; })
       .map(function (l) { return { ngay: l.ngay, gio: l.gio, noiDung: l.noiDung, maTB: l.maTB, tieuBan: tbName[l.maTB] || l.maTB, loai: l.loai, diaDiem: l.diaDiem || '' }; });
     var tieuBan = (d.tieuBan || []).map(function (t) {
-      var dv = dauViec.filter(function (v) { return v.maTB === t.ma; });
+      var dv = leafDv.filter(function (v) { return v.maTB === t.ma; });
       var dd = (d.diemDanhTB || []).filter(function (x) { return x.maTB === t.ma && x.tinhTrang in DIEM_DANH; });
       return { ma: t.ma, ten: t.ten, cauPhan: t.cauPhan || '', soDV: dv.length,
         hoanThanh: dv.filter(function (v) { return v.trangThai === 'Hoàn thành'; }).length,
@@ -210,7 +324,7 @@ var Core = (function () {
         xnCho: (d.xacNhan || []).filter(function (x) { return x.maTB === t.ma && (x.trangThai === ST.CHO || x.trangThai === ST.CHUA_GUI); }).length,
         tyLeDuHop: dd.length ? r1(100 * dd.reduce(function (a, x) { return a + DIEM_DANH[x.tinhTrang]; }, 0) / dd.length) : '' };
     });
-    return { tongQuan: { capNhatLuc: formatVN(now) }, dauViec: dauViec, xacNhan: xacNhan, lich: lich, tieuBan: tieuBan };
+    return { tongQuan: { capNhatLuc: formatVN(now), tongTienDo: tongTienDo }, dauViec: dauViec, xacNhan: xacNhan, lich: lich, tieuBan: tieuBan };
   }
 
   function nextXnCode(codes, year) {
@@ -227,9 +341,10 @@ var Core = (function () {
     return s;
   }
 
-  return { ST: ST, KENH_SLA: KENH_SLA, ymdOf: ymdOf, isWorkingDay: isWorkingDay, addWorkingDays: addWorkingDays,
+  return { ST: ST, KENH_SLA: KENH_SLA, CANONICAL_CAU_PHAN: CANONICAL_CAU_PHAN, ymdOf: ymdOf, isWorkingDay: isWorkingDay, addWorkingDays: addWorkingDays,
     subWorkingDays: subWorkingDays, atLocal: atLocal, computeDeadline: computeDeadline, formatVN: formatVN, formatShort: formatShort,
     sweep: sweep, reminderDue: reminderDue, buildEmail: buildEmail, scoreMember: scoreMember, publicSnapshot: publicSnapshot,
-    nextXnCode: nextXnCode, newToken: newToken, esc: esc, xnTinhTrang: xnTinhTrang };
+    nextXnCode: nextXnCode, newToken: newToken, esc: esc, xnTinhTrang: xnTinhTrang,
+    normalizeCauPhanToken: normalizeCauPhanToken, inferTaskCauPhan: inferTaskCauPhan, rollupHierarchyProgress: rollupHierarchyProgress };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

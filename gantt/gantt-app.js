@@ -80,11 +80,18 @@
 
     const capturedBookmarkKey = captureAdminHashKey();
 
+    const DEFAULT_TB_CODES = [
+      'TB-BTK', 'TB-CHDT', 'TB-CBDT', 'TB-PDDT', 'TB-KHTDDA', 'TB-DTMS',
+      'TB-KSTCTT', 'TB-QTNT', 'TB-BGVH', 'TB-TT', 'TB-TK', 'TB-QT', 'TB-CNXDTK', 'TB-CNSH'
+    ];
+
     const state = {
       search: '',
       period: 'all',
       picFilter: 'all',
       priority: 'all',
+      cauPhanFilter: 'all',
+      statusFilter: 'all',
       activeBlock: '',
       tableMode: 'compact',
       zoom: 'fit',
@@ -106,7 +113,70 @@
       webAppUrl: '',
       pendingSyncLabel: '',
       hasAdminKey: Boolean(capturedBookmarkKey || readSessionValue(SYNC_KEY_SESSION)),
+      hasProgressEdits: false,
+      tieuBanList: [],
     };
+
+    function renderCauPhanPill(cp, isTask) {
+      const val = String(cp || '').trim();
+      if (!val || (isTask && val === 'Chung')) {
+        return `<span class="cp-pill cp-miss" title="Cần gán Quy trình / Dữ liệu / Số hóa">⚠ ${esc(val || 'Chưa gán')}</span>`;
+      }
+      const cls = val === 'Quy trình' ? 'cp-qt'
+        : (val === 'Dữ liệu' ? 'cp-dl'
+          : (val === 'Số hóa' ? 'cp-sh' : 'cp-chung'));
+      return `<span class="cp-pill ${cls}" title="${esc(val)}">${esc(val)}</span>`;
+    }
+
+    function getKnownMaTBCodes() {
+      const seen = new Set(DEFAULT_TB_CODES);
+      (state.tieuBanList || []).forEach(function (t) { if (t && t.ma) seen.add(t.ma); });
+      (data.items || []).forEach(function (it) { if (it && it.maTB) seen.add(String(it.maTB).trim()); });
+      return Array.from(seen).filter(Boolean);
+    }
+
+    function parseCsvRowsSimple(csv) {
+      const rows = [];
+      let cur = '';
+      let row = [];
+      let q = false;
+      for (let i = 0; i < csv.length; i++) {
+        const ch = csv[i];
+        if (q) {
+          if (ch === '"' && csv[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') q = false;
+          else cur += ch;
+        } else if (ch === '"') q = true;
+        else if (ch === ',') { row.push(cur); cur = ''; }
+        else if (ch === '\n' || ch === '\r') {
+          if (ch === '\r' && csv[i + 1] === '\n') i++;
+          row.push(cur);
+          if (row.some(function (x) { return x !== ''; })) rows.push(row);
+          row = [];
+          cur = '';
+        } else cur += ch;
+      }
+      if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+      return rows;
+    }
+
+    function wireStatusPctSync(selEl, pctEl) {
+      if (!selEl || !pctEl) return;
+      selEl.addEventListener('change', function () {
+        const st = selEl.value;
+        const cur = Number(pctEl.value) || 0;
+        if (st === 'Hoàn thành') pctEl.value = '100';
+        else if (st === 'Chưa bắt đầu') pctEl.value = '0';
+        else if (st === 'Đang làm' && (cur <= 0 || cur >= 100)) pctEl.value = '25';
+      });
+      pctEl.addEventListener('change', function () {
+        const p = Math.max(0, Math.min(100, Math.round(Number(pctEl.value) || 0)));
+        pctEl.value = String(p);
+        if (p >= 100) selEl.value = 'Hoàn thành';
+        else if (p === 0 && selEl.value !== 'Tạm dừng') selEl.value = 'Chưa bắt đầu';
+        else if (p > 0 && p < 100 && (selEl.value === 'Chưa bắt đầu' || selEl.value === 'Hoàn thành')) selEl.value = 'Đang làm';
+      });
+    }
 
     const tooltip = document.getElementById('tooltip');
     const drawerBackdrop = document.getElementById('drawerBackdrop');
@@ -235,10 +305,20 @@
       );
 
       const totalPhases = data.items.filter(function (x) { return x.type === 'phase'; }).length;
+      const leafTasks = typeof Core.collectLeafTasks === 'function'
+        ? Core.collectLeafTasks(data.items)
+        : data.items.filter(function (x) { return x.type === 'task' && !x.hasChildren; });
       const totalTasks = data.items.filter(function (x) { return x.type === 'task'; }).length;
+      const avgPct = leafTasks.length
+        ? Math.round(leafTasks.reduce(function (s, t) {
+          return s + (Number(t.effPct != null ? t.effPct : t.pct) || 0);
+        }, 0) / leafTasks.length)
+        : 0;
       document.getElementById('kpiPhases').textContent = `${totalPhases} Nhóm · ${totalTasks} Việc`;
       document.getElementById('kpiMilestones').textContent = `${totalPhases} Mốc ◆`;
       document.getElementById('kpiDays').textContent = `${data.items.length ? Core.getMaxDay(data.items) : 0} ngày`;
+      const kpiProgEl = document.getElementById('kpiProgress');
+      if (kpiProgEl) kpiProgEl.textContent = `${avgPct}%`;
 
       const warnCount = state.warnings.length;
       const warnPill = document.getElementById('kpiWarnPill');
@@ -401,6 +481,7 @@
           if (item.type === 'phase') {
             const isCol = state.collapsed.has(item.wbs);
             const isDraft = item.styleType === 'Dự kiến' || item.priority === 'Dự kiến';
+            const phPct = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
             return `
               <div class="left-phase-row ${isDraft ? 'is-p2' : ''} ${selCls}" data-wbs="${esc(item.wbs)}" data-type="phase">
                 <div class="phase-title-wrap">
@@ -408,6 +489,7 @@
                   <span class="phase-wbs tabular-nums">Nhóm ${esc(item.wbs)}</span>
                   <span class="phase-name" title="${esc(item.name)}">${esc(item.name)}</span>
                   ${rowWarns.length ? `<span class="warn-badge-inline" title="${esc(rowWarns.join(' | '))}">⚠ Lệch ngày</span>` : ''}
+                  <span class="phase-pct-pill tabular-nums" title="Tiến độ gộp giai đoạn">${phPct}%</span>
                   <span class="phase-badge tabular-nums">${esc(fmtRange(item.effStart, item.effEnd))}</span>
                 </div>
               </div>`;
@@ -427,6 +509,10 @@
               const star = item.priority === 'Đường găng' ? '<span style="color:#D99B26;margin-right:4px;">★</span>' : '';
               const warnMark = rowWarns.length ? `<span style="color:#8C4A08;margin-left:4px;" title="${esc(rowWarns.join(' | '))}">⚠</span>` : '';
               val = `<div class="task-name-clamp${isSubtask ? ' subtask-indent' : ''}" title="${esc(item.name)}">${toggleBtn}${subMarker}${star}${esc(item.name)}${warnMark}</div>`;
+            } else if (c.key === 'cauPhan') {
+              val = renderCauPhanPill(item.cauPhan, true);
+            } else if (c.key === 'maTB') {
+              val = `<span class="tabular-nums cell-ellipsis" style="color:#5A5854;font-size:calc(12px * var(--text-scale));" title="${esc(item.maTB || '')}">${esc(item.maTB || '—')}</span>`;
             } else if (c.key === 'pic') {
               val = `<div class="sub-clamp" style="color:#1D1D1F;" title="${esc(item.pic)}">${esc(item.pic || '—')}</div>`;
             } else if (c.key === 'support') {
@@ -439,6 +525,14 @@
               const isDraft = item.styleType === 'Dự kiến' || item.priority === 'Dự kiến';
               const pCls = item.priority === 'Đường găng' ? 'crit' : (item.priority === 'Cao' ? 'high' : (isDraft ? 'draft' : 'med'));
               val = `<span class="pill-tag ${pCls}">${esc(item.priority)}</span>`;
+            } else if (c.key === 'progress') {
+              const pNum = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
+              const stStr = String(item.effTrangThai || item.trangThai || 'Chưa bắt đầu');
+              const stCls = stStr === 'Hoàn thành' ? 'done' : (stStr === 'Đang làm' || stStr === 'Chờ nghiệm thu' ? 'doing' : '');
+              val = `<div class="prog-cell" title="${esc(stStr)} · ${pNum}%">
+                <div class="prog-cell-top"><span class="prog-st-txt ${stCls}">${esc(stStr)}</span><span class="prog-pct-num tabular-nums">${pNum}%</span></div>
+                <div class="prog-bar-mini"><span class="prog-bar-mini-fill ${pNum >= 100 ? 'done' : ''}" style="width:${pNum}%"></span></div>
+              </div>`;
             } else if (c.key === 'range') {
               val = `<span class="tabular-nums" style="color:#5A5854;font-size:calc(12px * var(--text-scale));">${esc(fmtRange(item.effStart, item.effEnd))}</span>`;
             } else if (c.key === 'deps') {
@@ -533,13 +627,15 @@
         const width = Math.max((item.effEnd - item.effStart + 1) * dw - 6, 18);
         const isDraft = item.styleType === 'Dự kiến' || item.priority === 'Dự kiến';
 
+        const pctVal = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
+
         if (item.type === 'phase') {
           const msX = (item.effEnd - startDay + 1) * dw - 2;
           const lblLeft = msX + 14;
           const shortMs = item.milestone ? item.milestone.split(':')[0] : '';
           return `
             <div class="gantt-phase-row ${isDraft ? 'is-p2' : ''} ${selCls}" data-wbs="${esc(item.wbs)}" data-type="phase">
-              <div class="phase-bar ${isDraft ? 'p2' : ''}" style="left:${left}px;width:${width}px;"></div>
+              <div class="phase-bar ${isDraft ? 'p2' : ''}" style="left:${left}px;width:${width}px;">${pctVal > 0 ? `<div class="phase-bar-prog" style="width:${pctVal}%"></div>` : ''}</div>
               <div class="ms-diamond" data-wbs="${esc(item.wbs)}" style="left:${msX}px;" title="${esc(item.milestone)}"></div>
               ${lblLeft + 95 < totalGanttW ? `<span class="ms-inline-label tabular-nums" style="left:${lblLeft}px;">${esc(shortMs)}</span>` : ''}
             </div>`;
@@ -550,11 +646,12 @@
         else if (item.priority === 'Cao') barCls = 'high';
 
         const star = item.priority === 'Đường găng' ? '<span class="star-gold">★</span>' : '';
-        const barText = width >= 68 ? `${star}${esc(fmtRange(item.effStart, item.effEnd))}` : (item.priority === 'Đường găng' ? '★' : '');
+        const baseText = width >= 68 ? `${star}${esc(fmtRange(item.effStart, item.effEnd))}` : (item.priority === 'Đường găng' ? '★' : '');
+        const pctSuffix = pctVal > 0 && width >= 104 ? ` · ${pctVal}%` : '';
 
         return `
           <div class="gantt-task-row ${selCls}" data-wbs="${esc(item.wbs)}" data-type="task">
-            <div class="task-bar ${barCls} tabular-nums" data-wbs="${esc(item.wbs)}" style="left:${left}px;width:${width}px;">${barText}</div>
+            <div class="task-bar ${barCls} tabular-nums" data-wbs="${esc(item.wbs)}" style="left:${left}px;width:${width}px;">${pctVal > 0 ? `<div class="task-bar-prog" style="width:${pctVal}%"></div>` : ''}<span class="task-bar-lbl">${baseText}${pctSuffix}</span></div>
           </div>`;
       }).join('');
 
@@ -676,12 +773,15 @@
     function showTooltip(e, wbs) {
       const item = data.items.find(function (x) { return x.wbs === wbs; });
       if (!item) return;
+      const tPct = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
+      const tSt = item.effTrangThai || item.trangThai || 'Chưa bắt đầu';
       tooltip.innerHTML = `
         <div class="tt-head tabular-nums">
-          <span>${item.type === 'phase' ? 'Nhóm ' + esc(item.wbs) : 'WBS ' + esc(item.wbs)} · ${esc(item.compartment)}</span>
+          <span>${item.type === 'phase' ? 'Nhóm ' + esc(item.wbs) : 'WBS ' + esc(item.wbs)} · ${esc(item.cauPhan || item.compartment || '—')}${item.maTB ? ' · ' + esc(item.maTB) : ''}</span>
           <span>${esc(fmtRange(item.effStart, item.effEnd))}</span>
         </div>
         <div class="tt-title">${esc(item.name)}</div>
+        <div class="tt-row tabular-nums"><span>Tiến độ:</span> ${esc(tSt)} (${tPct}%)</div>
         <div class="tt-row tabular-nums"><span>Lịch trình:</span> ${esc(fmtRangeLong(item.effStart, item.effEnd))} (${item.effEnd - item.effStart + 1} ngày)</div>
         <div class="tt-row"><span>PIC:</span> ${esc(item.pic || '—')}</div>
         <div class="tt-row"><span>Phối hợp:</span> ${esc(item.support || '—')}</div>
@@ -919,6 +1019,37 @@
             </div>
             <div class="dp-grid">
               <div>
+                <div class="dp-label">Cấu phần chính</div>
+                <select id="ntCauPhan" class="edit-field">
+                  <option value="Quy trình" selected>Quy trình</option>
+                  <option value="Dữ liệu">Dữ liệu</option>
+                  <option value="Số hóa">Số hóa</option>
+                </select>
+              </div>
+              <div>
+                <div class="dp-label">Mã Tiểu ban (MaTB)</div>
+                <input id="ntMaTB" type="text" list="tbDatalistAdd" class="edit-field" placeholder="VD: TB-SH, TB-QT..." />
+                <datalist id="tbDatalistAdd">
+                  ${getKnownMaTBCodes().map(function (c) { return `<option value="${esc(c)}"></option>`; }).join('')}
+                </datalist>
+              </div>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Trạng thái tiến độ</div>
+                <select id="ntTrangThai" class="edit-field">
+                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
+                    return `<option value="${esc(st)}">${esc(st)}</option>`;
+                  }).join('')}
+                </select>
+              </div>
+              <div>
+                <div class="dp-label">% Hoàn thành (0–100)</div>
+                <input id="ntPct" type="number" min="0" max="100" step="5" class="edit-field tabular-nums" value="0" />
+              </div>
+            </div>
+            <div class="dp-grid">
+              <div>
                 <div class="dp-label">Mức ưu tiên</div>
                 <select id="ntPriority" class="edit-field">
                   <option value="Đường găng">Đường găng</option>
@@ -937,6 +1068,7 @@
               <button type="submit" class="action-btn primary">Thêm hạng mục</button>
             </div>
           </form>`;
+        wireStatusPctSync(document.getElementById('ntTrangThai'), document.getElementById('ntPct'));
         document.getElementById('btnCancelAddTask').addEventListener('click', closeDrawer);
         document.getElementById('addTaskForm').addEventListener('submit', function (e) {
           e.preventDefault();
@@ -950,6 +1082,10 @@
           const s = Math.max(1, parseInt(document.getElementById('ntStart').value, 10) || 1);
           const en = Math.max(s, parseInt(document.getElementById('ntEnd').value, 10) || s);
           const pri = document.getElementById('ntPriority').value;
+          const ntCp = document.getElementById('ntCauPhan').value;
+          const ntTb = document.getElementById('ntMaTB').value.trim();
+          const ntSt = document.getElementById('ntTrangThai').value;
+          const ntPct = Math.max(0, Math.min(100, Math.round(Number(document.getElementById('ntPct').value) || 0)));
           const newItem = {
             wbs: newWbs,
             parent: parentWbs,
@@ -974,12 +1110,13 @@
             support: document.getElementById('ntSupport').value.trim(),
             deliverable: document.getElementById('ntDeliv').value.trim(),
             notes: '',
-            cauPhan: 'Chung',
-            maTB: '',
-            trangThai: 'Chưa bắt đầu',
-            pct: 0,
+            cauPhan: ntCp || 'Quy trình',
+            maTB: ntTb,
+            trangThai: ntSt || 'Chưa bắt đầu',
+            pct: ntPct,
             maXN: '',
           };
+          if (ntPct > 0 || ntSt !== 'Chưa bắt đầu') state.hasProgressEdits = true;
           let insertIdx = data.items.length;
           for (let i = data.items.length - 1; i >= 0; i--) {
             if (data.items[i].parent === parentWbs || data.items[i].wbs === parentWbs) {
@@ -1009,12 +1146,12 @@
       const downstream = data.items.filter(function (x) { return (x.validDeps || []).indexOf(item.wbs) >= 0; });
 
       if (state.drawerMode === 'view') {
-        const statusSummary = item.type === 'task' && (item.trangThai || item.pct || item.maXN)
-          ? `<div class="dp-section dp-grid">
-              <div class="dp-card"><div class="dp-label">Trạng thái War Room</div><div class="dp-val">${esc(item.trangThai || 'Chưa bắt đầu')} · ${Math.round(Number(item.pct) || 0)}%</div></div>
-              <div class="dp-card"><div class="dp-label">Cấu phần / Mã XN</div><div class="dp-val">${esc(item.cauPhan || '—')}${item.maXN ? ' · ' + esc(item.maXN) : ''}</div></div>
-            </div>`
-          : '';
+        const effSt = item.effTrangThai || item.trangThai || 'Chưa bắt đầu';
+        const effPctNum = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
+        const statusSummary = `<div class="dp-section dp-grid">
+            <div class="dp-card"><div class="dp-label">Tiến độ War Room${item.type === 'phase' || item.hasChildren ? ' (Tổng hợp)' : ''}</div><div class="dp-val">${esc(effSt)} · ${effPctNum}%</div></div>
+            <div class="dp-card"><div class="dp-label">Cấu phần / Tiểu ban</div><div class="dp-val">${esc(item.cauPhan || '—')}${item.maTB ? ' · ' + esc(item.maTB) : ''}${item.maXN ? ' · ' + esc(item.maXN) : ''}</div></div>
+          </div>`;
         body.innerHTML = `
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px;">
             ${item.type === 'phase' && !item.autoRollup ? '<button type="button" class="action-btn" id="btnRollupOne">Cuộn lại ngày cha theo con</button>' : ''}
@@ -1068,11 +1205,49 @@
           btn.addEventListener('click', function () { openDrawer(btn.dataset.jump); });
         });
       } else {
+        const isRolledParent = item.type === 'phase' || Boolean(item.hasChildren);
+        const curSt = String(isRolledParent ? (item.effTrangThai || item.trangThai || 'Chưa bắt đầu') : (item.trangThai || 'Chưa bắt đầu'));
+        const curPct = Math.max(0, Math.min(100, Math.round(Number(isRolledParent ? (item.effPct != null ? item.effPct : item.pct) : item.pct) || 0)));
+        const curCp = String(item.cauPhan || (item.type === 'phase' ? 'Chung' : 'Quy trình'));
+        const cpOptions = item.type === 'phase'
+          ? ['Chung', 'Quy trình', 'Dữ liệu', 'Số hóa']
+          : ['Quy trình', 'Dữ liệu', 'Số hóa'];
         body.innerHTML = `
           <form id="quickEditForm" style="display:flex;flex-direction:column;gap:13px;">
             <div>
               <div class="dp-label">Tên hạng mục (Động từ + Đối tượng)</div>
               <textarea id="edName" rows="2" class="edit-field">${esc(item.name)}</textarea>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Cấu phần chính</div>
+                <select id="edCauPhan" class="edit-field">
+                  ${cpOptions.map(function (c) {
+                    return `<option value="${esc(c)}" ${curCp === c ? 'selected' : ''}>${esc(c)}</option>`;
+                  }).join('')}
+                </select>
+              </div>
+              <div>
+                <div class="dp-label">Mã Tiểu ban (MaTB)</div>
+                <input id="edMaTB" type="text" list="tbDatalistEdit" class="edit-field" value="${esc(item.maTB || '')}" placeholder="VD: TB-SH, TB-QT..." />
+                <datalist id="tbDatalistEdit">
+                  ${getKnownMaTBCodes().map(function (c) { return `<option value="${esc(c)}"></option>`; }).join('')}
+                </datalist>
+              </div>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Trạng thái tiến độ${isRolledParent ? ' (Tự cuộn từ việc con)' : ''}</div>
+                <select id="edTrangThai" class="edit-field" ${isRolledParent ? 'disabled' : ''}>
+                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
+                    return `<option value="${esc(st)}" ${curSt === st ? 'selected' : ''}>${esc(st)}</option>`;
+                  }).join('')}
+                </select>
+              </div>
+              <div>
+                <div class="dp-label">% Hoàn thành (0–100)</div>
+                <input id="edPct" type="number" min="0" max="100" step="5" class="edit-field tabular-nums" value="${curPct}" ${isRolledParent ? 'readonly' : ''} />
+              </div>
             </div>
             <div class="dp-grid">
               <div>
@@ -1137,6 +1312,9 @@
               </div>
             </div>
           </form>`;
+        if (!isRolledParent) {
+          wireStatusPctSync(document.getElementById('edTrangThai'), document.getElementById('edPct'));
+        }
         document.getElementById('btnCancelEdit').addEventListener('click', function () {
           state.drawerMode = 'view';
           renderDrawer();
@@ -1166,6 +1344,17 @@
           }
 
           item.name = document.getElementById('edName').value.trim() || item.name;
+          item.cauPhan = document.getElementById('edCauPhan').value;
+          item.maTB = document.getElementById('edMaTB').value.trim();
+          if (!isRolledParent) {
+            const newSt = document.getElementById('edTrangThai').value;
+            const newPct = Math.max(0, Math.min(100, Math.round(Number(document.getElementById('edPct').value) || 0)));
+            if (newSt !== item.trangThai || newPct !== Number(item.pct || 0)) {
+              state.hasProgressEdits = true;
+            }
+            item.trangThai = newSt;
+            item.pct = newPct;
+          }
           item.start = newS;
           item.end = newE;
           item.startDateOverride = ovS;
@@ -1313,6 +1502,20 @@
       state.priority = e.target.value;
       renderAll();
     });
+    const cauPhanSelEl = document.getElementById('cauPhanSelect');
+    if (cauPhanSelEl) {
+      cauPhanSelEl.addEventListener('change', function (e) {
+        state.cauPhanFilter = e.target.value;
+        renderAll();
+      });
+    }
+    const statusSelEl = document.getElementById('statusSelect');
+    if (statusSelEl) {
+      statusSelEl.addEventListener('change', function (e) {
+        state.statusFilter = e.target.value;
+        renderAll();
+      });
+    }
     document.getElementById('tableModeSeg').addEventListener('click', function (e) {
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;
@@ -1470,7 +1673,7 @@
       if (syncKeyInput) {
         syncKeyInput.value = readSessionValue(SYNC_KEY_SESSION);
       }
-      if (syncOverwriteStatus) syncOverwriteStatus.checked = false;
+      if (syncOverwriteStatus) syncOverwriteStatus.checked = Boolean(state.hasProgressEdits);
       if (initialError) {
         showSyncError(initialError);
       } else if (!effectiveUrl) {
@@ -1497,6 +1700,7 @@
         data,
         overwriteStatus,
       });
+      state.hasProgressEdits = false;
       writeSessionValue(SYNC_KEY_SESSION, syncKey);
       state.hasAdminKey = true;
       if (!state.webAppUrl) {
@@ -1580,8 +1784,15 @@
         applyDataset(imported);
         state.period = 'all';
         state.picFilter = 'all';
+        state.cauPhanFilter = 'all';
+        state.statusFilter = 'all';
+        if (cauPhanSelEl) cauPhanSelEl.value = 'all';
+        if (statusSelEl) statusSelEl.value = 'all';
         state.activeBlock = '';
         state.openMeetingIds.clear();
+        state.hasProgressEdits = (imported.items || []).some(function (x) {
+          return x.type === 'task' && ((Number(x.pct) || 0) > 0 || (x.trangThai && x.trangThai !== 'Chưa bắt đầu'));
+        });
         const isLiveLinked = Boolean(sheetId && !isStandalone);
         switchToOfflineMode(isLiveLinked ? (file.name + ' (chưa lưu lên Sheet)') : file.name);
         state.pendingSyncLabel = file.name;
@@ -1598,7 +1809,7 @@
               await syncDatasetToSheet({
                 webAppUrl: effectiveUrl,
                 syncKey: savedKey,
-                overwriteStatus: false,
+                overwriteStatus: Boolean(state.hasProgressEdits),
                 sourceLabel: file.name,
                 isAuto: true,
               });
@@ -1656,19 +1867,34 @@
         renderModeUI();
       }
       try {
-        const [tongQuanCsv, ganttCsv, meetingsCsv, blocksCsv, configCsv] = await Promise.all([
+        const [tongQuanCsv, ganttCsv, meetingsCsv, blocksCsv, configCsv, tieuBanCsv] = await Promise.all([
           fetchTabCsv('P_TongQuan'),
           fetchTabCsv('P_Gantt_Database'),
           fetchTabCsv('P_Weekly_Meetings'),
           fetchTabCsv('P_Prioritized_Blocks_Ref'),
           fetchTabCsv('P_Config_Metadata'),
+          fetchTabCsv('P_TieuBan').catch(function () { return ''; }),
         ]);
         const imported = Xlsx.importPublicSheetCsvs(
           { tongQuanCsv, ganttCsv, meetingsCsv, blocksCsv, configCsv },
           Core,
           { allowEmpty: !isLocalCsv }
         );
+        if (tieuBanCsv) {
+          const tbRows = parseCsvRowsSimple(tieuBanCsv);
+          if (tbRows.length > 1) {
+            const tbHdr = tbRows[0];
+            const idxMa = tbHdr.indexOf('MaTB');
+            const idxTen = tbHdr.indexOf('Ten');
+            if (idxMa >= 0) {
+              state.tieuBanList = tbRows.slice(1).map(function (r) {
+                return { ma: String(r[idxMa] || '').trim(), ten: idxTen >= 0 ? String(r[idxTen] || '').trim() : '' };
+              }).filter(function (x) { return x.ma; });
+            }
+          }
+        }
         applyDataset(imported);
+        state.hasProgressEdits = false;
         state.loadError = '';
         state.pendingSyncLabel = '';
         if (imported.webAppUrl) state.webAppUrl = imported.webAppUrl;

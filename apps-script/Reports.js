@@ -32,24 +32,31 @@ var Reports = (function () {
     if (!list.length) throw new Error(onlyBTK ? 'Chưa có thành viên Ban Triển khai nào trong danh sách' : 'Chưa có thành viên đang hoạt động');
     return list.join('; ');
   }
+  function leafTasks(d) {
+    var raw = d.dauViec || [];
+    var hasChild = {};
+    raw.forEach(function (v) { if (v.parent) hasChild[String(v.parent)] = true; });
+    return raw.filter(function (v) { return !v.isSummary && !hasChild[String(v.ma)]; });
+  }
   function quaHan(d, now) {
-    return (d.dauViec || []).filter(function (v) { return v.trangThai !== 'Hoàn thành' && v.han && now.getTime() > +new Date(v.han); });
+    return leafTasks(d).filter(function (v) { return v.trangThai !== 'Hoàn thành' && v.han && now.getTime() > +new Date(v.han); });
   }
   function choXN(d) { return (d.xacNhan || []).filter(function (x) { return x.trangThai === 'Chờ xác nhận' || x.trangThai === 'Chưa gửi'; }); }
   function mondayOf(ymd) { var w = dow(ymd); return ymdAdd(ymd, w === 0 ? -6 : 1 - w); }
 
   function tongHopTieuBan(d, now) {
-    var qh = quaHan(d, now), cho = choXN(d);
+    var qh = quaHan(d, now), cho = choXN(d), leaves = leafTasks(d);
     return (d.tieuBan || []).map(function (t) {
-      var dv = (d.dauViec || []).filter(function (v) { return v.maTB === t.ma; });
+      var dv = leaves.filter(function (v) { return v.maTB === t.ma; });
       var pct = dv.length ? Math.round(dv.reduce(function (a, v) { return a + (Number(v.pct) || 0); }, 0) / dv.length) : 0;
       return [t.ten, dv.length, dv.filter(function (v) { return v.trangThai === 'Hoàn thành'; }).length,
         qh.filter(function (v) { return v.maTB === t.ma; }).length, pct + '%', cho.filter(function (x) { return x.maTB === t.ma; }).length];
     });
   }
   function tongHopCauPhan(d) {
+    var leaves = leafTasks(d);
     return ['Quy trình', 'Dữ liệu', 'Số hóa'].map(function (cp) {
-      var dv = (d.dauViec || []).filter(function (v) { return v.cauPhan === cp; });
+      var dv = leaves.filter(function (v) { return v.cauPhan === cp; });
       var pct = dv.length ? Math.round(dv.reduce(function (a, v) { return a + (Number(v.pct) || 0); }, 0) / dv.length) : 0;
       return [cp, dv.length, dv.filter(function (v) { return v.trangThai === 'Hoàn thành'; }).length, pct + '%'];
     });

@@ -299,7 +299,30 @@
     return s;
   }
 
-  function parseWorksheetXml(xml, sharedStrings) {
+  function parsePctStyleSet(stylesXml) {
+    const pctStyleIndices = new Set();
+    if (!stylesXml) return pctStyleIndices;
+    const pctNumFmtIds = new Set([9, 10]);
+    stylesXml.replace(/<(?:\w+:)?numFmt\b([^>]*?)\/?>/g, function (_m, attrs) {
+      const id = Number(getXmlAttr(attrs, 'numFmtId'));
+      const code = String(getXmlAttr(attrs, 'formatCode') || '');
+      if (isFinite(id) && code.indexOf('%') >= 0) pctNumFmtIds.add(id);
+      return '';
+    });
+    const xfsMatch = /<(?:\w+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:\w+:)?cellXfs>/.exec(stylesXml);
+    if (xfsMatch) {
+      let idx = 0;
+      xfsMatch[1].replace(/<(?:\w+:)?xf\b([^>]*?)(?:\/>|>[\s\S]*?<\/(?:\w+:)?xf>)/g, function (_m, attrs) {
+        const numFmtId = Number(getXmlAttr(attrs, 'numFmtId'));
+        if (isFinite(numFmtId) && pctNumFmtIds.has(numFmtId)) pctStyleIndices.add(idx);
+        idx += 1;
+        return '';
+      });
+    }
+    return pctStyleIndices;
+  }
+
+  function parseWorksheetXml(xml, sharedStrings, pctStyleIndices) {
     const rows = [];
     const cells = Object.create(null);
     let maxCol = -1;
@@ -318,6 +341,8 @@
         if (ci > maxCol) maxCol = ci;
         const addr = ref || `${colIndexToLetters(ci)}${ri + 1}`;
         const t = getXmlAttr(cAttrs, 't');
+        const sAttr = getXmlAttr(cAttrs, 's');
+        const isPctFmt = Boolean(sAttr != null && pctStyleIndices && pctStyleIndices.has(Number(sAttr)));
         const inner = cBody || '';
         const fMatch = /<(?:\w+:)?f(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?f>/.exec(inner);
         const f = fMatch ? xmlUnescape(fMatch[1]) : null;
@@ -338,7 +363,7 @@
             v = raw === '' ? null : Number(raw);
           }
         }
-        const cellObj = { r: addr, v, f };
+        const cellObj = { r: addr, v, f, isPctFmt };
         rowArr[ci] = cellObj;
         cells[addr] = cellObj;
         return '';
@@ -378,6 +403,9 @@
       });
     }
 
+    const stylesXml = await z.getText('xl/styles.xml');
+    const pctStyleIndices = parsePctStyleSet(stylesXml);
+
     const sheetNames = [];
     const sheets = Object.create(null);
     const sheetDefs = [];
@@ -398,7 +426,7 @@
       const xml = await z.getText(target);
       if (xml != null) {
         sheetNames.push(def.name);
-        sheets[def.name] = parseWorksheetXml(xml, sharedStrings);
+        sheets[def.name] = parseWorksheetXml(xml, sharedStrings, pctStyleIndices);
       }
     }
 
@@ -539,16 +567,37 @@
         .map(function (s) { return s.trim(); })
         .filter(Boolean);
 
-      const rawPct = r.Pct_HoanThanh !== undefined && r.Pct_HoanThanh !== '' ? Number(r.Pct_HoanThanh) : 0;
-      const pct = isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+      const pctCell = r._cells && r._cells.Pct_HoanThanh;
+      const rawPctStr = String(r.Pct_HoanThanh == null ? '' : r.Pct_HoanThanh).trim();
+      const hasPctSign = rawPctStr.indexOf('%') >= 0 || Boolean(pctCell && pctCell.isPctFmt);
+      let rawPct = rawPctStr !== '' ? Number(rawPctStr.replace('%', '').replace(',', '.')) : 0;
+      if (!isFinite(rawPct)) rawPct = 0;
+      if (hasPctSign && rawPct > 0 && rawPct <= 1) rawPct = rawPct * 100;
+      const pct = Math.max(0, Math.min(100, Math.round(rawPct)));
+
+      const nameStr = String(r.Task_Name || r.Name || '').trim();
+      const compartmentStr = String(r.Compartment == null ? '' : r.Compartment).trim();
+      const picStr = String(r.PIC == null ? '' : r.PIC).trim();
+      const deliverableStr = String(r.Deliverable == null ? '' : r.Deliverable).trim();
+      const rawCauPhan = String(r.CauPhan == null ? '' : r.CauPhan).trim();
+      const cauPhan = typeof core.inferTaskCauPhan === 'function'
+        ? core.inferTaskCauPhan({
+          type,
+          cauPhan: rawCauPhan,
+          compartment: compartmentStr,
+          name: nameStr,
+          deliverable: deliverableStr,
+          pic: picStr,
+        })
+        : (rawCauPhan || (type === 'phase' ? 'Chung' : 'Số hóa'));
 
       parsed.push({
         wbs,
         parent: String(r.Parent == null ? '' : r.Parent).trim(),
         type,
         period: String(r.Period || 'Kế hoạch chính').trim(),
-        name: String(r.Task_Name || r.Name || '').trim(),
-        compartment: String(r.Compartment == null ? '' : r.Compartment).trim(),
+        name: nameStr,
+        compartment: compartmentStr,
         layers: String(r.Layers_Scope || r.Layers || '').trim(),
         start: startDay,
         end: endDay,
@@ -562,11 +611,11 @@
         deps,
         blocks,
         milestone: String(r.Milestone_Label || r.Milestone || '').trim(),
-        pic: String(r.PIC == null ? '' : r.PIC).trim(),
+        pic: picStr,
         support: String(r.Support_Units || r.Support || '').trim(),
-        deliverable: String(r.Deliverable == null ? '' : r.Deliverable).trim(),
+        deliverable: deliverableStr,
         notes: String(r.Alignment_Notes || r.Notes || '').trim(),
-        cauPhan: String(r.CauPhan == null ? '' : r.CauPhan).trim(),
+        cauPhan,
         maTB: String(r.MaTB == null ? '' : r.MaTB).trim(),
         tieuBan: String(r.TieuBan == null ? '' : r.TieuBan).trim(),
         trangThai: String(r.TrangThai == null ? '' : r.TrangThai).trim() || 'Chưa bắt đầu',
@@ -776,7 +825,19 @@
     return `<c r="${addr}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${xmlEscape(spec.v == null ? '' : String(spec.v))}</t></is></c>`;
   }
 
-  function buildWorksheetXml(rowSpecs, colWidths, freezeTopRow) {
+  function renderDataValidationsXml(validations) {
+    if (!validations || !validations.length) return '';
+    const inner = validations.map(function (dv) {
+      if (dv.type === 'whole') {
+        return `<dataValidation type="whole" operator="between" allowBlank="1" showErrorMessage="1" sqref="${xmlEscape(dv.sqref)}"><formula1>${dv.min}</formula1><formula2>${dv.max}</formula2></dataValidation>`;
+      }
+      const listCsv = '"' + (dv.values || []).join(',') + '"';
+      return `<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" sqref="${xmlEscape(dv.sqref)}"><formula1>${xmlEscape(listCsv)}</formula1></dataValidation>`;
+    }).join('');
+    return `<dataValidations count="${validations.length}">${inner}</dataValidations>`;
+  }
+
+  function buildWorksheetXml(rowSpecs, colWidths, freezeTopRow, dataValidations) {
     const colsXml = colWidths && colWidths.length
       ? '<cols>' + colWidths.map(function (w, idx) {
         return `<col min="${idx + 1}" max="${idx + 1}" width="${w}" customWidth="1"/>`;
@@ -807,6 +868,7 @@
       viewXml +
       colsXml +
       '<sheetData>' + rowsXml.join('') + '</sheetData>' +
+      renderDataValidationsXml(dataValidations) +
       '</worksheet>';
   }
 
@@ -821,13 +883,18 @@
     const rowByWbs = Object.create(null);
     const phaseRowByWbs = Object.create(null);
     const itemByWbs = Object.create(null);
+    const childRowsByParent = Object.create(null);
     const childRowsByPhase = Object.create(null);
+    const leafRowsByPhase = Object.create(null);
     for (let i = 0; i < items.length; i++) {
       const rowNum = i + 2;
       rowByWbs[items[i].wbs] = rowNum;
       itemByWbs[items[i].wbs] = items[i];
       if (items[i].type === 'phase') {
         phaseRowByWbs[items[i].wbs] = rowNum;
+      } else if (items[i].parent) {
+        if (!childRowsByParent[items[i].parent]) childRowsByParent[items[i].parent] = [];
+        childRowsByParent[items[i].parent].push(rowNum);
       }
     }
     for (let i = 0; i < items.length; i++) {
@@ -840,6 +907,10 @@
         if (phaseRowByWbs[cur.parent]) {
           if (!childRowsByPhase[cur.parent]) childRowsByPhase[cur.parent] = [];
           childRowsByPhase[cur.parent].push(i + 2);
+          if (!(childRowsByParent[it.wbs] && childRowsByParent[it.wbs].length)) {
+            if (!leafRowsByPhase[cur.parent]) leafRowsByPhase[cur.parent] = [];
+            leafRowsByPhase[cur.parent].push(i + 2);
+          }
           break;
         }
         cur = itemByWbs[cur.parent];
@@ -861,6 +932,8 @@
       const dur = Math.max(1, effE - effS + 1);
       const warns = (rowWarningsMap && rowWarningsMap.get(it.wbs)) || [];
       const childRows = isPhase ? (childRowsByPhase[it.wbs] || []) : [];
+      const directKids = childRowsByParent[it.wbs] || [];
+      const progressRows = isPhase ? (leafRowsByPhase[it.wbs] || childRows) : directKids;
 
       // Start_Day (L) & End_Day (M)
       const startDayOut = (!isPhase && it.startDateOverride && it.start) ? Number(it.start) : effS;
@@ -920,11 +993,21 @@
       } else {
         const pRow = it.parent ? rowByWbs[it.parent] : null;
         if (pRow) {
-          warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(OR(O${r}<O$${pRow},P${r}>P$${pRow}),"⚠ Vượt khung nhóm cha: Cần đối chiếu ngày cha/con",IF(AND(L${r}<>"",M${r}<>"",OR(O${r}<>WORKDAY.INTL(Config_Metadata!$B$4-1,L${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30),P${r}<>WORKDAY.INTL(Config_Metadata!$B$4-1,M${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30))),"ℹ Gõ đè ngày dương lịch (ưu tiên ngày thực tế)","✓ Hợp lệ")))`;
+          warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(OR(O${r}<O$${pRow},P${r}>P$${pRow}),"⚠ Vượt khung nhóm cha: Cần đối chiếu ngày cha/con",IF(AND(X${r}<>"Quy trình",X${r}<>"Dữ liệu",X${r}<>"Số hóa"),"⚠ Thiếu Cấu phần (Quy trình/Dữ liệu/Số hóa)",IF(AND(L${r}<>"",M${r}<>"",OR(O${r}<>WORKDAY.INTL(Config_Metadata!$B$4-1,L${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30),P${r}<>WORKDAY.INTL(Config_Metadata!$B$4-1,M${r},Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30))),"ℹ Gõ đè ngày dương lịch (ưu tiên ngày thực tế)","✓ Hợp lệ"))))`;
         } else {
-          warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu","✓ Hợp lệ")`;
+          warnFormula = `IF(OR(AND(O${r}<>"",P${r}<>"",O${r}>P${r}),AND(L${r}<>"",M${r}<>"",L${r}>M${r})),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(AND(X${r}<>"Quy trình",X${r}<>"Dữ liệu",X${r}<>"Số hóa"),"⚠ Thiếu Cấu phần (Quy trình/Dữ liệu/Số hóa)","✓ Hợp lệ"))`;
         }
         warnCached = warns.length ? warns.join(' | ') : (it.startDateOverride || it.endDateOverride ? 'ℹ Gõ đè ngày dương lịch (ưu tiên ngày thực tế)' : '✓ Hợp lệ');
+      }
+
+      const pctVal = typeof it.effPct === 'number' && isFinite(it.effPct) ? it.effPct : (typeof it.pct === 'number' && isFinite(it.pct) ? it.pct : 0);
+      const statusVal = it.effTrangThai || it.trangThai || 'Chưa bắt đầu';
+      let statusCell = { t: 's', v: statusVal, s: baseStyle };
+      let pctCell = { t: 'n', v: pctVal, s: baseStyle };
+      if (progressRows.length) {
+        const refs = progressRows.map(function (cr) { return `AA${cr}`; }).join(',');
+        pctCell = { t: 'n', v: pctVal, f: `IFERROR(ROUND(AVERAGE(${refs}),0),0)`, s: baseStyle };
+        statusCell = { t: 's', v: statusVal, f: `IF(AA${r}>=100,"Hoàn thành",IF(AA${r}>0,"Đang làm","Chưa bắt đầu"))`, s: baseStyle };
       }
 
       rows.push([
@@ -951,16 +1034,25 @@
         { t: 's', v: it.showGateLine ? 'Có' : 'Không', s: baseStyle },
         { t: 's', v: it.notes, s: baseStyle },
         { t: 's', v: warnCached, f: warnFormula, s: baseStyle },
-        { t: 's', v: it.cauPhan || '', s: baseStyle },
+        { t: 's', v: it.cauPhan || (isPhase ? 'Chung' : ''), s: baseStyle },
         { t: 's', v: it.maTB || '', s: baseStyle },
-        { t: 's', v: it.trangThai || 'Chưa bắt đầu', s: baseStyle },
-        { t: 'n', v: typeof it.pct === 'number' && isFinite(it.pct) ? it.pct : 0, s: baseStyle },
+        statusCell,
+        pctCell,
         { t: 's', v: it.maXN || '', s: baseStyle },
       ]);
     }
 
+    const maxRow = Math.max(500, items.length + 50);
+    const validations = [
+      { type: 'list', sqref: `D2:D${maxRow}`, values: ['phase', 'task'] },
+      { type: 'list', sqref: `R2:R${maxRow}`, values: ['Đường găng', 'Cao', 'Trung bình', 'Dự kiến', 'Đợt'] },
+      { type: 'list', sqref: `U2:U${maxRow}`, values: ['Có', 'Không'] },
+      { type: 'list', sqref: `X2:X${maxRow}`, values: ['Quy trình', 'Dữ liệu', 'Số hóa'] },
+      { type: 'list', sqref: `Z2:Z${maxRow}`, values: ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'] },
+      { type: 'whole', sqref: `AA2:AA${maxRow}`, min: 0, max: 100 },
+    ];
     const widths = [20, 8, 8, 9, 40, 24, 30, 36, 30, 22, 20, 10, 10, 11, 13, 13, 18, 13, 14, 34, 12, 42, 26, 14, 10, 16, 12, 14];
-    return { xml: buildWorksheetXml(rows, widths, true), phaseRowByWbs };
+    return { xml: buildWorksheetXml(rows, widths, true, validations), phaseRowByWbs };
   }
 
   function buildMeetingsSheet(meetings) {
@@ -987,7 +1079,12 @@
         { t: 's', v: m.diaDiem || '', s: 0 },
       ]);
     }
-    return buildWorksheetXml(rows, [18, 10, 34, 24, 34, 48, 10, 16, 13, 10, 10, 14, 22], true);
+    const maxRow = Math.max(500, meetings.length + 50);
+    const validations = [
+      { type: 'list', sqref: `G2:G${maxRow}`, values: ['gold', 'amber'] },
+      { type: 'list', sqref: `L2:L${maxRow}`, values: ['Họp', 'Làm việc', 'Hạn nộp sản phẩm'] },
+    ];
+    return buildWorksheetXml(rows, [18, 10, 34, 24, 34, 48, 10, 16, 13, 10, 10, 14, 22], true, validations);
   }
 
   function buildBlocksSheet(blocksRef) {

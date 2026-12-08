@@ -30,6 +30,7 @@
         <div class="kpi-pill"><span class="kpi-lbl">Cấu trúc</span><span class="kpi-val" id="kpiPhases">4 Nhóm · 12 Việc</span></div>
         <div class="kpi-pill"><span class="kpi-lbl">Mốc cổng</span><span class="kpi-val" id="kpiMilestones">4 Mốc ◆</span></div>
         <div class="kpi-pill"><span class="kpi-lbl">Lộ trình</span><span class="kpi-val" id="kpiDays">30 ngày</span></div>
+        <div class="kpi-pill"><span class="kpi-lbl">Tiến độ</span><span class="kpi-val" id="kpiProgress">0%</span></div>
         <div class="kpi-pill gold"><span class="kpi-lbl" id="kpiLeadLbl">Đầu mối MVPs</span><span class="kpi-val" id="kpiLeadVal">Tiểu ban Số hóa</span></div>
         <button type="button" class="kpi-pill warn-pill" id="kpiWarnPill" title="Xem danh sách cảnh báo lịch trình">
           <span class="kpi-lbl">⚠ Cảnh báo</span><span class="kpi-val" id="kpiWarnVal">0</span>
@@ -92,6 +93,22 @@
         <option value="Cao">Ưu tiên Cao</option>
         <option value="Trung bình">Trung bình</option>
         <option value="Dự kiến">Dự kiến</option>
+      </select>
+
+      <select id="cauPhanSelect" class="ctrl-select" aria-label="Lọc theo Cấu phần">
+        <option value="all">Cấu phần: Tất cả</option>
+        <option value="Quy trình">Quy trình</option>
+        <option value="Dữ liệu">Dữ liệu</option>
+        <option value="Số hóa">Số hóa</option>
+      </select>
+
+      <select id="statusSelect" class="ctrl-select" aria-label="Lọc theo Trạng thái tiến độ">
+        <option value="all">Trạng thái: Tất cả</option>
+        <option value="Chưa bắt đầu">Chưa bắt đầu</option>
+        <option value="Đang làm">Đang làm</option>
+        <option value="Chờ nghiệm thu">Chờ nghiệm thu</option>
+        <option value="Hoàn thành">Hoàn thành</option>
+        <option value="Tạm dừng">Tạm dừng</option>
       </select>
     </div>
 

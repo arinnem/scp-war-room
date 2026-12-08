@@ -1930,3 +1930,129 @@ body[data-standalone="1"] #syncSheetModal {
   margin-right: 4px;
   font-size: 12px;
 }
+
+/* CauPhan pills, table progress mini-bars, and Gantt bar progress overlays */
+.cp-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.cp-pill.cp-qt {
+  background: var(--sun-gold-bg);
+  color: var(--sun-gold-ink);
+}
+.cp-pill.cp-dl {
+  background: #E6F3EE;
+  color: #196349;
+}
+.cp-pill.cp-sh {
+  background: #E7F0FA;
+  color: #1D4F91;
+}
+.cp-pill.cp-chung {
+  background: var(--warm-sand-bg);
+  color: var(--warm-sand-sub);
+}
+.cp-pill.cp-miss {
+  background: var(--warn-bg);
+  border: 1px dashed var(--warn-border);
+  color: var(--warn-ink);
+}
+
+.phase-pct-pill {
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 600;
+  color: var(--espresso-amber);
+  background: var(--sun-gold-bg);
+  border: 1px solid #EBD49E;
+  border-radius: 999px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+}
+
+.prog-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+}
+.prog-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: calc(11px * var(--text-scale));
+}
+.prog-st-txt {
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prog-st-txt.done { color: #196349; font-weight: 500; }
+.prog-st-txt.doing { color: var(--rich-amber-ink); font-weight: 500; }
+.prog-pct-num {
+  font-weight: 600;
+  color: var(--ink-primary);
+  flex-shrink: 0;
+}
+.prog-bar-mini {
+  width: 100%;
+  height: 5px;
+  background: #EDE7DD;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.prog-bar-mini-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--sun-gold);
+  transition: width 0.2s ease;
+}
+.prog-bar-mini-fill.done {
+  background: #237A5B;
+}
+
+.phase-bar {
+  overflow: hidden;
+}
+.phase-bar-prog {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--sun-gold);
+  border-radius: 3px;
+}
+
+.task-bar-prog {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, 0.24);
+  border-right: 1.5px solid rgba(255, 255, 255, 0.45);
+  z-index: 1;
+  pointer-events: none;
+}
+.task-bar.med .task-bar-prog,
+.task-bar.high .task-bar-prog,
+.task-bar.draft .task-bar-prog {
+  background: rgba(92, 58, 30, 0.16);
+  border-right-color: rgba(92, 58, 30, 0.35);
+}
+.task-bar-lbl {
+  position: relative;
+  z-index: 2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
