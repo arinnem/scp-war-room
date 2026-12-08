@@ -604,5 +604,86 @@ test('AC-35 doPost(e) đồng bộ Gantt từ web War Room: chặn sai mã/thi�
   assert.ok(pub.getSheetByName('P_Config_Metadata').table().some((r) => r.Key === 'Project_Title' && r.Value === 'Kế hoạch SCP — Cập nhật từ Excel Web'));
 });
 
+test('AC-36 3-level WBS formulas, yyyy-mm-dd date validation, and clearGanttData() preserve directory/config/webAppUrl', () => {
+  const g = boot();
+  // Import 3-level WBS where sub-task 2.4.1 is the LAST row of phase 2
+  const res = g.ctx.importGanttPayload({
+    config: { Default_Start_Date: '2026-12-07', Weekend_Code: 11, Project_Title: 'SCP 3-Level' },
+    holidays: [{ date: '2027-01-01', name: 'Tết Dương lịch 2027' }],
+    blocksRef: [],
+    meetings: [{ timeLabel: 'T2 · 07/12', wbsLink: '2.4', sessionTitle: 'Họp thử nghiệm AI', pic: 'TB-SH', maHop: 'H-20261207-99', maTB: 'TB-SH', ngay: '2026-12-07', gioBatDau: '14:00' }],
+    items: [
+      { wbs: '2', parent: '', type: 'phase', period: 'Nhóm 2', name: 'Nền tảng lõi', start: 3, end: 3, autoRollup: true, priority: 'Đợt' },
+      { wbs: '2.4', parent: '2', type: 'task', period: 'Nhóm 2', name: 'Nghiên cứu AI', start: 16, end: 20, autoRollup: true, priority: 'Cao' },
+      { wbs: '2.4.1', parent: '2.4', type: 'task', period: 'Nhóm 2', name: 'AI lập TMĐT', start: 16, end: 26, autoRollup: false, priority: 'Đường găng' },
+    ],
+  });
+  assert.equal(res.items, 3);
+  const gd = g.sheet('Gantt_Database');
+  // Phase 2 (row 2) rollup formulas must span row 3..4 (including descendant 2.4.1 on row 4!)
+  assert.equal(gd.getFormula(2, 12), '=MIN(L3:L4)');
+  assert.equal(gd.getFormula(2, 13), '=MAX(M3:M4)');
+  // Sub-task 2.4.1 (row 4) Validation_Warning must reference parent row 3 (O$3 / P$3)
+  assert.match(gd.getFormula(4, 23), /O\$3/);
+  // Summary_Dashboard range uses yyyy-mm-dd and handles empty sheets safely
+  assert.match(g.sheet('Summary_Dashboard').getFormula(10, 2), /yyyy-mm-dd/i);
+  // ymdCell_ validates month/day strictly
+  assert.equal(g.ctx.ymdCell_('2026-14-12'), '');
+  assert.equal(g.ctx.ymdCell_('07/12/2026'), '2026-12-07');
+  assert.equal(g.ctx.ymdCell_('2026/12/07'), '2026-12-07');
+
+  // clearGanttData() clears 5 Gantt tabs + DiemDanh/KetLuan while preserving DM_ThanhVien, DM_TieuBan, CauHinh, webAppUrl
+  hopKetLuan(g);
+  g.sheet('DM_ThanhVien').put(2, 2, 'Nguyễn Văn Thật');
+  const cleared = g.ctx.clearGanttData();
+  assert.equal(cleared.publicUpdated, true);
+  assert.equal(g.sheet('Gantt_Database').table().length, 0);
+  assert.equal(g.sheet('Weekly_Meetings').table().length, 0);
+  assert.equal(g.sheet('Prioritized_Blocks_Ref').table().length, 0);
+  assert.equal(g.sheet('DiemDanh').table().length, 0);
+  assert.equal(g.sheet('KetLuan').table().length, 0);
+  assert.equal(g.sheet('DM_ThanhVien').table().find((m) => m['Mã TV'] === 'TV01')['Họ tên'], 'Nguyễn Văn Thật');
+  assert.ok(g.sheet('DM_TieuBan').table().length > 0);
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  const pub = g.files[cfg.PUBLIC_SHEET_ID];
+  assert.equal(pub.getSheetByName('P_Gantt_Database').table().length, 0);
+  const tq = Object.fromEntries(pub.getSheetByName('P_TongQuan').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  assert.equal(tq.webAppUrl, 'https://script.google.com/macros/s/TEST/exec');
+});
+
+test('AC-37 webUrl_: prefers configured CauHinh.WEB_APP_URL over ScriptApp fallback and handles fallback failure cleanly', () => {
+  const g = load({ now: '2026-12-07T09:00:00+07:00', webUrl: 'https://script.google.com/macros/s/STALE-DEV/dev' });
+  g.ctx.setup();
+  const cfgSh = g.sheet('CauHinh');
+  const rowIdx = cfgSh.table().findIndex((r) => r['Khóa'] === 'WEB_APP_URL') + 2;
+  assert.ok(rowIdx >= 2, 'WEB_APP_URL row must exist in CauHinh');
+
+  // 1. Configured WEB_APP_URL takes precedence over ScriptApp.getService().getUrl()
+  cfgSh.put(rowIdx, 2, 'https://script.google.com/macros/s/PROD-CONFIGURED/exec');
+  g.ctx.publishPublic();
+  const cfg = Object.fromEntries(cfgSh.table().map((r) => [r['Khóa'], r['Giá trị']]));
+  const pub = g.files[cfg.PUBLIC_SHEET_ID];
+  const tq1 = Object.fromEntries(pub.getSheetByName('P_TongQuan').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  assert.equal(tq1.webAppUrl, 'https://script.google.com/macros/s/PROD-CONFIGURED/exec');
+
+  // 2. When WEB_APP_URL is blank, falls back to ScriptApp.getService().getUrl()
+  cfgSh.put(rowIdx, 2, '   ');
+  g.ctx.publishPublic();
+  const tq2 = Object.fromEntries(pub.getSheetByName('P_TongQuan').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  assert.equal(tq2.webAppUrl, 'https://script.google.com/macros/s/STALE-DEV/dev');
+
+  // 3. Negative case: blank WEB_APP_URL + ScriptApp.getService().getUrl() throws -> returns '' cleanly without crash
+  const origGetService = g.ctx.ScriptApp.getService;
+  g.ctx.ScriptApp.getService = () => ({ getUrl: () => { throw new Error('no web deployment'); } });
+  try {
+    assert.equal(g.ctx.webUrl_(), '');
+    const comp = g.ctx.getComposerData();
+    assert.match(String(comp.error || ''), /Chưa có địa chỉ ứng dụng web/i);
+  } finally {
+    g.ctx.ScriptApp.getService = origGetService;
+  }
+});
+
+
 
 

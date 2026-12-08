@@ -113,18 +113,171 @@
     for (var i = 0; i < ref.length; i++) { var c = ref.charCodeAt(i); if (c < 65 || c > 90) break; n = n * 26 + (c - 64); }
     return n - 1;
   }
-  function normDate(v) {
-    if (v == null || v === '') return '';
+  function isValidYmd(y, m, d) {
+    if (y < 1970 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+    var dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+  }
+  function fmtYmd(y, m, d) {
+    return isValidYmd(y, m, d) ? y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2) : '';
+  }
+  function parseIsoMs(iso) {
+    var p = iso.split('-');
+    return Date.UTC(+p[0], +p[1] - 1, +p[2]);
+  }
+  function swapIso(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m) return '';
+    var y = +m[1], mo = +m[2], d = +m[3];
+    return (mo === d || d > 12) ? '' : fmtYmd(y, d, mo);
+  }
+  function distRange(ms, minMs, maxMs) {
+    if (ms < minMs) return Math.round((minMs - ms) / 86400000);
+    if (ms > maxMs) return Math.round((ms - maxMs) / 86400000);
+    return 0;
+  }
+  function classifyTok(v) {
+    if (v == null || v === '') return null;
     if (typeof v === 'number' && v >= 25000 && v <= 80000) {
-      var d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
-      return d.toISOString().slice(0, 10);
+      var iso = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000).toISOString().slice(0, 10);
+      return { kind: 'serial', iso: iso, d: +iso.slice(8, 10) };
     }
     var s = String(v).trim();
-    if (/^\d{5}(?:\.\d+)?$/.test(s)) return normDate(Number(s));
-    var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-    if (iso) return iso[1] + '-' + iso[2] + '-' + iso[3];
-    var dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
-    return dmy ? dmy[3] + '-' + ('0' + dmy[2]).slice(-2) + '-' + ('0' + dmy[1]).slice(-2) : '';
+    if (!s) return null;
+    if (/^\d{5}(?:\.\d+)?$/.test(s)) return classifyTok(Number(s));
+    var yf = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/.exec(s);
+    if (yf) return { kind: 'yearFirst', y: +yf[1], a: +yf[2], b: +yf[3] };
+    var yl = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})(?:[T\s].*)?$/.exec(s);
+    if (yl) return { kind: 'yearLast', a: +yl[1], b: +yl[2], y: +yl[3] };
+    return null;
+  }
+  function spanOf(list) {
+    var ms = list.filter(Boolean).map(parseIsoMs);
+    var mo = {};
+    list.filter(Boolean).forEach(function (x) { mo[x.slice(0, 7)] = 1; });
+    if (!ms.length) return { count: 0, span: 1e9, months: 1e9, min: 0, max: 0 };
+    var mn = Math.min.apply(null, ms), mx = Math.max.apply(null, ms);
+    return { count: ms.length, span: Math.round((mx - mn) / 86400000), months: Object.keys(mo).length, min: mn, max: mx };
+  }
+  function inferDateCtx(samples) {
+    var toks = [], ymdP = 0, ydmP = 0, dmyP = 0, mdyP = 0;
+    (samples || []).forEach(function (v) {
+      var t = classifyTok(v); if (!t) return; toks.push(t);
+      if (t.kind === 'yearFirst') {
+        if (t.b > 12 && isValidYmd(t.y, t.a, t.b)) ymdP++;
+        else if (t.a > 12 && isValidYmd(t.y, t.b, t.a)) ydmP++;
+      } else if (t.kind === 'yearLast') {
+        if (t.a > 12 && isValidYmd(t.y, t.b, t.a)) dmyP++;
+        else if (t.b > 12 && isValidYmd(t.y, t.a, t.b)) mdyP++;
+      }
+    });
+    var dashOrder = ydmP > ymdP ? 'YDM' : 'YMD';
+    var preAnchors = [];
+    toks.forEach(function (t) {
+      if (t.kind === 'serial' && t.d > 12) preAnchors.push(parseIsoMs(t.iso));
+      else if (t.kind === 'yearFirst') {
+        var iso = dashOrder === 'YDM' ? fmtYmd(t.y, t.b, t.a) : fmtYmd(t.y, t.a, t.b);
+        if (iso && +iso.slice(8, 10) > 12) preAnchors.push(parseIsoMs(iso));
+      }
+    });
+    var slashOrder = 'DMY';
+    if (dmyP > mdyP) slashOrder = 'DMY';
+    else if (mdyP > dmyP) slashOrder = 'MDY';
+    else {
+      var yls = toks.filter(function (t) { return t.kind === 'yearLast'; });
+      if (yls.length) {
+        var dmyL = yls.map(function (t) { return fmtYmd(t.y, t.b, t.a); }).filter(Boolean);
+        var mdyL = yls.map(function (t) { return fmtYmd(t.y, t.a, t.b); }).filter(Boolean);
+        if (preAnchors.length) {
+          var pMin = Math.min.apply(null, preAnchors), pMax = Math.max.apply(null, preAnchors);
+          var dDist = dmyL.reduce(function (s, x) { return s + distRange(parseIsoMs(x), pMin, pMax); }, 0);
+          var mDist = mdyL.reduce(function (s, x) { return s + distRange(parseIsoMs(x), pMin, pMax); }, 0);
+          if (mDist < dDist) slashOrder = 'MDY';
+        } else {
+          var dm = spanOf(dmyL), mm = spanOf(mdyL);
+          if (mm.count > dm.count || (mm.count === dm.count && mm.count >= 2 && (mm.span + 15 < dm.span || (mm.span < dm.span && mm.months < dm.months)))) {
+            slashOrder = 'MDY';
+          }
+        }
+      }
+    }
+    var anchors = preAnchors.slice(), swappable = [];
+    toks.forEach(function (t) {
+      if (t.kind === 'yearLast') {
+        var iso = t.a > 12 ? fmtYmd(t.y, t.b, t.a) : (t.b > 12 ? fmtYmd(t.y, t.a, t.b) : (slashOrder === 'MDY' ? fmtYmd(t.y, t.a, t.b) : fmtYmd(t.y, t.b, t.a)));
+        if (iso && +iso.slice(8, 10) > 12) anchors.push(parseIsoMs(iso));
+      } else {
+        var iso2 = t.kind === 'serial' ? t.iso : (dashOrder === 'YDM' ? fmtYmd(t.y, t.b, t.a) : fmtYmd(t.y, t.a, t.b));
+        var sw = swapIso(iso2);
+        if (iso2 && sw) swappable.push({ raw: iso2, sw: sw });
+      }
+    });
+    var preferSwap = false, aMin = 0, aMax = 0;
+    if (anchors.length) {
+      aMin = Math.min.apply(null, anchors);
+      aMax = Math.max.apply(null, anchors);
+    } else if (swappable.length >= 2) {
+      var rS = spanOf(swappable.map(function (x) { return x.raw; }));
+      var sS = spanOf(swappable.map(function (x) { return x.sw; }));
+      if (rS.span >= 60 && sS.span <= 31 && sS.months < rS.months) { preferSwap = true; aMin = sS.min; aMax = sS.max; }
+    }
+    return { slashOrder: slashOrder, dashOrder: dashOrder, aMin: aMin, aMax: aMax, aCount: anchors.length, preferSwap: preferSwap };
+  }
+  function normDate(v, ctx) {
+    var t = classifyTok(v); if (!t) return '';
+    ctx = ctx || {};
+    if (t.kind === 'serial') return t.iso;
+    if (t.kind === 'yearFirst') return ctx.dashOrder === 'YDM' ? (fmtYmd(t.y, t.b, t.a) || (t.b > 12 ? fmtYmd(t.y, t.a, t.b) : '')) : fmtYmd(t.y, t.a, t.b);
+    if (t.a > 12) return fmtYmd(t.y, t.b, t.a);
+    if (t.b > 12) return fmtYmd(t.y, t.a, t.b);
+    return ctx.slashOrder === 'MDY' ? fmtYmd(t.y, t.a, t.b) : fmtYmd(t.y, t.b, t.a);
+  }
+  function resolveDate(v, expectedIso, ctx) {
+    var t = classifyTok(v); if (!t) return { iso: '', swapped: false };
+    var iso = normDate(v, ctx); if (!iso) return { iso: '', swapped: false };
+    var sw = swapIso(iso); if (!sw) return { iso: iso, swapped: false };
+    if (expectedIso) {
+      if (iso === expectedIso) return { iso: iso, swapped: false };
+      if (sw === expectedIso) return { iso: sw, swapped: true };
+    }
+    ctx = ctx || {};
+    if (t.kind === 'serial' || t.kind === 'yearFirst') {
+      if (ctx.aCount > 0) {
+        var rD = distRange(parseIsoMs(iso), ctx.aMin, ctx.aMax);
+        var sD = distRange(parseIsoMs(sw), ctx.aMin, ctx.aMax);
+        if (rD >= 25 && sD <= 31 && rD >= sD * 3 + 15) return { iso: sw, swapped: true };
+      } else if (ctx.preferSwap) {
+        return { iso: sw, swapped: true };
+      }
+    }
+    return { iso: iso, swapped: false };
+  }
+  function todayIso() { return new Date().toISOString().slice(0, 10); }
+  function workingDateIso(dayNum, startIso, wkCode, hols) {
+    var holMap = {}; (hols || []).forEach(function (h) { if (h && h.date) holMap[h.date] = 1; });
+    var base = /^\d{4}-\d{2}-\d{2}$/.test(startIso || '') ? startIso : todayIso();
+    var p = base.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    var target = Math.max(1, Math.round(Number(dayNum) || 1)), cnt = 0;
+    for (var g = 0; g < 2000; g++) {
+      var cur = d.toISOString().slice(0, 10), dow = d.getUTCDay();
+      if (dow !== 0 && !(Number(wkCode) === 1 && dow === 6) && !holMap[cur]) { cnt++; if (cnt === target) return cur; }
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+    return base;
+  }
+  function calToWorkDay(dateIso, startIso, wkCode, hols) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso || '')) return 1;
+    var holMap = {}; (hols || []).forEach(function (h) { if (h && h.date) holMap[h.date] = 1; });
+    var base = /^\d{4}-\d{2}-\d{2}$/.test(startIso || '') ? startIso : todayIso();
+    if (dateIso < base) return 1;
+    var p = base.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])), cnt = 0;
+    for (var g = 0; g < 2000; g++) {
+      var cur = d.toISOString().slice(0, 10), dow = d.getUTCDay();
+      if (dow !== 0 && !(Number(wkCode) === 1 && dow === 6) && !holMap[cur]) cnt++;
+      if (cur >= dateIso) break;
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+    return Math.max(1, cnt);
   }
 
   function parseSheet(xml, ss) {
@@ -142,7 +295,7 @@
         if (t === 'inlineStr') v = textRuns(inner) || null;
         else if (vm) {
           var raw = unesc(vm[1]);
-          v = t === 's' ? (ss[Number(raw)] || '') : t === 'b' ? (raw === '1') : (t === 'str' || t === 'e') ? raw : (raw === '' ? null : Number(raw));
+          v = t === 's' ? (ss[Number(raw)] || '') : t === 'b' ? (raw === '1') : (t === 'str' || t === 'e' || t === 'd') ? raw : (raw === '' ? null : Number(raw));
         }
         arr[ci] = { v: v, f: fm ? unesc(fm[1]) : null };
         return '';
@@ -188,17 +341,46 @@
       if (xml) { if (!firstSheet) firstSheet = defs[i].nm; sheets[defs[i].nm] = parseSheet(xml, ss); }
     }
 
-    var config = { Default_Start_Date: '2026-12-07', Weekend_Code: 11 };
-    var holidays = [];
-    (sheets['Config_Metadata'] || []).forEach(function (r) {
+    var cfgRows = sheets['Config_Metadata'] || [];
+    var mRows = sheets['Weekly_Meetings'] || [];
+    var gRows = sheets['Gantt_Database'] || sheets[firstSheet] || [];
+    var samples = [];
+    cfgRows.forEach(function (r) {
       var k = String(r.Key || '').trim();
-      if (k === 'Default_Start_Date') { var d = normDate(r.Value); if (d) config.Default_Start_Date = d; }
+      if (k === 'Default_Start_Date' && r.Value !== '') samples.push(r.Value);
+      else if (k === 'Holidays' && r.Value !== '') String(r.Value).split(/[,;]/).forEach(function (p) { if (p.trim()) samples.push(p.trim()); });
+      if (r.Holiday_Date !== '') samples.push(r.Holiday_Date);
+    });
+    gRows.forEach(function (r) {
+      if (r.Start_Date !== '') samples.push(r.Start_Date);
+      if (r.End_Date !== '') samples.push(r.End_Date);
+      if (r.Start_Date_Override !== '') samples.push(r.Start_Date_Override);
+      if (r.End_Date_Override !== '') samples.push(r.End_Date_Override);
+    });
+    mRows.forEach(function (r) { if (r.Ngay !== '') samples.push(r.Ngay); });
+    var dateCtx = inferDateCtx(samples);
+
+    var config = { Default_Start_Date: '', Weekend_Code: 11 };
+    var holidays = [];
+    cfgRows.forEach(function (r) {
+      var k = String(r.Key || '').trim();
+      if (k === 'Default_Start_Date') { var d = resolveDate(r.Value, '', dateCtx).iso; if (d) config.Default_Start_Date = d; }
       else if (k === 'Weekend_Code') config.Weekend_Code = Number(r.Value) === 1 ? 1 : 11;
-      else if (k === 'Holidays') String(r.Value || '').split(/[,;]/).forEach(function (p) { var hd = normDate(p); if (hd) holidays.push({ date: hd, name: 'Ngày nghỉ lễ' }); });
+      else if (k === 'Holidays') String(r.Value || '').split(/[,;]/).forEach(function (p) { var hd = resolveDate(p, '', dateCtx).iso; if (hd) holidays.push({ date: hd, name: 'Ngày nghỉ lễ' }); });
       else if (k && r.Value !== '') config[k] = String(r.Value).trim();
-      var hd2 = normDate(r.Holiday_Date);
+      var hd2 = resolveDate(r.Holiday_Date, '', dateCtx).iso;
       if (hd2) holidays.push({ date: hd2, name: String(r.Holiday_Name || 'Ngày nghỉ lễ').trim() });
     });
+    if (!config.Default_Start_Date) {
+      var earliest = '';
+      gRows.forEach(function (r) {
+        [r.Start_Date_Override, r.Start_Date, r.End_Date_Override, r.End_Date].forEach(function (cv) {
+          var iso = resolveDate(cv, '', dateCtx).iso;
+          if (iso && (!earliest || iso < earliest)) earliest = iso;
+        });
+      });
+      config.Default_Start_Date = earliest || todayIso();
+    }
 
     var blocksRef = (sheets['Prioritized_Blocks_Ref'] || []).map(function (b, idx) {
       var t = String(b.Group_Tone || b.Tone || (idx >= 3 ? 'deep' : 'gold')).trim().toLowerCase();
@@ -206,7 +388,7 @@
         Owner: String(b.Owner || '').trim(), Wave: String(b.Wave || '').trim(), Steps: String(b.Steps || '').trim(), Layers: String(b.Layers || '').trim() };
     }).filter(function (b) { return Boolean(b.Block); });
 
-    var meetings = (sheets['Weekly_Meetings'] || []).map(function (m) {
+    var meetings = mRows.map(function (m) {
       return {
         timeLabel: String(m.Time_Label || m.Time || '').trim(),
         wbsLink: String(m.WBS_Link || m.WBS || '').trim(),
@@ -216,7 +398,7 @@
         deliverableGoal: String(m.Deliverable_Goal || m.Goal || '').trim(),
         accent: /^(deep|amber)$/i.test(String(m.Accent || '').trim()) ? 'amber' : 'gold',
         maHop: String(m.MaHop || '').trim(),
-        ngay: normDate(m.Ngay) || String(m.Ngay || '').trim(),
+        ngay: resolveDate(m.Ngay, '', dateCtx).iso || String(m.Ngay || '').trim(),
         gioBatDau: String(m.Gio_BatDau || '').trim().slice(0, 5),
         maTB: String(m.MaTB || '').trim(),
         loai: String(m.Loai || '').trim(),
@@ -224,14 +406,34 @@
       };
     }).filter(function (m) { return Boolean(m.sessionTitle || m.timeLabel); });
 
-    var gRows = sheets['Gantt_Database'] || sheets[firstSheet] || [];
     var hasFormulaDates = gRows.some(function (r) { return Boolean((r._cells.Start_Date && r._cells.Start_Date.f) || (r._cells.End_Date && r._cells.End_Date.f)); });
+    var hasRollupFormulas = gRows.some(function (r) {
+      return String(r.Row_Type || '').trim().toLowerCase() === 'phase' && Boolean((r._cells.Start_Day && r._cells.Start_Day.f) || (r._cells.End_Day && r._cells.End_Day.f));
+    });
     var items = gRows.filter(function (r) { return String(r.WBS || '').trim() !== ''; }).map(function (r) {
       var type = String(r.Row_Type || 'task').trim().toLowerCase() === 'phase' ? 'phase' : 'task';
+      var rawS = parseInt(r.Start_Day, 10), rawE = parseInt(r.End_Day, 10);
+      var hasS = isFinite(rawS) && rawS >= 1, hasE = isFinite(rawE) && rawE >= 1;
+      var preExpS = (type !== 'phase' && hasS) ? workingDateIso(rawS, config.Default_Start_Date, config.Weekend_Code, holidays) : '';
+      var preExpE = (type !== 'phase' && hasE) ? workingDateIso(rawE, config.Default_Start_Date, config.Weekend_Code, holidays) : '';
+      var sRes = resolveDate(r.Start_Date, preExpS, dateCtx);
+      var eRes = resolveDate(r.End_Date, preExpE, dateCtx);
+      var startDay = (!hasS || (type === 'phase' && sRes.swapped))
+        ? (sRes.iso ? calToWorkDay(sRes.iso, config.Default_Start_Date, config.Weekend_Code, holidays) : 1)
+        : rawS;
+      var endDay = (!hasE || (type === 'phase' && eRes.swapped))
+        ? (eRes.iso ? calToWorkDay(eRes.iso, config.Default_Start_Date, config.Weekend_Code, holidays) : startDay)
+        : rawE;
+      if (endDay < startDay) endDay = startDay;
+      var expS = workingDateIso(startDay, config.Default_Start_Date, config.Weekend_Code, holidays);
+      var expE = workingDateIso(endDay, config.Default_Start_Date, config.Weekend_Code, holidays);
       var sCell = r._cells.Start_Date, eCell = r._cells.End_Date;
-      var sOv = (hasFormulaDates && sCell && !sCell.f) ? normDate(r.Start_Date) : '';
-      var eOv = (hasFormulaDates && eCell && !eCell.f) ? normDate(r.End_Date) : '';
-      var autoRoll = type === 'phase' && !(r._cells.Start_Day && !r._cells.Start_Day.f) && !sOv && !eOv;
+      var sMan = Boolean(hasFormulaDates && sRes.iso && sCell && !sCell.f && !sRes.swapped);
+      var eMan = Boolean(hasFormulaDates && eRes.iso && eCell && !eCell.f && !eRes.swapped);
+      var sOv = (sRes.iso && (sRes.iso !== expS || sMan)) ? sRes.iso : '';
+      var eOv = (eRes.iso && (eRes.iso !== expE || eMan)) ? eRes.iso : '';
+      var manualPhaseDay = hasRollupFormulas && ((r._cells.Start_Day && !r._cells.Start_Day.f) || (r._cells.End_Day && !r._cells.End_Day.f));
+      var autoRoll = type === 'phase' && !manualPhaseDay && !sOv && !eOv;
       return {
         period: String(r.Period || 'Kế hoạch chính').trim(),
         wbs: String(r.WBS).trim(),
@@ -244,8 +446,8 @@
         blocks: String(r.Focus_Blocks || '').split(/[,;]/).map(function (x) { return x.trim(); }).filter(Boolean),
         compartment: String(r.Compartment || '').trim(),
         layers: String(r.Layers_Scope || '').trim(),
-        start: parseInt(r.Start_Day, 10) || 1,
-        end: parseInt(r.End_Day, 10) || parseInt(r.Start_Day, 10) || 1,
+        start: startDay,
+        end: endDay,
         startDateOverride: sOv,
         endDateOverride: eOv,
         autoRollup: autoRoll,

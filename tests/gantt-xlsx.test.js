@@ -204,6 +204,138 @@ test('GX-7 importPublicSheetCsvs: parses Google Sheet Public gviz CSV tabs into 
   assert.equal(imp.items[1].pct, 50);
   assert.equal(imp.items[1].maXN, 'XN-2026-001');
 
-  // Negative case: empty P_Gantt_Database CSV must throw
+  // Negative case: empty P_Gantt_Database CSV must throw by default
   assert.throws(() => Xlsx.importPublicSheetCsvs({ ganttCsv: 'Period,WBS\n' }, Core), /P_Gantt_Database|không có dữ liệu/i);
 });
+
+test('GX-8 resilient Excel import: handles OOXML t="d", dd/mm/yyyy, mm/dd/yyyy, US-swapped serials, and writes yyyy-mm-dd Summary_Dashboard', async () => {
+  // 1. Reproduce live-sheet US-swapped serial bug (2026-07-12..2027-11-01 alongside intact 2026-12-14..2026-12-31)
+  const swappedBook = await Xlsx.buildSimpleXlsxForTest({
+    Config_Metadata: [
+      ['Key', 'Value', 'Description', '', 'Holiday_Date', 'Holiday_Name', 'Notes'],
+      ['Default_Start_Date', 46363, '2026-12-07', '', 46388, 'Tết Dương lịch 2027', ''],
+      ['Weekend_Code', 11, '6d', '', '', '', ''],
+    ],
+    Gantt_Database: [
+      ['Period', 'WBS', 'Parent', 'Row_Type', 'Task_Name', 'PIC', 'Start_Day', 'End_Day', 'Start_Date', 'End_Date', 'Priority'],
+      ['Tuần 1', '1', '', 'phase', 'Nhóm 1', 'TB-SH', 1, 3, 46215, 46277, 'Đợt'],
+      ['Tuần 1', '1.1', '1', 'task', 'Báo cáo hiện trạng', 'TB-SH', 1, 1, 46215, 46215, 'Đường găng'],
+      ['Tuần 1', '1.3', '1', 'task', 'Chốt 4 thư viện', 'TB-QT', 1, 3, 46215, 46277, 'Đường găng'],
+      ['Nhóm 2', '2', '', 'phase', 'Nền tảng lõi', 'TB-SH', 3, 30, 46277, 46692, 'Đợt'],
+      ['Nhóm 2', '2.1', '2', 'task', 'Kiến trúc tổng thể', 'TB-SH', 3, 7, 46277, 46370, 'Đường găng'],
+      ['Nhóm 2', '2.3', '2', 'task', 'Tích hợp hệ sinh thái', 'TB-SH', 8, 26, 46371, 46539, 'Đợt'],
+      ['Nhóm 2', '2.3.1', '2.3', 'task', 'Tích hợp ECM', 'TB-SH', 8, 22, 46371, 46387, 'Cao'],
+      ['Nhóm 2', '2.3.2', '2.3', 'task', 'Tích hợp Data Platform', 'TB-SH', 8, 26, 46371, 46539, 'Đường găng'],
+      ['Nhóm 2', '2.7', '2', 'task', 'Thiết lập ANBM', 'TB-SH', 3, 30, 46277, 46692, 'Cao'],
+      ['Nhóm 5', '5', '', 'phase', 'Dev/Test MVPs', 'TB-SH', 6, 282, 46368, 46692, 'Dự kiến'],
+      ['Nhóm 5', '5.1', '5', 'task', 'Lọc nạp dữ liệu', 'TB-DL', 6, 25, 46368, 46508, 'Dự kiến'],
+      ['Nhóm 5', '5.2', '5', 'task', 'Dev & test từng block', 'TB-SH', 11, 30, 46374, 46692, 'Dự kiến'],
+    ],
+  });
+  const impSwapped = await Xlsx.importWorkbookBuffer(swappedBook, Core);
+  Core.recomputeScheduleAndValidate(impSwapped);
+  assert.equal(Core.getMaxDay(impSwapped.items), 30, 'repaired 30-day plan must not blow up to 282 days');
+  const byWbs = Object.fromEntries(impSwapped.items.map((x) => [x.wbs, x]));
+  assert.equal(byWbs['1.1'].startDateOverride, '', 'repaired date matching Start_Day=1 must not become a literal override');
+  assert.equal(byWbs['2.3.2'].endDateOverride, '', 'repaired 2027-01-06 matching End_Day=26 must not become a literal override');
+  assert.equal(byWbs['2.7'].effEnd, 30);
+  assert.equal(byWbs['5'].effEnd, 30, 'phase with corrupted End_Day=282 must heal and roll up to children End_Day=30');
+
+  // 2. dd/mm/yyyy strings with blank Start_Day/End_Day
+  const dmyBook = await Xlsx.buildSimpleXlsxForTest({
+    Config_Metadata: [
+      ['Key', 'Value', 'Description', '', 'Holiday_Date', 'Holiday_Name'],
+      ['Default_Start_Date', '07/12/2026', '', '', '01/01/2027', 'Tết Dương lịch'],
+      ['Weekend_Code', 11, '', '', '', ''],
+    ],
+    Gantt_Database: [
+      ['Period', 'WBS', 'Parent', 'Row_Type', 'Task_Name', 'Start_Date', 'End_Date'],
+      ['Tuần 1', '1', '', 'phase', 'Nhóm DMY', '07/12/2026', '15/12/2026'],
+      ['Tuần 1', '1.1', '1', 'task', 'Việc DMY 1', '07/12/2026', '09/12/2026'],
+      ['Tuần 1', '1.2', '1', 'task', 'Việc DMY 2', '15/12/2026', '06/01/2027'],
+    ],
+  });
+  const impDmy = await Xlsx.importWorkbookBuffer(dmyBook, Core);
+  Core.recomputeScheduleAndValidate(impDmy);
+  assert.equal(impDmy.config.Default_Start_Date, '2026-12-07');
+  assert.deepEqual(impDmy.holidays.map((h) => h.date), ['2027-01-01']);
+  assert.deepEqual(impDmy.meetings, [], 'workbook without Weekly_Meetings must not leak sample meetings');
+  assert.deepEqual(impDmy.blocksRef, [], 'workbook without Prioritized_Blocks_Ref must not leak sample blocks');
+  assert.equal(impDmy.items.find((x) => x.wbs === '1.1').effEnd, 3);
+  assert.equal(impDmy.items.find((x) => x.wbs === '1.2').effStart, 8);
+  assert.equal(impDmy.items.find((x) => x.wbs === '1.2').effEnd, 26);
+
+  // 3. mm/dd/yyyy strings inferred from workbook cells (12/15/2026 proves MDY)
+  const mdyBook = await Xlsx.buildSimpleXlsxForTest({
+    Config_Metadata: [
+      ['Key', 'Value'],
+      ['Default_Start_Date', '12/07/2026'],
+      ['Weekend_Code', 11],
+    ],
+    Gantt_Database: [
+      ['Period', 'WBS', 'Parent', 'Row_Type', 'Task_Name', 'Start_Date', 'End_Date'],
+      ['Tuần 1', '1', '', 'phase', 'Nhóm MDY', '12/07/2026', '12/15/2026'],
+      ['Tuần 1', '1.1', '1', 'task', 'Việc MDY 1', '12/07/2026', '12/09/2026'],
+      ['Tuần 1', '1.2', '1', 'task', 'Việc MDY 2', '12/15/2026', '12/18/2026'],
+    ],
+  });
+  const impMdy = await Xlsx.importWorkbookBuffer(mdyBook, Core);
+  Core.recomputeScheduleAndValidate(impMdy);
+  assert.equal(impMdy.config.Default_Start_Date, '2026-12-07');
+  assert.deepEqual(impMdy.holidays, [], 'workbook without holidays must not leak default holidays');
+  assert.equal(impMdy.items.find((x) => x.wbs === '1.1').effEnd, 3);
+  assert.equal(impMdy.items.find((x) => x.wbs === '1.2').effEnd, 11);
+
+  // 4. OOXML t="d" ISO date cell must be parsed as ISO string and infer Default_Start_Date when Config_Metadata is absent
+  const isoSheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+    '<row r="1"><c r="A1" t="inlineStr"><is><t>WBS</t></is></c><c r="B1" t="inlineStr"><is><t>Row_Type</t></is></c><c r="C1" t="inlineStr"><is><t>Task_Name</t></is></c><c r="D1" t="inlineStr"><is><t>Start_Date</t></is></c><c r="E1" t="inlineStr"><is><t>End_Date</t></is></c></row>' +
+    '<row r="2"><c r="A2" t="inlineStr"><is><t>1</t></is></c><c r="B2" t="inlineStr"><is><t>phase</t></is></c><c r="C2" t="inlineStr"><is><t>Nhóm ISO</t></is></c><c r="D2" t="d"><v>2026-12-14</v></c><c r="E2" t="d"><v>2026-12-16</v></c></row>' +
+    '</sheetData></worksheet>';
+  const isoZip = await Xlsx.zipFiles({
+    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    'xl/workbook.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Gantt_Database" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': isoSheetXml,
+  });
+  const isoBook = await Xlsx.readXlsxBuffer(isoZip);
+  assert.equal(isoBook.sheets['Gantt_Database'].cells['D2'].v, '2026-12-14');
+  assert.equal(isoBook.sheets['Gantt_Database'].cells['E2'].v, '2026-12-16');
+  const impIso = await Xlsx.importWorkbookBuffer(isoZip, Core);
+  assert.equal(impIso.config.Default_Start_Date, '2026-12-14', 'single-sheet workbook without Config_Metadata derives Default_Start_Date from earliest task date');
+  assert.deepEqual(impIso.meetings, []);
+  assert.deepEqual(impIso.blocksRef, []);
+  assert.deepEqual(impIso.holidays, []);
+  assert.equal(impIso.items[0].start, 1);
+  assert.equal(impIso.items[0].end, 3);
+
+  // 5. Exported Summary_Dashboard uses unambiguous yyyy-mm-dd format and 3-level phase rollup covers end sub-tasks
+  const exportedBuf = await Xlsx.exportWorkbookBuffer(impSwapped, Core);
+  const exportedBook = await Xlsx.readXlsxBuffer(exportedBuf);
+  assert.match(String(exportedBook.sheets['Summary_Dashboard'].cells['B10'].f), /yyyy-mm-dd/i);
+  assert.match(String(exportedBook.sheets['Summary_Dashboard'].cells['B10'].v), /2026-12-07 → 2027-01-11/);
+});
+
+test('GX-9 importPublicSheetCsvs({ allowEmpty: true }): returns honest empty state with webAppUrl and zero leaked sample seed data', () => {
+  const emptyPublic = {
+    tongQuanCsv: 'Khóa,Giá trị\ncapNhatLuc,16:00 thứ Hai 07/12/2026\nduAn,Sun Construction Platform (SCP)\nwebAppUrl,https://script.google.com/macros/s/AKfycbTEST/exec\n',
+    configCsv: 'Key,Value,Description,Holiday_Date,Holiday_Name,Notes\n',
+    blocksCsv: 'Rank,Block,Group_Tone,Owner,Wave,Steps,Layers\n',
+    meetingsCsv: 'Time_Label,WBS_Link,Session_Title,PIC,Support_Units,Deliverable_Goal,Accent,MaHop,Ngay,Gio_BatDau,MaTB,TieuBan,Loai,DiaDiem\n',
+    ganttCsv: 'Period,WBS,Parent,Row_Type,Task_Name,PIC,Support_Units,Deliverable,Focus_Blocks,Compartment,Layers_Scope,Start_Day,End_Day,Duration_Days,Start_Date,End_Date,Mode,Priority,Deps,Milestone_Label,Show_Gate_Line,Alignment_Notes,Validation_Warning,Auto_Rollup,Start_Date_Override,End_Date_Override,CauPhan,MaTB,TieuBan,TrangThai,Pct_HoanThanh,QuaHan,MaXN\n',
+  };
+
+  const imp = Xlsx.importPublicSheetCsvs(emptyPublic, Core, { allowEmpty: true });
+  assert.equal(imp.isEmpty, true);
+  assert.deepEqual(imp.items, []);
+  assert.deepEqual(imp.meetings, []);
+  assert.deepEqual(imp.blocksRef, []);
+  assert.deepEqual(imp.holidays, []);
+  assert.equal(imp.webAppUrl, 'https://script.google.com/macros/s/AKfycbTEST/exec');
+  assert.equal(imp.updatedAt, '16:00 thứ Hai 07/12/2026');
+
+  // Negative case: missing/corrupt header CSV without WBS column must STILL throw even with allowEmpty: true
+  assert.throws(() => Xlsx.importPublicSheetCsvs({ ganttCsv: '<html>404</html>' }, Core, { allowEmpty: true }), /P_Gantt_Database|không có dữ liệu/i);
+});
+

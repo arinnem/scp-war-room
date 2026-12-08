@@ -359,6 +359,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
 
   // ── biểu đồ thanh xếp chồng ngang (SVG) ──
   function hStack(el, rows, keys, opt) {
+    if (!rows.length) { el.innerHTML = '<div class="empty">Chưa có dữ liệu.</div>'; return; }
     opt = opt || {};
     var w = el.clientWidth || 600, lw = Math.min(opt.labelW || 170, w * 0.42), rh = 30, bh = 14, pad = 8;
     var max = Math.max(1, Math.max.apply(null, rows.map(function (r) { return keys.reduce(function (a, k) { return a + (r.v[k] || 0); }, 0); })));

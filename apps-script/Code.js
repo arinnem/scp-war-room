@@ -102,13 +102,28 @@ function asDate_(v) {
   var d = new Date(v);
   return isNaN(d) ? null : d;
 }
+function isValidYmd_(y, m, d) {
+  if (y < 1970 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  var dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+}
+function fmtYmd_(y, m, d) {
+  return isValidYmd_(y, m, d) ? y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2) : '';
+}
 function ymdCell_(v) {
   if (!v) return '';
   if (v instanceof Date) return Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
   var s = String(v).trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
-  return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : s;
+  var iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/.exec(s);
+  if (iso) return fmtYmd_(+iso[1], +iso[2], +iso[3]);
+  var dmy = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})(?:[T\s].*)?$/.exec(s);
+  if (dmy) {
+    var a = +dmy[1], b = +dmy[2], y = +dmy[3];
+    if (a > 12) return fmtYmd_(y, b, a);
+    if (b > 12) return fmtYmd_(y, a, b);
+    return fmtYmd_(y, b, a);
+  }
+  return '';
 }
 function hmCell_(v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'HH:mm') : String(v || '').trim().slice(0, 5); }
 function dueAtEndOfDay_(v) {
@@ -158,9 +173,11 @@ function members_() {
 function memberBy_(ma) { return members_().filter(function (m) { return m.ma === ma; })[0]; }
 function truongTB_(maTB) { return members_().filter(function (m) { return m.active && m.maTB === maTB && /trưởng/i.test(m.vaiTro); }); }
 function webUrl_() {
+  var configured = String(cfg_()['WEB_APP_URL'] || '').trim();
+  if (configured) return configured;
   var u = '';
-  try { u = ScriptApp.getService().getUrl() || ''; } catch (e) { u = ''; }
-  return u || String(cfg_()['WEB_APP_URL'] || '');
+  try { u = ScriptApp.getService().getUrl() || ''; } catch (e) { Logger.log('webUrl_ fallback unavailable: ' + e); u = ''; }
+  return u;
 }
 /** Token 32 ký tự hex, sinh bằng nguồn ngẫu nhiên của Google (UUID v4). */
 function token_() { return Utilities.getUuid().replace(/-/g, '').toLowerCase(); }
@@ -330,19 +347,51 @@ function writeGanttSheets_(payload) {
   shG.clear();
   shG.getRange(1, 1, 1, SH.GANTT_DB.head.length).setValues([SH.GANTT_DB.head]).setFontWeight('bold').setBackground('#f5efe0').setWrap(true);
 
-  // Tính hiệu lực ngày bắt đầu/kết thúc (task trước, phase cuộn lên sau)
-  var phaseRowByWbs = {}, childRowsByPhase = {}, effByIdx = [];
+  // Tính hiệu lực ngày bắt đầu/kết thúc (hỗ trợ WBS 2 cấp & 3 cấp: việc con -> việc tổng hợp -> nhóm phase)
+  var rowByWbs = {}, phaseRowByWbs = {}, itemByWbs = {}, childRowsByParent = {}, childRowsByPhase = {}, effByIdx = [];
   for (var i = 0; i < items.length; i++) {
     var it = items[i], rn = i + 2;
+    rowByWbs[it.wbs] = rn;
+    itemByWbs[it.wbs] = it;
     if (it.type === 'phase') phaseRowByWbs[it.wbs] = rn;
     else if (it.parent) {
-      if (!childRowsByPhase[it.parent]) childRowsByPhase[it.parent] = [];
-      childRowsByPhase[it.parent].push(rn);
+      if (!childRowsByParent[it.parent]) childRowsByParent[it.parent] = [];
+      childRowsByParent[it.parent].push(rn);
     }
     var sDay = it.startDateOverride ? ganttCalToWorkDay_(it.startDateOverride, startIso, wkCode, hols) : (Number(it.start) || 1);
     var eDay = it.endDateOverride ? ganttCalToWorkDay_(it.endDateOverride, startIso, wkCode, hols) : (Number(it.end) || sDay);
     if (eDay < sDay) eDay = sDay;
     effByIdx.push({ s: sDay, e: eDay });
+  }
+  // Gom toàn bộ dòng con/cháu theo Phase gốc (không bỏ sót các mục con 3 cấp như 2.3.1, 2.4.1)
+  for (var di = 0; di < items.length; di++) {
+    var dit = items[di];
+    if (dit.type === 'phase' || !dit.parent) continue;
+    var cur = dit, seen = {};
+    seen[dit.wbs] = true;
+    while (cur && cur.parent && !seen[cur.parent]) {
+      seen[cur.parent] = true;
+      if (phaseRowByWbs[cur.parent]) {
+        if (!childRowsByPhase[cur.parent]) childRowsByPhase[cur.parent] = [];
+        childRowsByPhase[cur.parent].push(di + 2);
+        break;
+      }
+      cur = itemByWbs[cur.parent];
+    }
+  }
+  // Cuộn ngày từ dưới lên: việc tổng hợp (task có con) trước, rồi đến phase
+  for (var si = 0; si < items.length; si++) {
+    var sit = items[si];
+    if (sit.type === 'phase' || !sit.autoRollup || sit.startDateOverride || sit.endDateOverride) continue;
+    var sKids = childRowsByParent[sit.wbs] || [];
+    if (!sKids.length) continue;
+    var sMinS = 99999, sMaxE = 1;
+    sKids.forEach(function (cr) {
+      var ef = effByIdx[cr - 2];
+      if (ef.s < sMinS) sMinS = ef.s;
+      if (ef.e > sMaxE) sMaxE = ef.e;
+    });
+    effByIdx[si] = { s: sMinS, e: sMaxE };
   }
   for (var pi = 0; pi < items.length; pi++) {
     var pit = items[pi];
@@ -434,7 +483,7 @@ function writeGanttSheets_(payload) {
       var wMax = Math.max.apply(null, cList);
       formulaOps.push([r, 23, '=IF(OR(AND(O' + r + '<>"",P' + r + '<>"",O' + r + '>P' + r + '),AND(L' + r + '<>"",M' + r + '<>"",L' + r + '>M' + r + ')),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(OR(O' + r + '<>MIN(O' + wMin + ':O' + wMax + '),P' + r + '<>MAX(P' + wMin + ':P' + wMax + ')),"⚠ Lệch cha–con: Đã đổi ngày nhóm cha, cần cập nhật ngày việc con","✓ Đồng bộ"))']);
     } else {
-      var parentRow = rowItem.parent ? phaseRowByWbs[rowItem.parent] : null;
+      var parentRow = rowItem.parent ? rowByWbs[rowItem.parent] : null;
       if (parentRow) {
         formulaOps.push([r, 23, '=IF(OR(AND(O' + r + '<>"",P' + r + '<>"",O' + r + '>P' + r + '),AND(L' + r + '<>"",M' + r + '<>"",L' + r + '>M' + r + ')),"⚠ Lỗi: Ngày kết thúc < Ngày bắt đầu",IF(OR(O' + r + '<O$' + parentRow + ',P' + r + '>P$' + parentRow + '),"⚠ Vượt khung nhóm cha: Cần đối chiếu ngày cha/con",IF(AND(L' + r + '<>"",M' + r + '<>"",OR(O' + r + '<>WORKDAY.INTL(Config_Metadata!$B$4-1,L' + r + ',Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30),P' + r + '<>WORKDAY.INTL(Config_Metadata!$B$4-1,M' + r + ',Config_Metadata!$B$5,Config_Metadata!$E$2:$E$30))),"ℹ Gõ đè ngày dương lịch (ưu tiên ngày thực tế)","✓ Hợp lệ")))']);
       } else {
@@ -467,8 +516,9 @@ function writeSummaryDashboard_(items, meetings, blocks, phaseRowByWbs, effByIdx
   var minD = 99999, maxD = 1;
   effByIdx.forEach(function (ef) { if (ef.s < minD) minD = ef.s; if (ef.e > maxD) maxD = ef.e; });
   if (!effByIdx.length) { minD = 1; maxD = 1; }
-  var dmy = function (iso) { var p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; };
-  var rangeVal = dmy(ganttWorkingDate_(minD, startIso, wkCode, hols)) + ' → ' + dmy(ganttWorkingDate_(maxD, startIso, wkCode, hols));
+  var rangeVal = items.length
+    ? ganttWorkingDate_(minD, startIso, wkCode, hols) + ' → ' + ganttWorkingDate_(maxD, startIso, wkCode, hols)
+    : 'Chưa có dữ liệu';
 
   var rows = [
     ['TỔNG HỢP TIẾN ĐỘ & CẢNH BÁO ĐỒNG BỘ DỰ ÁN SCP', '', '', '', '', '', ''],
@@ -491,7 +541,7 @@ function writeSummaryDashboard_(items, meetings, blocks, phaseRowByWbs, effByIdx
     [7, 2, '=COUNTIF(Gantt_Database!W2:W' + lastGantt + ',"⚠*")'],
     [8, 2, '=COUNTA(Weekly_Meetings!C2:C' + lastMeet + ')'],
     [9, 2, '=COUNTA(Prioritized_Blocks_Ref!B2:B' + lastBlock + ')'],
-    [10, 2, '=TEXT(MIN(Gantt_Database!O2:O' + lastGantt + '),"dd/mm/yyyy")&" → "&TEXT(MAX(Gantt_Database!P2:P' + lastGantt + '),"dd/mm/yyyy")'],
+    [10, 2, '=IF(COUNT(Gantt_Database!O2:O' + lastGantt + ')>0,TEXT(MIN(Gantt_Database!O2:O' + lastGantt + '),"yyyy-mm-dd")&" → "&TEXT(MAX(Gantt_Database!P2:P' + lastGantt + '),"yyyy-mm-dd"),"Chưa có dữ liệu")'],
   ];
 
   phases.forEach(function (p, idx) {
@@ -641,6 +691,52 @@ function importGanttPayload(payload) {
   }
 }
 
+function clearTabToHeader_(def) {
+  var sh = sheet_(def);
+  sh.clear();
+  if (def.head && def.head.length) {
+    sh.getRange(1, 1, 1, def.head.length).setValues([def.head]).setFontWeight('bold').setBackground('#f5efe0').setWrap(true);
+    sh.setFrozenRows(1);
+  }
+}
+
+/**
+ * Xóa sạch dữ liệu kế hoạch trên 5 tab Gantt + dữ liệu điểm danh/kết luận cũ (DiemDanh, KetLuan)
+ * để chuẩn bị nạp file Excel mới; giữ nguyên DM_TieuBan, DM_ThanhVien, CauHinh, LoaiXN và webAppUrl trên Public.
+ */
+function clearGanttData() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    clearTabToHeader_(SH.GANTT_DB);
+    clearTabToHeader_(SH.WEEKLY_MEETINGS);
+    clearTabToHeader_(SH.BLOCKS_REF);
+    clearTabToHeader_(SH.CONFIG_META);
+    clearTabToHeader_(SH.DIEM_DANH);
+    clearTabToHeader_(SH.KET_LUAN);
+    writeSummaryDashboard_([], [], [], {}, [], '', 11, []);
+
+    var cfg = cfg_();
+    if (cfg['FORM_CAP_NHAT_ID'] && cfg['FORM_LICH_ID'] && cfg['FORM_KET_LUAN_ID']) {
+      refreshFormChoices();
+    }
+    var publicUpdated = false;
+    var updatedAt = '';
+    if (cfg['PUBLIC_SHEET_ID']) {
+      updatedAt = publishPublic();
+      publicUpdated = true;
+    }
+    var summary = { cleared: true, publicUpdated: publicUpdated, updatedAt: updatedAt };
+    var msg = 'Đã xóa sạch dữ liệu 5 tab Gantt, DiemDanh và KetLuan (giữ nguyên DM_TieuBan, DM_ThanhVien, CauHinh, LoaiXN).' +
+      (publicUpdated ? '\nĐã đồng bộ trạng thái trống lên file Public (giữ nguyên webAppUrl để nạp Excel mới).' : '');
+    Logger.log(msg);
+    try { SpreadsheetApp.getUi().alert(msg); } catch (e) { /* chạy không có UI */ }
+    return summary;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // ───────────────────────── menu ─────────────────────────
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('SCP War Room')
@@ -650,6 +746,7 @@ function onOpen() {
     .addItem('Ghi nhận xác nhận qua email (Cách 3) cho dòng đang chọn', 'menuGhiNhanEmail')
     .addSeparator()
     .addItem('Nạp file .xlsx Gantt offline', 'showGanttImport')
+    .addItem('Xóa dữ liệu Gantt để nạp Excel mới', 'clearGanttData')
     .addItem('Xóa việc cũ & nạp mẫu chuẩn v4', 'replaceWithV4Template')
     .addSeparator()
     .addItem('Soạn Tin nhanh hôm nay', 'menuTinNhanh')
