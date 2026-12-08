@@ -173,9 +173,11 @@ function members_() {
 function memberBy_(ma) { return members_().filter(function (m) { return m.ma === ma; })[0]; }
 function truongTB_(maTB) { return members_().filter(function (m) { return m.active && m.maTB === maTB && /trưởng/i.test(m.vaiTro); }); }
 function webUrl_() {
+  var configured = String(cfg_()['WEB_APP_URL'] || '').trim();
+  if (configured) return configured;
   var u = '';
-  try { u = ScriptApp.getService().getUrl() || ''; } catch (e) { u = ''; }
-  return u || String(cfg_()['WEB_APP_URL'] || '');
+  try { u = ScriptApp.getService().getUrl() || ''; } catch (e) { Logger.log('webUrl_ fallback unavailable: ' + e); u = ''; }
+  return u;
 }
 /** Token 32 ký tự hex, sinh bằng nguồn ngẫu nhiên của Google (UUID v4). */
 function token_() { return Utilities.getUuid().replace(/-/g, '').toLowerCase(); }

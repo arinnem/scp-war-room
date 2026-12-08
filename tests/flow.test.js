@@ -651,6 +651,39 @@ test('AC-36 3-level WBS formulas, yyyy-mm-dd date validation, and clearGanttData
   assert.equal(tq.webAppUrl, 'https://script.google.com/macros/s/TEST/exec');
 });
 
+test('AC-37 webUrl_: prefers configured CauHinh.WEB_APP_URL over ScriptApp fallback and handles fallback failure cleanly', () => {
+  const g = load({ now: '2026-12-07T09:00:00+07:00', webUrl: 'https://script.google.com/macros/s/STALE-DEV/dev' });
+  g.ctx.setup();
+  const cfgSh = g.sheet('CauHinh');
+  const rowIdx = cfgSh.table().findIndex((r) => r['Khóa'] === 'WEB_APP_URL') + 2;
+  assert.ok(rowIdx >= 2, 'WEB_APP_URL row must exist in CauHinh');
+
+  // 1. Configured WEB_APP_URL takes precedence over ScriptApp.getService().getUrl()
+  cfgSh.put(rowIdx, 2, 'https://script.google.com/macros/s/PROD-CONFIGURED/exec');
+  g.ctx.publishPublic();
+  const cfg = Object.fromEntries(cfgSh.table().map((r) => [r['Khóa'], r['Giá trị']]));
+  const pub = g.files[cfg.PUBLIC_SHEET_ID];
+  const tq1 = Object.fromEntries(pub.getSheetByName('P_TongQuan').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  assert.equal(tq1.webAppUrl, 'https://script.google.com/macros/s/PROD-CONFIGURED/exec');
+
+  // 2. When WEB_APP_URL is blank, falls back to ScriptApp.getService().getUrl()
+  cfgSh.put(rowIdx, 2, '   ');
+  g.ctx.publishPublic();
+  const tq2 = Object.fromEntries(pub.getSheetByName('P_TongQuan').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  assert.equal(tq2.webAppUrl, 'https://script.google.com/macros/s/STALE-DEV/dev');
+
+  // 3. Negative case: blank WEB_APP_URL + ScriptApp.getService().getUrl() throws -> returns '' cleanly without crash
+  const origGetService = g.ctx.ScriptApp.getService;
+  g.ctx.ScriptApp.getService = () => ({ getUrl: () => { throw new Error('no web deployment'); } });
+  try {
+    assert.equal(g.ctx.webUrl_(), '');
+    const comp = g.ctx.getComposerData();
+    assert.match(String(comp.error || ''), /Chưa có địa chỉ ứng dụng web/i);
+  } finally {
+    g.ctx.ScriptApp.getService = origGetService;
+  }
+});
+
 
 
 
