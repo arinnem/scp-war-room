@@ -1,4 +1,4 @@
-// Cập nhật tuần (PR "weekly rhythm"): cột cập nhật tuần trên Gantt_Database, danh mục tiểu ban G0–G6 + tên khác (PIC),
+// Cập nhật tuần (PR "weekly rhythm"): cột cập nhật tuần trên Gantt_Database, đầu mối + tên khác (PIC) của tiểu ban,
 // Form "Cập nhật tuần" (bước tiếp theo, ngày dự kiến xong, mức rủi ro), hạn 14:00 thứ Sáu trong điểm "đúng deadline",
 // nâng cấp an toàn từ Sheet/Form cũ, và hourlyJob tự làm mới lựa chọn trong Form.
 const test = require('node:test');
@@ -14,7 +14,7 @@ const cfgOf = (g) => Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r
 const capNhatForm = (g) => g.forms.find((f) => f.id === cfgOf(g).FORM_CAP_NHAT_ID);
 const row = (g, wbs) => g.ctx.read_(g.ctx.SH.GANTT_DB).find((r) => String(r.WBS) === wbs);
 
-test('AC-40 setup(): cột cập nhật tuần, dropdown, danh mục tiểu ban G0–G6 kèm tên khác, Form cập nhật tuần và hạn 14:00 thứ Sáu', () => {
+test('AC-40 setup(): cột cập nhật tuần, dropdown, tên khác (PIC) cho tiểu ban đã có, Form cập nhật tuần và hạn 14:00 thứ Sáu', () => {
   const g = boot();
   const head = g.sheet('Gantt_Database').rows[0];
   for (const h of ['Loai_PhuTrach', 'HoTro_MaTV', 'BuocTiepTheo', 'NgayDuKienXong', 'MucRuiRo', 'CapNhatLuc']) assert.ok(head.includes(h), 'thiếu cột ' + h);
@@ -29,19 +29,30 @@ test('AC-40 setup(): cột cập nhật tuần, dropdown, danh mục tiểu ban 
   assert.ok(String(dmRule.getCriteriaValues()[0]).startsWith('DM_ThanhVien!'));
 
   const tb = g.sheet('DM_TieuBan').table();
-  for (const ma of ['TB-G01', 'TB-G2', 'TB-G3', 'TB-G4', 'TB-G51', 'TB-G52', 'TB-G6', 'TB-TKXD']) assert.ok(tb.some((t) => t['Mã TB'] === ma), 'thiếu ' + ma);
-  assert.equal(tb.filter((t) => t['Mã TB'] === 'TB-SH').length, 1, 'không nhân đôi mã đã có');
-  assert.match(tb.find((t) => t['Mã TB'] === 'TB-SH')['Tên khác (PIC)'], /Công nghệ và số hóa/);
+  assert.equal(tb.length, 6, 'không tự thêm tiểu ban (danh mục thật do Tổ Thư ký quản lý)');
+  assert.match(tb.find((t) => t['Mã TB'] === 'TB-SH')['Tên khác (PIC)'], /Số hóa/);
+  assert.match(tb.find((t) => t['Mã TB'] === 'TB-TK')['Tên khác (PIC)'], /Thư ký/);
   assert.equal(tb.find((t) => t['Mã TB'] === 'TB-SH')['Tên tiểu ban'], 'Tiểu ban Số hóa', 'không đổi tên tiểu ban đã nhập');
+  // Tên khác theo mã cổng: "Cổng G4" trong Ghi chú → G4; "vòng đời G0–G7" ở tiểu ban chung KHÔNG thành tên khác
+  g.ctx.append_(g.ctx.SH.TIEU_BAN, [
+    { 'Mã TB': 'TB-DTMS', 'Tên tiểu ban': 'Đấu thầu và mua sắm', 'Cấu phần chính': 'Quy trình', 'Ghi chú': 'Cổng G4 (QĐ 18)' },
+    { 'Mã TB': 'TB-CNSH', 'Tên tiểu ban': 'Tiểu ban Công nghệ và số hóa', 'Cấu phần chính': 'Số hóa', 'Ghi chú': 'Đồng hành vòng đời G0–G7' },
+    { 'Mã TB': 'TB-X', 'Tên tiểu ban': 'Tiểu ban khác', 'Cấu phần chính': 'Chung', 'Ghi chú': '', 'Tên khác (PIC)': 'Giữ nguyên' },
+  ]);
+  g.ctx.dienTenKhacTieuBan_();
+  const tb2 = g.sheet('DM_TieuBan').table();
+  assert.equal(tb2.find((t) => t['Mã TB'] === 'TB-DTMS')['Tên khác (PIC)'], 'G4');
+  assert.doesNotMatch(tb2.find((t) => t['Mã TB'] === 'TB-CNSH')['Tên khác (PIC)'], /G0|G7/);
+  assert.equal(tb2.find((t) => t['Mã TB'] === 'TB-X')['Tên khác (PIC)'], 'Giữ nguyên');
 
   const f = capNhatForm(g);
   const titles = f.items.map((i) => i.title);
   for (const t of ['Việc đã làm trong tuần', 'Bước tiếp theo', 'Ngày dự kiến xong', 'Mức rủi ro']) assert.ok(titles.includes(t), 'Form thiếu ' + t);
   assert.equal(cfgOf(g).GIO_HAN_CAP_NHAT_TUAN, '14:00');
 
-  // Chạy lại setup không nhân đôi tiểu ban hay câu hỏi
+  // Chạy lại setup không thêm tiểu ban hay nhân đôi câu hỏi
   g.ctx.setup();
-  assert.equal(g.sheet('DM_TieuBan').table().length, tb.length);
+  assert.equal(g.sheet('DM_TieuBan').table().length, tb2.length);
   assert.equal(capNhatForm(g).items.filter((i) => i.title === 'Bước tiếp theo').length, 1);
 });
 
@@ -55,7 +66,10 @@ test('AC-41 nâng cấp Sheet/Form cũ: thêm tiêu đề cột mới ở cuối
   const f = capNhatForm(g);
   f.items = f.items.filter((i) => !['Bước tiếp theo', 'Ngày dự kiến xong', 'Mức rủi ro'].includes(i.title));
 
+  const logs = [];
+  g.ctx.Logger.log = (m) => logs.push(String(m));
   g.ctx.setup();
+  assert.ok(!logs.some((m) => /khác chuẩn/.test(m)), 'không báo sai khi tiêu đề đã đúng (vd Config_Metadata có cột trống giữa): ' + logs.join(' | '));
   const head = gd.rows[0];
   assert.deepEqual(head.slice(32, 38), ['Loai_PhuTrach', 'HoTro_MaTV', 'BuocTiepTheo', 'NgayDuKienXong', 'MucRuiRo', 'CapNhatLuc']);
   assert.deepEqual(g.sheet('DM_TieuBan').rows[0].slice(4, 6), ['Đầu mối cập nhật (Mã TV)', 'Tên khác (PIC)']);
@@ -94,6 +108,8 @@ test('AC-42 Form cập nhật tuần ghi bước tiếp theo, ngày dự kiến 
 
 test('AC-43 importGanttPayload giữ cột cập nhật tuần theo WBS và suy MaTB từ PIC (G4, tên khác)', () => {
   const g = boot();
+  g.ctx.append_(g.ctx.SH.TIEU_BAN, [{ 'Mã TB': 'TB-DTMS', 'Tên tiểu ban': 'Đấu thầu và mua sắm', 'Cấu phần chính': 'Quy trình', 'Ghi chú': 'Cổng G4 (QĐ 18)' }]);
+  g.ctx.dienTenKhacTieuBan_();
   g.submit('F_CapNhat', {
     'Họ tên': 'TV07 – Thành viên mẫu 7', 'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
     'Trạng thái': 'Đang làm', '% hoàn thành': '30', 'Việc đã làm trong tuần': 'x',
@@ -110,7 +126,7 @@ test('AC-43 importGanttPayload giữ cột cập nhật tuần theo WBS và suy 
   assert.equal(r.BuocTiepTheo, 'Demo lần 2');
   assert.equal(r.MucRuiRo, 'Đỏ');
   assert.ok(r.CapNhatLuc);
-  assert.equal(row(g, '3.9').MaTB, 'TB-G4');
+  assert.equal(row(g, '3.9').MaTB, 'TB-DTMS');
   assert.equal(row(g, '3.10').MaTB, 'TB-QT');
 });
 

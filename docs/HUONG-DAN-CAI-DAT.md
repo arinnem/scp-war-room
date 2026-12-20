@@ -71,8 +71,8 @@
   - `Gantt_Database`: `Loai_PhuTrach` (Cá nhân / Tiểu ban / Chính + hỗ trợ), `HoTro_MaTV` (mã TV hỗ trợ, phân tách dấu phẩy), `BuocTiepTheo`, `NgayDuKienXong`, `MucRuiRo` (Xanh / Vàng / Đỏ), `CapNhatLuc` (tự ghi khi nộp Form).
   - `DM_TieuBan`: `Đầu mối cập nhật (Mã TV)` (người chịu trách nhiệm cập nhật đúng hạn cho tiểu ban) và `Tên khác (PIC)` (các cách gọi trong cột PIC, phân tách `;`, ví dụ `G4; Đấu thầu và mua sắm`).
   - `CapNhatNgay`: `Bước tiếp theo`, `Ngày dự kiến xong`, `Mức rủi ro`.
-- `setup()` bổ sung các tiểu ban còn thiếu theo cơ cấu dự án (G0–G1, G2, G3, G4, G5.1, G5.2, G6 và các tiểu ban nghiệp vụ chung), chỉ điền `Tên khác (PIC)` cho mã đã có nếu ô đang trống; không đổi tên hay cấu phần đã nhập. Sau đó Tổ Thư ký điền `Đầu mối cập nhật` cho từng tiểu ban và xóa dòng MẪU không dùng.
-- Khi nạp `.xlsx`, đầu việc chưa có `MaTB` được tự gán theo `PIC` (khớp tên hoặc tên khác, ví dụ "Tiểu Ban G4" → `TB-G4`).
+- `setup()` KHÔNG thêm/xóa/đổi tên tiểu ban; chỉ điền `Tên khác (PIC)` còn trống cho tiểu ban đã có: mã cổng trong tên hoặc dạng "Cổng G4" trong Ghi chú (→ `G4`), và cách gọi quen thuộc của tiểu ban chung (Thư ký, Số hóa, Quy trình, Thanh tra & KSRR, Thiết kế). Sau đó Tổ Thư ký điền `Đầu mối cập nhật` cho từng tiểu ban.
+- Khi nạp `.xlsx`, đầu việc chưa có `MaTB` được tự gán theo `PIC` (khớp tên hoặc tên khác, ví dụ "Tiểu Ban G4" → tiểu ban có tên khác `G4`).
 - Form "Cập nhật công việc hằng ngày" đã tạo trước đây được đổi tên thành "hằng tuần" và thêm 3 câu hỏi mới; câu trả lời cũ giữ nguyên.
 - Hạn nộp sửa ở `CauHinh.GIO_HAN_CAP_NHAT_TUAN` (mặc định `14:00`, thứ Sáu). Lịch hằng giờ tự làm mới danh sách chọn trong Form (đầu việc/thành viên mới thêm trên Sheet xuất hiện trong vòng 1 giờ).
 

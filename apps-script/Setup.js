@@ -12,7 +12,7 @@ function setup() {
   Object.keys(SH).forEach(function (k) { ensureSheet_(SH[k]); });
   formats_();
   seed_();
-  boSungDanhMucTieuBan_();
+  dienTenKhacTieuBan_();
   cleanupLegacyMasterTabs_();
   var cfg = cfg_();
   if (!cfg['PUBLIC_SHEET_ID']) {
@@ -146,8 +146,9 @@ function ensureTrailingHeaders_(s, def) {
   while (n < def.head.length && cur[n] !== '' && cur[n] === def.head[n]) n++;
   if (n === def.head.length || n === 0) return;
   for (var i = n; i < def.head.length; i++) {
-    if (cur[i] !== '') { Logger.log('Tab ' + def.name + ': cột ' + (i + 1) + ' là "' + cur[i] + '", khác chuẩn "' + def.head[i] + '" — không tự sửa.'); return; }
+    if (cur[i] !== '' && cur[i] !== def.head[i]) { Logger.log('Tab ' + def.name + ': cột ' + (i + 1) + ' là "' + cur[i] + '", khác chuẩn "' + def.head[i] + '" — không tự sửa.'); return; }
   }
+  if (def.head.slice(n).every(function (h, k) { return cur[n + k] === h; })) return;
   s.getRange(1, n + 1, 1, def.head.length - n).setValues([def.head.slice(n)]).setFontWeight('bold').setBackground('#f5efe0').setWrap(true);
 }
 function isEmpty_(def) { return sheet_(def).getLastRow() < 2; }
@@ -580,35 +581,34 @@ function upgradeFormCapNhatTuan_() {
 }
 
 /**
- * Bổ sung danh mục tiểu ban theo cơ cấu dự án (chạy lại an toàn): thêm mã còn thiếu, điền "Tên khác (PIC)"
- * cho mã đã có nếu ô đang trống. Không đổi tên, cấu phần hay đầu mối đã nhập.
+ * Điền "Tên khác (PIC)" cho các tiểu ban ĐÃ CÓ trong DM_TieuBan (chạy lại an toàn, chỉ điền ô đang trống;
+ * không thêm/xóa/đổi tên tiểu ban). Tên khác = mã cổng G0…G7 / G5.1 tìm thấy trong Tên tiểu ban hoặc Ghi chú
+ * (vd "Cổng G4 (QĐ 18…)" → "G4") + cách gọi quen thuộc của các tiểu ban nghiệp vụ chung.
  */
-var DANH_MUC_TIEU_BAN = [
-  // [Mã TB, Tên tiểu ban, Cấu phần chính, Tên khác (PIC) — phân tách bằng ;]
-  ['TB-G01', 'G0, G1: Cơ hội đầu tư và Chuẩn bị đầu tư', 'Chung', 'G0; G1; Cơ hội đầu tư; Chuẩn bị đầu tư'],
-  ['TB-G2', 'G2: Trình phê duyệt đầu tư', 'Chung', 'G2; Trình phê duyệt đầu tư'],
-  ['TB-G3', 'G3: Kế hoạch & tiến độ dự án', 'Chung', 'G3; Kế hoạch & tiến độ dự án'],
-  ['TB-G4', 'G4: Đấu thầu và mua sắm', 'Chung', 'G4; Đấu thầu và mua sắm'],
-  ['TB-G51', 'G5.1: Kiểm soát thi công và thanh toán – Quản lý thi công', 'Chung', 'G5.1; Quản lý thi công'],
-  ['TB-G52', 'G5.2: Kiểm soát thi công và thanh toán – Thanh quyết toán hợp đồng xây dựng', 'Chung', 'G5.2; Thanh quyết toán hợp đồng xây dựng'],
-  ['TB-G6', 'G6: Quyết toán công trình hoàn thành & nghiệm thu dự án', 'Chung', 'G6; Quyết toán công trình hoàn thành & nghiệm thu dự án'],
-  ['TB-QT', 'Tiểu ban Quy trình & Kiến trúc và dữ liệu chủ', 'Quy trình', 'Quy trình; Quy trình & dữ liệu; Quy trình & Kiến trúc và dữ liệu chủ'],
-  ['TB-TKXD', 'Tiểu ban Thiết kế & công nghệ xây dựng', 'Chung', 'Thiết kế & công nghệ xây dựng'],
-  ['TB-SH', 'Tiểu ban Công nghệ và số hóa', 'Số hóa', 'Số hóa; Công nghệ và số hóa'],
-  ['TB-TT', 'Tiểu ban Kiểm soát rủi ro, tuân thủ', 'Chung', 'Thanh tra & KSRR; Kiểm soát rủi ro, tuân thủ'],
-  ['TB-TK', 'Tổ Thư ký dự án SCP', 'Chung', 'Thư ký; Ban Thư ký; Tổ Thư ký'],
+var TEN_KHAC_THEO_TU_KHOA = [
+  [/thư ký/i, ['Thư ký', 'Ban Thư ký', 'Tổ Thư ký']],
+  [/số hóa/i, ['Số hóa', 'Công nghệ và số hóa']],
+  [/quy trình/i, ['Quy trình', 'Quy trình & dữ liệu', 'Quy trình & Kiến trúc và dữ liệu chủ']],
+  [/thanh tra|kiểm soát rủi ro/i, ['Thanh tra & KSRR', 'Kiểm soát rủi ro, tuân thủ']],
+  [/thiết kế/i, ['Thiết kế & công nghệ xây dựng']],
 ];
-function boSungDanhMucTieuBan_() {
-  var have = {};
-  read_(SH.TIEU_BAN).forEach(function (t) { have[String(t['Mã TB'] || '').trim()] = t; });
-  var add = [];
-  DANH_MUC_TIEU_BAN.forEach(function (r) {
-    var cur = have[r[0]];
-    if (!cur) add.push({ 'Mã TB': r[0], 'Tên tiểu ban': r[1], 'Cấu phần chính': r[2], 'Ghi chú': 'Theo cơ cấu dự án – điền Đầu mối cập nhật', 'Tên khác (PIC)': r[3] });
-    else if (!String(cur['Tên khác (PIC)'] || '').trim()) set_(SH.TIEU_BAN, cur._row, { 'Tên khác (PIC)': r[3] });
+function tenKhacGoiY_(t) {
+  var out = [];
+  var add = function (x) { if (out.indexOf(x) < 0) out.push(x); };
+  // Mã cổng: mọi "Gx" trong tên; trong Ghi chú chỉ lấy dạng "Cổng Gx" (tránh "vòng đời G0–G7" ở tiểu ban chung)
+  (String(t['Tên tiểu ban'] || '').match(/\bG\d(?:\.\d)?\b/g) || []).forEach(add);
+  (String(t['Ghi chú'] || '').match(/cổng\s+G\d(?:\.\d)?\b/gi) || []).forEach(function (m) { add(m.replace(/^cổng\s+/i, '').toUpperCase()); });
+  TEN_KHAC_THEO_TU_KHOA.forEach(function (r) { if (r[0].test(String(t['Tên tiểu ban'] || ''))) r[1].forEach(add); });
+  return out.join('; ');
+}
+function dienTenKhacTieuBan_() {
+  var n = 0;
+  read_(SH.TIEU_BAN).forEach(function (t) {
+    if (String(t['Tên khác (PIC)'] || '').trim()) return;
+    var goiY = tenKhacGoiY_(t);
+    if (goiY) { set_(SH.TIEU_BAN, t._row, { 'Tên khác (PIC)': goiY }); n++; }
   });
-  append_(SH.TIEU_BAN, add);
-  return add.length;
+  return n;
 }
 
 function installTriggers_() {
