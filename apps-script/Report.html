@@ -22,7 +22,12 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){retur
 function flash(b){ var o=b.textContent; b.textContent='Đã chép ✓'; setTimeout(function(){ b.textContent=o; },1200); }
 document.getElementById('app').innerHTML =
   ['to','cc','subject'].map(function(k){ return '<div class="f"><label>'+({to:'Đến',cc:'CC',subject:'Tiêu đề'})[k]+'</label><input readonly value="'+esc(M[k])+'"><button data-k="'+k+'">Chép</button></div>'; }).join('') +
-  '<div class="preview" id="p">'+M.html+'</div><p><button data-k="body">Chép nội dung</button></p>';
+  '<div class="preview" id="p">'+M.html+'</div><p><button data-k="body">Chép nội dung</button> <button id="nhap">Tạo nháp trong Outlook</button> <span id="nhapMsg" style="color:#52606d;font-size:13px"></span></p>';
+document.getElementById('nhap').addEventListener('click', function(){
+  var b = this, m = document.getElementById('nhapMsg'); b.disabled = true; m.textContent = 'Đang ghi…';
+  google.script.run.withSuccessHandler(function(r){ m.textContent = r.moi ? 'Đã đưa vào hộp thư Outlook: bản nháp sẽ có trong Drafts trong vòng 15 phút.' : 'Báo cáo này đã có trong hộp thư Outlook hôm nay.'; })
+    .withFailureHandler(function(e){ b.disabled = false; m.textContent = 'Lỗi: ' + (e.message || e); }).hopThuBaoCao({ to: M.to, cc: M.cc, subject: M.subject, html: M.html });
+});
 document.addEventListener('click', function(e){
   var b = e.target.closest('button[data-k]'); if (!b) return; var k = b.getAttribute('data-k');
   if (k === 'body') { var r = document.createRange(); r.selectNodeContents(document.getElementById('p')); var s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges(); }

@@ -48,6 +48,8 @@ var SH = {
   DIEM_DANH: { name: 'DiemDanh', head: ['Mã họp', 'Mã TV', 'Tình trạng'] },
   KET_LUAN: { name: 'KetLuan', head: ['Mã họp', 'STT', 'Nội dung kết luận', 'Mã TB thực hiện', 'Phụ trách (Mã TV)', 'Hạn', 'Mã ĐV phát sinh'] },
   XAC_NHAN: { name: 'XacNhan', head: ['Mã XN', 'Loại', 'Đối tượng', 'Tiêu đề', 'Nội dung', 'Phiên bản', 'Mã TV xác nhận', 'Email', 'Token', 'Tạo lúc', 'Hạn', 'Gửi lúc', 'Kênh gửi', 'Đã nhắc', 'Trạng thái', 'Kết quả lúc', 'Kênh', 'Ý kiến', 'Ý kiến sau hạn'] },
+  // Hộp thư chờ tạo nháp Outlook (Power Automate đọc tab này và tạo bản nháp trong Outlook). Có email + link cá nhân: KHÔNG xuất ra Public.
+  HOP_THU: { name: 'HopThuOutlook', head: ['Ma', 'Loai', 'To', 'Cc', 'Subject', 'BodyHtml', 'TrangThai', 'TaoLuc', 'NhapLuc', 'GhiChu'] },
   CAP_NHAT: { name: 'CapNhatNgay', head: ['Thời điểm', 'Mã TV', 'Mã ĐV', 'Trạng thái', '% hoàn thành', 'Link sản phẩm', 'Việc đã làm', 'Vướng mắc', 'Đóng góp thêm', 'Bước tiếp theo', 'Ngày dự kiến xong', 'Mức rủi ro'] },
 };
 var TRANG_THAI_DV = ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'];
@@ -895,6 +897,7 @@ function onOpen() {
     .addItem('Làm mới danh sách chọn trong Form', 'refreshFormChoices')
     .addSeparator()
     .addItem('Link phiếu Excel cập nhật tuần (từng người)', 'menuLinkPhieu')
+    .addItem('Tạo nháp Outlook cho mọi email cần gửi (Power Automate)', 'menuHopThuOutlook')
     .addToUi();
 }
 
@@ -1101,6 +1104,7 @@ function hourlyJob() {
     var c = cfg_();
     if (c['FORM_CAP_NHAT_ID'] && c['FORM_LICH_ID'] && c['FORM_KET_LUAN_ID']) refreshFormChoices();
   } catch (err) { Logger.log('refreshFormChoices lỗi: ' + err.message); }
+  try { hopThuTuDong_(); } catch (err) { Logger.log('Hộp thư Outlook lỗi: ' + err.message); }
   publishPublic();
 }
 
@@ -1881,6 +1885,13 @@ function mailtoUrl_(to, cc, subject, body, bodyNgan) {
 function menuLinkPhieu() {
   var url = webUrl_();
   if (!url) return SpreadsheetApp.getUi().alert('Chưa có WEB_APP_URL. Vui lòng triển khai Web app rồi ghi link vào tab CauHinh.');
+  var r = emailPhieuTuan_(url);
+  var tpl = HtmlService.createTemplateFromFile('PhieuLinks');
+  tpl.data = JSON.stringify(r.list).replace(/</g, '\\u003c');
+  SpreadsheetApp.getUi().showModalDialog(tpl.evaluate().setWidth(1100).setHeight(720), 'Link phiếu Excel cập nhật tuần – hạn ' + r.hanTxt);
+}
+/** Email cập nhật tuần cho từng người phải nhập liệu (link phiếu cá nhân + link War Room). Dùng cho menu và hộp thư Outlook. */
+function emailPhieuTuan_(url) {
   var tok = phieuTokens_(), han = phieuHan_(), hanTxt = han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/');
   var tbTen = {};
   read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
@@ -1898,7 +1909,5 @@ function menuLinkPhieu() {
     x.mailto = m.email ? mailtoUrl_(m.email, cc, x.subject, x.body, ngan) : '';
     return x;
   });
-  var tpl = HtmlService.createTemplateFromFile('PhieuLinks');
-  tpl.data = JSON.stringify(list).replace(/</g, '\\u003c');
-  SpreadsheetApp.getUi().showModalDialog(tpl.evaluate().setWidth(1100).setHeight(720), 'Link phiếu Excel cập nhật tuần – hạn ' + hanTxt);
+  return { list: list, han: han, hanTxt: hanTxt };
 }
