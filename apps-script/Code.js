@@ -44,7 +44,7 @@ var SH = {
   CAU_HINH: { name: 'CauHinh', head: ['Khóa', 'Giá trị', 'Ghi chú'] },
   LOAI_XN: { name: 'LoaiXN', head: ['Mã loại', 'Tên loại', 'SLA (ngày làm việc)', 'Cho phép mặc nhiên đồng ý'] },
   TIEU_BAN: { name: 'DM_TieuBan', head: ['Mã TB', 'Tên tiểu ban', 'Cấu phần chính', 'Ghi chú', 'Đầu mối cập nhật (Mã TV)', 'Tên khác (PIC)'] },
-  THANH_VIEN: { name: 'DM_ThanhVien', head: ['Mã TV', 'Họ tên', 'Email', 'Mã TB', 'Vai trò', 'Chức danh trong email', 'Ban Triển khai', 'Đang hoạt động'] },
+  THANH_VIEN: { name: 'DM_ThanhVien', head: ['Mã TV', 'Họ tên', 'Email', 'Mã TB', 'Vai trò', 'Chức danh trong email', 'Ban Triển khai', 'Đang hoạt động', 'Mã phiếu cập nhật'] },
   DIEM_DANH: { name: 'DiemDanh', head: ['Mã họp', 'Mã TV', 'Tình trạng'] },
   KET_LUAN: { name: 'KetLuan', head: ['Mã họp', 'STT', 'Nội dung kết luận', 'Mã TB thực hiện', 'Phụ trách (Mã TV)', 'Hạn', 'Mã ĐV phát sinh'] },
   XAC_NHAN: { name: 'XacNhan', head: ['Mã XN', 'Loại', 'Đối tượng', 'Tiêu đề', 'Nội dung', 'Phiên bản', 'Mã TV xác nhận', 'Email', 'Token', 'Tạo lúc', 'Hạn', 'Gửi lúc', 'Kênh gửi', 'Đã nhắc', 'Trạng thái', 'Kết quả lúc', 'Kênh', 'Ý kiến', 'Ý kiến sau hạn'] },
@@ -175,6 +175,11 @@ function members_() {
       chucDanh: r['Chức danh trong email'], banTrienKhai: yes_(r['Ban Triển khai']), active: r['Đang hoạt động'] === '' || yes_(r['Đang hoạt động']) };
   });
 }
+/**
+ * Ai phải nhập tiến độ (Form cập nhật tuần / phiếu Excel / hạn 14:00 thứ Sáu): thành viên đang hoạt động từ Ban Triển khai
+ * xuống các tiểu ban. Ban Chỉ đạo (Vai trò có "Ban Chỉ đạo", không thuộc tiểu ban nào) không phải nhập.
+ */
+function phaiNhapLieu_(m) { return !!(m && m.active && !/ban\s*chỉ\s*đạo/i.test(String(m.vaiTro || ''))); }
 function memberBy_(ma) { return members_().filter(function (m) { return m.ma === ma; })[0]; }
 function truongTB_(maTB) { return members_().filter(function (m) { return m.active && m.maTB === maTB && /trưởng/i.test(m.vaiTro); }); }
 function webUrl_() {
@@ -886,6 +891,8 @@ function onOpen() {
     .addItem('Cập nhật dashboard & Gantt ngay', 'hourlyJob')
     .addItem('Tính điểm đóng góp tuần này', 'weeklyScore')
     .addItem('Làm mới danh sách chọn trong Form', 'refreshFormChoices')
+    .addSeparator()
+    .addItem('Link phiếu Excel cập nhật tuần (từng người)', 'menuLinkPhieu')
     .addToUi();
 }
 
@@ -960,6 +967,8 @@ function menuGhiNhanEmail() {
 
 // ───────────────────────── trang xác nhận (web app) ─────────────────────────
 function doGet(e) {
+  var u = e && e.parameter && e.parameter.u;
+  if (u) return phieuPage_(String(u));
   var t = e && e.parameter && e.parameter.t;
   var tpl = HtmlService.createTemplateFromFile('Confirm');
   t = /^[0-9a-f]{32}$/.test(String(t || '')) ? String(t) : (t ? 'x' : '');
@@ -1304,7 +1313,7 @@ function weeklyScore() {
     var hanMuc = d.dauViec.filter(function (v) { return !v.isSummary && v.phuTrach === m.ma && inP(v.han); }).map(function (v) { return { hanLuc: v.han, xongLuc: v.xongLuc }; })
       .concat(d.xacNhan.filter(function (x) { return x.maTV === m.ma && inP(x.han) && x.trangThai !== Core.ST.HUY; })
         .map(function (x) { return { hanLuc: x.han, xongLuc: (x.kenh === Core.KENH_SLA) ? null : x.ketQuaLuc }; }));
-    if (phaiCapNhat[m.ma] && inP(hanTuan)) hanMuc.push({ hanLuc: hanTuan, xongLuc: nopTuan[m.ma] || null });
+    if (phaiCapNhat[m.ma] && phaiNhapLieu_(m) && inP(hanTuan)) hanMuc.push({ hanLuc: hanTuan, xongLuc: nopTuan[m.ma] || null });
     var nghiemThu = d.dauViec.filter(function (v) { return !v.isSummary && v.phuTrach === m.ma && inP(v.xongLuc) && v.nghiemThu; }).map(function (v) { return v.nghiemThu; });
     var chuDong = cdVals.filter(function (v) { return v[1] === m.ma && yes_(v[3]) && inP(asDate_(v[0])); }).length;
     var s = Core.scoreMember({ diemDanh: diemDanh, hanMuc: hanMuc, nghiemThu: nghiemThu, chuDong: chuDong }, W);
@@ -1560,19 +1569,29 @@ function onFormSubmitHandler(e) {
   } finally { lock.releaseLock(); }
 }
 function formCapNhat_(g, code) {
-  var maTV = code(g('Họ tên')), maDV = code(g('Đầu việc')), tt = g('Trạng thái'), pct = g('% hoàn thành');
-  append_(SH.CAP_NHAT, [{ 'Thời điểm': new Date(), 'Mã TV': maTV, 'Mã ĐV': maDV, 'Trạng thái': tt, '% hoàn thành': pct, 'Link sản phẩm': g('Link sản phẩm'),
-    'Việc đã làm': g('Việc đã làm trong tuần') || g('Việc đã làm hôm nay'), 'Vướng mắc': g('Vướng mắc / đề xuất'), 'Đóng góp thêm': g('Đóng góp thêm ngoài việc được giao'),
-    'Bước tiếp theo': g('Bước tiếp theo'), 'Ngày dự kiến xong': ymdCell_(g('Ngày dự kiến xong')), 'Mức rủi ro': g('Mức rủi ro') }]);
+  ghiCapNhat_({ maTV: code(g('Họ tên')), maDV: code(g('Đầu việc')), tt: g('Trạng thái'), pct: g('% hoàn thành'), link: g('Link sản phẩm'),
+    viec: g('Việc đã làm trong tuần') || g('Việc đã làm hôm nay'), vuong: g('Vướng mắc / đề xuất'), dongGop: g('Đóng góp thêm ngoài việc được giao'),
+    buoc: g('Bước tiếp theo'), ngay: g('Ngày dự kiến xong'), rui: g('Mức rủi ro') });
+}
+/**
+ * Ghi 1 bản cập nhật đầu việc (dùng chung cho Form và phiếu Excel): thêm dòng CapNhatNgay, cập nhật Gantt_Database,
+ * "Hoàn thành" → Chờ nghiệm thu + tự tạo yêu cầu nghiệm thu NTSP.
+ */
+function ghiCapNhat_(u) {
+  var maTV = u.maTV, maDV = u.maDV, tt = u.tt || '', pct = u.pct == null ? '' : u.pct;
+  var ngay = ymdCell_(u.ngay);
+  append_(SH.CAP_NHAT, [{ 'Thời điểm': new Date(), 'Mã TV': maTV, 'Mã ĐV': maDV, 'Trạng thái': tt, '% hoàn thành': pct, 'Link sản phẩm': u.link || '',
+    'Việc đã làm': u.viec || '', 'Vướng mắc': u.vuong || '', 'Đóng góp thêm': u.dongGop || '',
+    'Bước tiếp theo': u.buoc || '', 'Ngày dự kiến xong': ngay, 'Mức rủi ro': u.rui || '' }]);
   var dv = read_(SH.GANTT_DB).filter(function (r) { return r['Row_Type'] === 'task' && String(r['WBS']) === String(maDV); })[0];
   if (!dv) return;
   var patch = {};
   if (tt) patch['TrangThai'] = tt;
   if (pct !== '' && !isNaN(Number(pct))) patch['Pct_HoanThanh'] = Math.max(0, Math.min(100, Number(pct)));
-  if (g('Link sản phẩm')) patch['Link_SanPham'] = g('Link sản phẩm');
-  if (g('Bước tiếp theo')) patch['BuocTiepTheo'] = g('Bước tiếp theo');
-  if (ymdCell_(g('Ngày dự kiến xong'))) patch['NgayDuKienXong'] = ymdCell_(g('Ngày dự kiến xong'));
-  if (MUC_RUI_RO.indexOf(g('Mức rủi ro')) >= 0) patch['MucRuiRo'] = g('Mức rủi ro');
+  if (u.link) patch['Link_SanPham'] = u.link;
+  if (u.buoc) patch['BuocTiepTheo'] = u.buoc;
+  if (ngay) patch['NgayDuKienXong'] = ngay;
+  if (MUC_RUI_RO.indexOf(u.rui) >= 0) patch['MucRuiRo'] = u.rui;
   patch['CapNhatLuc'] = new Date();
   if (/^Hoàn thành/.test(tt)) {
     patch['TrangThai'] = 'Chờ nghiệm thu';
@@ -1697,9 +1716,133 @@ function refreshFormChoices() {
     else if (it.getType() === FormApp.ItemType.CHECKBOX) it.asCheckboxItem().setChoiceValues(choices);
   };
   var f1 = FormApp.openById(cfg['FORM_CAP_NHAT_ID']), f2 = FormApp.openById(cfg['FORM_LICH_ID']), f3 = FormApp.openById(cfg['FORM_KET_LUAN_ID']);
-  setList(f1, 'Họ tên', memLabels); setList(f1, 'Đầu việc', dvLabels.length ? dvLabels : ['(chưa có đầu việc)']);
+  var nhapLabels = mem.filter(phaiNhapLieu_).map(function (m) { return m.ma + ' – ' + m.hoTen; });
+  setList(f1, 'Họ tên', nhapLabels); setList(f1, 'Đầu việc', dvLabels.length ? dvLabels : ['(chưa có đầu việc)']);
   setList(f2, 'Tiểu ban', tbLabels);
   setList(f3, 'Cuộc họp', hopLabels); setList(f3, 'Tiểu ban chủ trì', tbLabels);
   ['Có mặt', 'Đến muộn', 'Vắng có phép'].forEach(function (t) { setList(f3, t, memLabels); });
   setList(f3, 'Người cần xác nhận kết luận', truong.length ? truong : memLabels);
+}
+
+// ───────────────────────── phiếu Excel cập nhật tuần ─────────────────────────
+// Mỗi người phải nhập liệu có 1 link cá nhân (?u=<mã phiếu>): tải phiếu .xlsx đã điền sẵn đầu việc của mình,
+// điền trên Excel rồi nộp lại tại chính link đó. Kết quả ghi giống hệt Form cập nhật tuần.
+var PHIEU_COT_TOKEN = 'Mã phiếu cập nhật';
+function phieuTokens_() {
+  var rows = read_(SH.THANH_VIEN), byMa = {};
+  rows.forEach(function (r) {
+    var m = { ma: r['Mã TV'], vaiTro: r['Vai trò'], active: r['Đang hoạt động'] === '' || yes_(r['Đang hoạt động']) };
+    if (!m.ma || !phaiNhapLieu_(m)) return;
+    var t = String(r[PHIEU_COT_TOKEN] || '').trim();
+    if (!/^[0-9a-f]{32}$/.test(t)) { t = token_(); set_(SH.THANH_VIEN, r._row, (function (o) { o[PHIEU_COT_TOKEN] = t; return o; })({})); }
+    byMa[m.ma] = t;
+  });
+  return byMa;
+}
+function phieuMember_(t) {
+  t = String(t || '');
+  if (!/^[0-9a-f]{32}$/.test(t)) return null;
+  var r = read_(SH.THANH_VIEN).filter(function (x) { return String(x[PHIEU_COT_TOKEN] || '').trim() === t; })[0];
+  var m = r && memberBy_(r['Mã TV']);
+  return m && phaiNhapLieu_(m) ? m : null;
+}
+/** Đầu việc lá, chưa Hoàn thành, mà người này phải cập nhật: phụ trách trực tiếp, hoặc là đầu mối của tiểu ban phụ trách kiểu "Tiểu ban" / chưa có người phụ trách. */
+function phieuDauViec_(m) {
+  var dauMoi = {};
+  read_(SH.TIEU_BAN).forEach(function (t) { if (t['Đầu mối cập nhật (Mã TV)']) dauMoi[t['Mã TB']] = String(t['Đầu mối cập nhật (Mã TV)']).trim(); });
+  var shG = sheet_(SH.GANTT_DB), gLast = shG.getLastRow();
+  var pctFmts = gLast >= 2 ? shG.getRange(2, SH.GANTT_DB.head.indexOf('Pct_HoanThanh') + 1, gLast - 1, 1).getNumberFormats() : [];
+  var all = read_(SH.GANTT_DB).filter(function (r) { return r['WBS'] !== '' && r['WBS'] != null; }), hasChild = {};
+  all.forEach(function (r) { if (r['Parent']) hasChild[String(r['Parent']).trim()] = true; });
+  return all.filter(function (r) {
+    var wbs = String(r['WBS']).trim();
+    if (String(r['Row_Type'] || 'task').toLowerCase() !== 'task' || hasChild[wbs] || r['TrangThai'] === 'Hoàn thành') return false;
+    var owners = String(r['PhuTrach_MaTV'] || '').split(/[\s,;\/]+/).filter(String);
+    if (owners.indexOf(m.ma) >= 0) return true;
+    return dauMoi[r['MaTB']] === m.ma && (r['Loai_PhuTrach'] === 'Tiểu ban' || !owners.length);
+  }).map(function (r) {
+    return { wbs: String(r['WBS']).trim(), ten: r['Task_Name'], tb: r['MaTB'] || '', han: ymdCell_(r['End_Date']), ttCu: r['TrangThai'] || 'Chưa bắt đầu',
+      tt: Phieu.TRANG_THAI.indexOf(r['TrangThai']) >= 0 ? r['TrangThai'] : '', pct: normalizePct_(r['Pct_HoanThanh'], (pctFmts[r._row - 2] || [''])[0]),
+      buoc: String(r['BuocTiepTheo'] || ''), ngay: ymdCell_(r['NgayDuKienXong']), rui: String(r['MucRuiRo'] || ''), link: String(r['Link_SanPham'] || '') };
+  });
+}
+function phieuHan_() {
+  var today = Core.ymdOf(new Date()), fri = Reports.ymdAdd(Reports.mondayOf(today), 4);
+  return { ymd: fri, gio: String(cfg_()['GIO_HAN_CAP_NHAT_TUAN'] || GIO_HAN_CAP_NHAT_TUAN) };
+}
+function phieuPage_(u) {
+  var m = phieuMember_(u), han = phieuHan_();
+  var vm = m ? { state: 'ok', hoTen: m.hoTen, ma: m.ma, soViec: phieuDauViec_(m).length, han: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/') } : { state: 'invalid' };
+  var tpl = HtmlService.createTemplateFromFile('Phieu');
+  tpl.token = m ? u : '';
+  tpl.vm = JSON.stringify(vm).replace(/</g, '\\u003c');
+  return tpl.evaluate().setTitle('SCP – Phiếu cập nhật tuần').addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+/** Gọi từ trang phiếu: trả về file .xlsx (base64) đã điền sẵn đầu việc của người có link. */
+function taiPhieu(u) {
+  var m = phieuMember_(u);
+  if (!m) throw new Error('Link phiếu không hợp lệ hoặc đã được cấp lại. Vui lòng liên hệ Tổ Thư ký.');
+  var han = phieuHan_(), rows = phieuDauViec_(m), now = new Date();
+  var bytes = Phieu.buildXlsx({
+    maTV: m.ma, taoLuc: Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm'), rows: rows,
+    tieuDe: 'Phiếu cập nhật tuần – ' + m.ma + ' – ' + m.hoTen + ' – hạn ' + han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'),
+    huongDan: 'Chỉ sửa các cột nền trắng (cột xám là thông tin hiện tại trên hệ thống). Dòng không thay đổi sẽ được bỏ qua. ' +
+      'Chọn "Hoàn thành – gửi nghiệm thu" khi sản phẩm đã xong (hệ thống tự gửi yêu cầu nghiệm thu). Lưu file (.xlsx) rồi nộp lại tại đúng link đã tải phiếu.',
+  });
+  return { name: 'PhieuCapNhat_' + m.ma + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length };
+}
+/** Gọi từ trang phiếu: đọc phiếu đã điền và ghi như Form cập nhật tuần. */
+function nopPhieu(u, b64) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  var res;
+  try {
+    var m = phieuMember_(u);
+    if (!m) throw new Error('Link phiếu không hợp lệ hoặc đã được cấp lại. Vui lòng liên hệ Tổ Thư ký.');
+    b64 = String(b64 || '');
+    if (!b64 || b64.length > 8 * 1024 * 1024) throw new Error('File trống hoặc quá lớn (tối đa ~6 MB).');
+    var entries;
+    try { entries = Utilities.unzip(Utilities.newBlob(Utilities.base64Decode(b64), 'application/zip', 'phieu.zip')); }
+    catch (e) { throw new Error('File không đọc được: cần file Excel .xlsx (không phải .xls, .csv hay file đang khóa).'); }
+    var files = {};
+    entries.forEach(function (b) { var n = String(b.getName()); if (/\.(xml|rels)$/i.test(n)) files[n] = b.getDataAsString('UTF-8'); });
+    var p = Phieu.parse(files);
+    if (p.maTV && p.maTV !== m.ma) throw new Error('Phiếu này là của ' + p.maTV + ', không phải của bạn (' + m.ma + '). Vui lòng nộp tại đúng link của người được giao.');
+    var allowed = {};
+    phieuDauViec_(m).forEach(function (r) { allowed[r.wbs] = r; });
+    var capNhat = [], khongDoi = 0, boQua = [];
+    p.rows.forEach(function (r) {
+      var cur = allowed[r.wbs];
+      if (!cur) { boQua.push(r.wbs + ': không thuộc phần bạn cập nhật, hoặc đã Hoàn thành.'); return; }
+      var doi = (r.tt && r.tt !== cur.tt) || (r.pct != null && r.pct !== cur.pct) || (r.buoc && r.buoc !== cur.buoc) || (r.ngay && r.ngay !== cur.ngay) ||
+        (r.rui && r.rui !== cur.rui) || (r.link && r.link !== cur.link) || r.viec || r.vuong;
+      if (!doi) { khongDoi++; return; }
+      ghiCapNhat_({ maTV: m.ma, maDV: r.wbs, tt: r.tt, pct: r.pct == null ? '' : r.pct, link: r.link && r.link !== cur.link ? r.link : '',
+        viec: r.viec, vuong: r.vuong, dongGop: '', buoc: r.buoc, ngay: r.ngay, rui: r.rui });
+      capNhat.push(r.wbs);
+    });
+    res = { ok: true, capNhat: capNhat, khongDoi: khongDoi, boQua: boQua, loi: p.loi };
+  } finally { lock.releaseLock(); }
+  if (res.capNhat.length) { try { publishPublic(); } catch (e) { Logger.log('publishPublic sau phiếu Excel: ' + e.message); } }
+  return res;
+}
+/** Menu Tổ Thư ký: danh sách link phiếu từng người + nội dung email để dán vào Outlook. */
+function menuLinkPhieu() {
+  var url = webUrl_();
+  if (!url) return SpreadsheetApp.getUi().alert('Chưa có WEB_APP_URL. Vui lòng triển khai Web app rồi ghi link vào tab CauHinh.');
+  var tok = phieuTokens_(), han = phieuHan_(), hanTxt = han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/');
+  var tbTen = {};
+  read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
+  var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
+    var link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma];
+    return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', soViec: phieuDauViec_(m).length, link: link,
+      subject: '[SCP] Cập nhật tiến độ tuần – hạn ' + hanTxt,
+      body: 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị anh/chị cập nhật tiến độ các đầu việc được giao trước ' + hanTxt + '.\n' +
+        'Mở link cá nhân dưới đây → "Tải phiếu Excel" → điền các cột nền trắng → lưu → "Nộp phiếu" tại chính link này:\n' + link +
+        '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
+  });
+  var tpl = HtmlService.createTemplateFromFile('PhieuLinks');
+  tpl.data = JSON.stringify(list).replace(/</g, '\\u003c');
+  SpreadsheetApp.getUi().showModalDialog(tpl.evaluate().setWidth(1100).setHeight(720), 'Link phiếu Excel cập nhật tuần – hạn ' + hanTxt);
 }
