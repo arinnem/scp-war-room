@@ -54,6 +54,8 @@ var TRANG_THAI_DV = ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', '
 var LOAI_PHU_TRACH = ['Cá nhân', 'Tiểu ban', 'Chính + hỗ trợ'];
 var MUC_RUI_RO = ['Xanh', 'Vàng', 'Đỏ'];
 var GIO_HAN_CAP_NHAT_TUAN = '14:00'; // hạn cập nhật tuần: 14:00 thứ Sáu (sửa ở CauHinh.GIO_HAN_CAP_NHAT_TUAN)
+/** Giờ hạn cập nhật tuần (HH:mm). Google Sheets tự đổi "14:00" thành ô giờ (Date 30/12/1899) nên phải đọc qua hmCell_. */
+function gioHanTuan_(cfg) { var g = hmCell_((cfg || cfg_())['GIO_HAN_CAP_NHAT_TUAN']); return /^\d{1,2}:\d{2}$/.test(g) ? g : GIO_HAN_CAP_NHAT_TUAN; }
 var TINH_TRANG_HOP = ['Có mặt', 'Đến muộn', 'Vắng có phép', 'Vắng không phép'];
 var FORM_TAB = { CAP_NHAT: 'F_CapNhat', LICH: 'F_LichTuan', KET_LUAN: 'F_KetLuan' };
 var TZ = 'Asia/Ho_Chi_Minh';
@@ -1290,16 +1292,14 @@ function weeklyScore() {
 
   // Hạn cập nhật tuần: 14:00 thứ Sáu. Ai đang phụ trách đầu việc chưa xong (trực tiếp, hoặc là đầu mối của tiểu ban
   // phụ trách theo kiểu "Tiểu ban") có 1 hạn mục; nộp Form "Cập nhật tuần" trước hạn = đúng hạn.
-  var hanTuan = Core.atLocal(Reports.ymdAdd(mon, 4), String(cfg['GIO_HAN_CAP_NHAT_TUAN'] || GIO_HAN_CAP_NHAT_TUAN));
-  var dauMoiTB = {};
-  read_(SH.TIEU_BAN).forEach(function (t) { if (t['Đầu mối cập nhật (Mã TV)']) dauMoiTB[t['Mã TB']] = String(t['Đầu mối cập nhật (Mã TV)']).trim(); });
+  var hanTuan = Core.atLocal(Reports.ymdAdd(mon, 4), gioHanTuan_(cfg));
+  var nguoiCapNhat = nguoiCapNhatFn_(d.thanhVien);
   var loaiPT = {};
   read_(SH.GANTT_DB).forEach(function (r) { loaiPT[String(r['WBS'] || '').trim()] = r['Loai_PhuTrach']; });
   var phaiCapNhat = {};
   d.dauViec.forEach(function (v) {
     if (v.isSummary || v.trangThai === 'Hoàn thành') return;
-    var nguoi = loaiPT[v.ma] === 'Tiểu ban' ? (dauMoiTB[v.maTB] || v.phuTrach) : v.phuTrach;
-    if (nguoi) phaiCapNhat[nguoi] = true;
+    nguoiCapNhat({ owners: v.phuTrach, maTB: v.maTB, loai: loaiPT[v.ma] }).forEach(function (ma) { phaiCapNhat[ma] = true; });
   });
   var nopTuan = {};
   read_(SH.CAP_NHAT).forEach(function (r) {
@@ -1747,9 +1747,36 @@ function phieuMember_(t) {
   return m && phaiNhapLieu_(m) ? m : null;
 }
 /** Đầu việc lá, chưa Hoàn thành, mà người này phải cập nhật: phụ trách trực tiếp, hoặc là đầu mối của tiểu ban phụ trách kiểu "Tiểu ban" / chưa có người phụ trách. */
-function phieuDauViec_(m) {
+/**
+ * Ai phải cập nhật 1 đầu việc (dùng chung cho phiếu Excel và hạn 14:00 thứ Sáu):
+ *  - Loai_PhuTrach = "Tiểu ban", hoặc chưa có PhuTrach_MaTV → người phụ trách của tiểu ban (MaTB):
+ *    Đầu mối cập nhật; chưa có đầu mối → Trưởng tiểu ban; chưa có trưởng → các thành viên của tiểu ban đó.
+ *  - còn lại → các mã trong PhuTrach_MaTV.
+ * Chỉ tính người phải nhập liệu (không gồm Ban Chỉ đạo).
+ */
+function nguoiCapNhatFn_(mem) {
+  mem = (mem || members_()).filter(phaiNhapLieu_);
   var dauMoi = {};
   read_(SH.TIEU_BAN).forEach(function (t) { if (t['Đầu mối cập nhật (Mã TV)']) dauMoi[t['Mã TB']] = String(t['Đầu mối cập nhật (Mã TV)']).trim(); });
+  var nhap = {};
+  mem.forEach(function (m) { nhap[m.ma] = true; });
+  var theoTB = {};
+  var tbNguoi = function (maTB) {
+    if (!maTB) return [];
+    if (theoTB[maTB]) return theoTB[maTB];
+    var trongTB = mem.filter(function (m) { return m.maTB === maTB; });
+    var truong = trongTB.filter(function (m) { return /trưởng/i.test(m.vaiTro); });
+    var list = dauMoi[maTB] && nhap[dauMoi[maTB]] ? [dauMoi[maTB]] : (truong.length ? truong : trongTB).map(function (m) { return m.ma; });
+    return (theoTB[maTB] = list);
+  };
+  return function (t) {
+    var owners = String(t.owners || '').split(/[\s,;\/]+/).filter(function (x) { return x && nhap[x]; });
+    return t.loai === 'Tiểu ban' || !owners.length ? tbNguoi(t.maTB) : owners;
+  };
+}
+/** Đầu việc lá, chưa Hoàn thành, mà người này phải cập nhật (xem nguoiCapNhatFn_). */
+function phieuDauViec_(m, nguoiCapNhat) {
+  nguoiCapNhat = nguoiCapNhat || nguoiCapNhatFn_();
   var shG = sheet_(SH.GANTT_DB), gLast = shG.getLastRow();
   var pctFmts = gLast >= 2 ? shG.getRange(2, SH.GANTT_DB.head.indexOf('Pct_HoanThanh') + 1, gLast - 1, 1).getNumberFormats() : [];
   var all = read_(SH.GANTT_DB).filter(function (r) { return r['WBS'] !== '' && r['WBS'] != null; }), hasChild = {};
@@ -1757,18 +1784,19 @@ function phieuDauViec_(m) {
   return all.filter(function (r) {
     var wbs = String(r['WBS']).trim();
     if (String(r['Row_Type'] || 'task').toLowerCase() !== 'task' || hasChild[wbs] || r['TrangThai'] === 'Hoàn thành') return false;
-    var owners = String(r['PhuTrach_MaTV'] || '').split(/[\s,;\/]+/).filter(String);
-    if (owners.indexOf(m.ma) >= 0) return true;
-    return dauMoi[r['MaTB']] === m.ma && (r['Loai_PhuTrach'] === 'Tiểu ban' || !owners.length);
+    return nguoiCapNhat({ owners: r['PhuTrach_MaTV'], maTB: r['MaTB'], loai: r['Loai_PhuTrach'] }).indexOf(m.ma) >= 0;
   }).map(function (r) {
     return { wbs: String(r['WBS']).trim(), ten: r['Task_Name'], tb: r['MaTB'] || '', han: ymdCell_(r['End_Date']), ttCu: r['TrangThai'] || 'Chưa bắt đầu',
       tt: Phieu.TRANG_THAI.indexOf(r['TrangThai']) >= 0 ? r['TrangThai'] : '', pct: normalizePct_(r['Pct_HoanThanh'], (pctFmts[r._row - 2] || [''])[0]),
       buoc: String(r['BuocTiepTheo'] || ''), ngay: ymdCell_(r['NgayDuKienXong']), rui: String(r['MucRuiRo'] || ''), link: String(r['Link_SanPham'] || '') };
   });
 }
+/** Hạn phiếu đang mở: 14:00 thứ Sáu tuần này; đã qua hạn (chiều thứ Sáu, thứ Bảy, Chủ nhật) → thứ Sáu tuần sau. */
 function phieuHan_() {
-  var today = Core.ymdOf(new Date()), fri = Reports.ymdAdd(Reports.mondayOf(today), 4);
-  return { ymd: fri, gio: String(cfg_()['GIO_HAN_CAP_NHAT_TUAN'] || GIO_HAN_CAP_NHAT_TUAN) };
+  var now = new Date(), gio = gioHanTuan_();
+  var fri = Reports.ymdAdd(Reports.mondayOf(Core.ymdOf(now)), 4);
+  if (now.getTime() > Core.atLocal(fri, gio).getTime()) fri = Reports.ymdAdd(fri, 7);
+  return { ymd: fri, gio: gio };
 }
 function phieuPage_(u) {
   var m = phieuMember_(u), han = phieuHan_();
@@ -1834,9 +1862,10 @@ function menuLinkPhieu() {
   var tok = phieuTokens_(), han = phieuHan_(), hanTxt = han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/');
   var tbTen = {};
   read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
+  var nguoiCapNhat = nguoiCapNhatFn_();
   var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
     var link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma];
-    return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', soViec: phieuDauViec_(m).length, link: link,
+    return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', soViec: phieuDauViec_(m, nguoiCapNhat).length, link: link,
       subject: '[SCP] Cập nhật tiến độ tuần – hạn ' + hanTxt,
       body: 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị anh/chị cập nhật tiến độ các đầu việc được giao trước ' + hanTxt + '.\n' +
         'Mở link cá nhân dưới đây → "Tải phiếu Excel" → điền các cột nền trắng → lưu → "Nộp phiếu" tại chính link này:\n' + link +

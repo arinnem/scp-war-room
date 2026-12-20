@@ -191,3 +191,30 @@ test('AC-50 Apps Script không cho file .gs và .html trùng tên: mọi file tr
   const names = fs.readdirSync(require('path').join(__dirname, '..', 'apps-script')).filter((f) => /\.(js|html)$/.test(f)).map((f) => f.replace(/\.(js|html)$/, ''));
   assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
 });
+
+test('AC-51 dữ liệu thật: đầu việc chỉ có MaTB (chưa có người phụ trách) vào phiếu của đầu mối → trưởng tiểu ban → thành viên; giờ hạn dạng ô giờ; Chủ nhật hiện hạn thứ Sáu tuần sau', () => {
+  const g = load({ now: '2026-12-20T12:00:00+07:00' }); // Chủ nhật 20/12/2026
+  g.ctx.setup();
+  const gd = g.ctx.read_(g.ctx.SH.GANTT_DB);
+  // Bỏ người phụ trách như Sheet thật (chỉ có MaTB)
+  gd.filter((r) => r.Row_Type === 'task').forEach((r) => g.ctx.set_(g.ctx.SH.GANTT_DB, r._row, { PhuTrach_MaTV: '' }));
+  const mem = (ma) => g.ctx.memberBy_(ma);
+  const wbsOf = (ma) => [...g.ctx.phieuDauViec_(mem(ma)).map((r) => r.wbs)];
+  assert.deepEqual(wbsOf('TV06'), ['1.1', '1.2', '2.1', '4.2'], 'TB-SH chưa có đầu mối → Trưởng tiểu ban TV06');
+  assert.deepEqual(wbsOf('TV07'), [], 'thành viên thường không nhận việc của cả tiểu ban');
+  assert.deepEqual(wbsOf('TV09'), ['2.2', '2.3', '3.4'], 'TB-TK không có trưởng → thành viên của tổ');
+  const sh = g.ctx.read_(g.ctx.SH.TIEU_BAN).find((t) => t['Mã TB'] === 'TB-SH');
+  g.ctx.set_(g.ctx.SH.TIEU_BAN, sh._row, { 'Đầu mối cập nhật (Mã TV)': 'TV07' });
+  assert.deepEqual(wbsOf('TV07'), ['1.1', '1.2', '2.1', '4.2'], 'có đầu mối → đầu mối nhận');
+  assert.deepEqual(wbsOf('TV06'), []);
+
+  // CauHinh: Google Sheets đổi "14:00" thành ô giờ (Date 30/12/1899)
+  const c = g.ctx.read_(g.ctx.SH.CAU_HINH).find((r) => r['Khóa'] === 'GIO_HAN_CAP_NHAT_TUAN');
+  g.ctx.set_(g.ctx.SH.CAU_HINH, c._row, { 'Giá trị': new Date('1899-12-30T14:00:00+07:00') });
+  const t7 = g.ctx.phieuTokens_().TV07;
+  assert.equal(JSON.parse(g.ctx.doGet({ parameter: { u: t7 } }).tpl.vm).han, '14:00 thứ Sáu 25/12/2026');
+  g.clock.set('2026-12-25T13:59:00+07:00');
+  assert.equal(JSON.parse(g.ctx.doGet({ parameter: { u: t7 } }).tpl.vm).han, '14:00 thứ Sáu 25/12/2026');
+  g.clock.set('2026-12-25T14:01:00+07:00');
+  assert.equal(JSON.parse(g.ctx.doGet({ parameter: { u: t7 } }).tpl.vm).han, '14:00 thứ Sáu 01/01/2027');
+});

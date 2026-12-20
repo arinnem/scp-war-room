@@ -83,7 +83,8 @@
 ### Cập nhật bằng phiếu Excel (song song với Form)
 
 - Mỗi người phải cập nhật có **1 link cá nhân** (Web app `?u=<mã phiếu>`). Mở link → **Tải phiếu Excel** (file `.xlsx` đã điền sẵn các đầu việc của mình kèm trạng thái, %, bước tiếp theo, ngày dự kiến xong, mức rủi ro hiện tại) → sửa các cột nền trắng trên Excel → lưu → **Nộp phiếu** tại chính link đó.
-- Phiếu gồm các đầu việc lá chưa Hoàn thành mà người đó phụ trách (`PhuTrach_MaTV`), cộng đầu việc giao cả tiểu ban (`Loai_PhuTrach = Tiểu ban`, hoặc chưa có người phụ trách) nếu người đó là `Đầu mối cập nhật` của tiểu ban.
+- Phiếu gồm các đầu việc lá chưa Hoàn thành mà người đó phụ trách (`PhuTrach_MaTV`). Đầu việc giao cả tiểu ban (`Loai_PhuTrach = Tiểu ban`, hoặc chỉ có `MaTB` mà chưa có người phụ trách) vào phiếu của `Đầu mối cập nhật` của tiểu ban; chưa có đầu mối thì vào phiếu Trưởng tiểu ban; tiểu ban không có trưởng (ví dụ Tổ Thư ký) thì vào phiếu từng thành viên. Quy tắc này cũng dùng để tính hạn 14:00 thứ Sáu.
+- Hạn trên phiếu là 14:00 thứ Sáu tuần này; sau giờ đó (và thứ Bảy, Chủ nhật) phiếu hiện hạn thứ Sáu tuần sau.
 - Khi nộp, dòng nào thay đổi được ghi y hệt Form cập nhật tuần (dòng mới ở `CapNhatNgay`, cập nhật `Gantt_Database`, "Hoàn thành – gửi nghiệm thu" tự tạo yêu cầu nghiệm thu); dòng không đổi được bỏ qua. Hệ thống từ chối phiếu của người khác, đầu việc không thuộc phần mình và file không phải `.xlsx`, rồi báo rõ dòng nào bị bỏ qua.
 - Tổ Thư ký: menu **SCP War Room → "Link phiếu Excel cập nhật tuần (từng người)"** liệt kê từng người kèm nút chép người nhận, tiêu đề, nội dung email (đã có link) để dán vào Outlook. Link được lưu ở cột `Mã phiếu cập nhật` (cuối `DM_ThanhVien`, không xuất ra Public). Cấp lại link cho ai: xóa ô đó rồi mở lại menu.
 
