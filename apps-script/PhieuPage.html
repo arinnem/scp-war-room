@@ -50,7 +50,11 @@ if (VM.state !== 'ok') {
     '<div class="card"><div class="step">Bước 2 · Nộp phiếu đã điền</div>' +
       '<input type="file" id="f" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">' +
       '<button class="b-main" id="up">Nộp phiếu</button></div>' +
-    '<div id="res"></div>';
+    '<div id="res"></div>' +
+    (VM.dashboardUrl ? '<div class="card"><div class="step">Xem War Room</div>' +
+      '<div class="muted" style="margin-bottom:8px">Tiến độ chung của dự án, các tiểu ban và biểu đồ Gantt (cập nhật sau mỗi lần nộp).</div>' +
+      '<a target="_blank" rel="noopener" href="' + esc(VM.dashboardUrl) + '">Mở trang Tổng quan</a>' +
+      (VM.ganttUrl ? ' · <a target="_blank" rel="noopener" href="' + esc(VM.ganttUrl) + '">Mở biểu đồ Gantt</a>' : '') + '</div>' : '');
   document.getElementById('dl').addEventListener('click', taiPhieu);
   document.getElementById('up').addEventListener('click', nopPhieu);
 }
