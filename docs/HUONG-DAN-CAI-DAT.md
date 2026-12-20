@@ -16,7 +16,7 @@
 1. Tạo Google Sheet trống, đặt tên `"SCP War Room"`.
 2. Mở **Tiện ích mở rộng → Apps Script**. Tạo các file và dán nội dung tương ứng trong thư mục `apps-script/`:
    - Script (`.gs`): `Core.gs`, `Reports.gs`, `Qr.gs`, `Phieu.gs`, `Code.gs`, `Setup.gs` (lấy từ file `.js` cùng tên).
-   - Giao diện (`.html`): `Confirm.html`, `Composer.html`, `Report.html`, `GanttImport.html`, `Phieu.html`, `PhieuLinks.html`.
+   - Giao diện (`.html`): `Confirm.html`, `Composer.html`, `Report.html`, `GanttImport.html`, `PhieuPage.html`, `PhieuLinks.html`.
    - Bật **"Hiển thị tệp kê khai appsscript.json"** trong Cài đặt dự án rồi dán nội dung `appsscript.json`.
 3. Chọn hàm `setup` → **Chạy** → cấp quyền (Sheets, Forms, Drive, gửi email). Khi xong:
    - Hệ thống tự khởi tạo đủ 5 tab Gantt từ bộ mẫu chuẩn `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx` kèm công thức Google Sheets động (`WORKDAY.INTL`, `NETWORKDAYS.INTL`, `MIN`/`MAX`, `COUNTIF`, và công thức gộp tiến độ `TrangThai`/`Pct_HoanThanh` 3 cấp WBS) và **khóa Data Validation dạng danh sách chọn (Dropdown)** cho mọi cột chuẩn (`Row_Type`, `CauPhan`, `Priority`, `Show_Gate_Line`, `MaTB`, `PhuTrach_MaTV`, `TrangThai`, `Pct_HoanThanh` 0–100, `NghiemThu`...).
