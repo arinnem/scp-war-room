@@ -108,7 +108,7 @@ test('AC-48 phiếu Excel: link cá nhân → tải phiếu điền sẵn → n�
   const g = boot();
   const t7 = tokenOf(g, 'TV07');
   const page = g.ctx.doGet({ parameter: { u: t7 } });
-  assert.equal(page.tpl.name, 'Phieu');
+  assert.equal(page.tpl.name, 'PhieuPage');
   const vm = JSON.parse(page.tpl.vm);
   assert.equal(vm.state, 'ok');
   assert.equal(vm.soViec, 2);
@@ -184,4 +184,10 @@ test('AC-49 đầu việc giao cả tiểu ban nằm trong phiếu của đầu 
   assert.equal(x.soViec, 2);
   assert.match(x.body, new RegExp(x.link.replace(/[?.]/g, '\\$&')));
   assert.match(x.subject, /14:00 thứ Sáu/);
+});
+
+test('AC-50 Apps Script không cho file .gs và .html trùng tên: mọi file trong apps-script/ có tên gốc khác nhau', () => {
+  const fs = require('fs');
+  const names = fs.readdirSync(require('path').join(__dirname, '..', 'apps-script')).filter((f) => /\.(js|html)$/.test(f)).map((f) => f.replace(/\.(js|html)$/, ''));
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
 });

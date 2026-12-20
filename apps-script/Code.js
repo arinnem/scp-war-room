@@ -1773,7 +1773,7 @@ function phieuHan_() {
 function phieuPage_(u) {
   var m = phieuMember_(u), han = phieuHan_();
   var vm = m ? { state: 'ok', hoTen: m.hoTen, ma: m.ma, soViec: phieuDauViec_(m).length, han: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/') } : { state: 'invalid' };
-  var tpl = HtmlService.createTemplateFromFile('Phieu');
+  var tpl = HtmlService.createTemplateFromFile('PhieuPage');
   tpl.token = m ? u : '';
   tpl.vm = JSON.stringify(vm).replace(/</g, '\\u003c');
   return tpl.evaluate().setTitle('SCP – Phiếu cập nhật tuần').addMetaTag('viewport', 'width=device-width, initial-scale=1')
