@@ -218,3 +218,21 @@ test('AC-51 dữ liệu thật: đầu việc chỉ có MaTB (chưa có người
   g.clock.set('2026-12-25T14:01:00+07:00');
   assert.equal(JSON.parse(g.ctx.doGet({ parameter: { u: t7 } }).tpl.vm).han, '14:00 thứ Sáu 01/01/2027');
 });
+
+test('AC-52 War Room cho mọi thành viên: trang phiếu, email link phiếu và mô tả Form cập nhật tuần đều có link Tổng quan (file Public)', () => {
+  const g = boot();
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((x) => [x['Khóa'], x['Giá trị']]));
+  assert.match(cfg.DASHBOARD_URL, /^https:\/\/\S+\?sheet=/);
+  const vm = JSON.parse(g.ctx.phieuPage_(tokenOf(g, 'TV07')).tpl.vm);
+  assert.equal(vm.dashboardUrl, cfg.DASHBOARD_URL);
+  assert.equal(vm.ganttUrl, cfg.GANTT_URL);
+  let shown = null;
+  g.ctx.SpreadsheetApp.getUi = () => ({ showModalDialog: (h) => { shown = h; }, alert: () => {} });
+  g.ctx.menuLinkPhieu();
+  JSON.parse(shown.tpl.data).forEach((m) => assert.ok(m.body.includes(cfg.DASHBOARD_URL), m.ma));
+  assert.ok(g.ctx.formCapNhatDesc_().includes(cfg.DASHBOARD_URL));
+  // Link không phải https (ví dụ javascript:) bị bỏ qua
+  assert.deepEqual({ ...g.ctx.warRoomLinks_({ DASHBOARD_URL: 'javascript:alert(1)', GANTT_URL: '' }) }, { dashboard: '', gantt: '' });
+  // Link phiếu (token) không lọt vào trang War Room công khai
+  assert.doesNotMatch(cfg.DASHBOARD_URL, /u=|key=/);
+});

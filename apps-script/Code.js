@@ -1798,9 +1798,16 @@ function phieuHan_() {
   if (now.getTime() > Core.atLocal(fri, gio).getTime()) fri = Reports.ymdAdd(fri, 7);
   return { ymd: fri, gio: gio };
 }
+/** Link War Room (Tổng quan + Gantt, đọc file Public) cho mọi thành viên; chỉ nhận link https. */
+function warRoomLinks_(cfg) {
+  cfg = cfg || cfg_();
+  var ok = function (u) { u = String(u || '').trim(); return /^https:\/\/\S+$/.test(u) ? u : ''; };
+  return { dashboard: ok(cfg['DASHBOARD_URL']), gantt: ok(cfg['GANTT_URL']) };
+}
 function phieuPage_(u) {
-  var m = phieuMember_(u), han = phieuHan_();
-  var vm = m ? { state: 'ok', hoTen: m.hoTen, ma: m.ma, soViec: phieuDauViec_(m).length, han: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/') } : { state: 'invalid' };
+  var m = phieuMember_(u), han = phieuHan_(), wr = warRoomLinks_();
+  var vm = m ? { state: 'ok', hoTen: m.hoTen, ma: m.ma, soViec: phieuDauViec_(m).length, han: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'),
+    dashboardUrl: wr.dashboard, ganttUrl: wr.gantt } : { state: 'invalid' };
   var tpl = HtmlService.createTemplateFromFile('PhieuPage');
   tpl.token = m ? u : '';
   tpl.vm = JSON.stringify(vm).replace(/</g, '\\u003c');
@@ -1862,14 +1869,15 @@ function menuLinkPhieu() {
   var tok = phieuTokens_(), han = phieuHan_(), hanTxt = han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/');
   var tbTen = {};
   read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
-  var nguoiCapNhat = nguoiCapNhatFn_();
+  var nguoiCapNhat = nguoiCapNhatFn_(), wr = warRoomLinks_();
+  var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (War Room – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
   var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
     var link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma];
     return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', soViec: phieuDauViec_(m, nguoiCapNhat).length, link: link,
       subject: '[SCP] Cập nhật tiến độ tuần – hạn ' + hanTxt,
       body: 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị anh/chị cập nhật tiến độ các đầu việc được giao trước ' + hanTxt + '.\n' +
         'Mở link cá nhân dưới đây → "Tải phiếu Excel" → điền các cột nền trắng → lưu → "Nộp phiếu" tại chính link này:\n' + link +
-        '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
+        '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)' + xemWarRoom + '\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
   });
   var tpl = HtmlService.createTemplateFromFile('PhieuLinks');
   tpl.data = JSON.stringify(list).replace(/</g, '\\u003c');

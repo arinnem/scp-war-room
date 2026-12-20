@@ -558,6 +558,11 @@ var FORM_CAP_NHAT_TITLE = 'SCP – Cập nhật công việc hằng tuần';
 var FORM_CAP_NHAT_DESC = 'Hạn: 14:00 thứ Sáu hằng tuần. Người phụ trách (hoặc đầu mối cập nhật của tiểu ban, với đầu việc giao cho cả tiểu ban) ' +
   'gửi một lần cho MỖI đầu việc đang làm; bấm "Gửi câu trả lời khác" để cập nhật đầu việc tiếp theo. ' +
   'Chọn "Hoàn thành – gửi nghiệm thu" khi sản phẩm đã xong: hệ thống tự tạo yêu cầu nghiệm thu gửi Trưởng tiểu ban.';
+/** Mô tả Form cập nhật tuần, kèm link War Room (nếu đã có) để mọi người xem tiến độ chung. */
+function formCapNhatDesc_() {
+  var d = warRoomLinks_().dashboard;
+  return FORM_CAP_NHAT_DESC + (d ? ' Xem tiến độ chung của dự án (War Room): ' + d : '');
+}
 /** 3 câu hỏi cập nhật tuần: bước tiếp theo, ngày dự kiến xong, mức rủi ro. */
 function addCapNhatTuanItems_(f) {
   f.addParagraphTextItem().setTitle('Bước tiếp theo').setHelpText('Việc sẽ làm tuần tới để đầu việc tiến lên');
@@ -574,7 +579,7 @@ function upgradeFormCapNhatTuan_() {
   if (!id) return false;
   var f = FormApp.openById(id);
   if (!f) return false;
-  f.setTitle(FORM_CAP_NHAT_TITLE).setDescription(FORM_CAP_NHAT_DESC);
+  f.setTitle(FORM_CAP_NHAT_TITLE).setDescription(formCapNhatDesc_());
   var titles = f.getItems().map(function (i) { return i.getTitle(); });
   if (titles.indexOf('Bước tiếp theo') < 0) addCapNhatTuanItems_(f);
   return true;
