@@ -11,22 +11,29 @@
   td { padding:6px 8px; border-bottom:1px solid #eceff1; vertical-align:top; }
   button { font:inherit; font-size:12px; padding:5px 9px; border-radius:6px; border:1px solid #c9ced4; background:#fff; cursor:pointer; margin:0 4px 4px 0; }
   .muted { color:#52606d; }
+  a.mo { display:inline-block; font-size:12px; padding:5px 10px; border-radius:6px; background:#0b5cad; color:#fff; text-decoration:none; margin:0 4px 4px 0; font-weight:bold; }
+  tr.da td { background:#eef7f0; }
 </style>
 </head>
 <body>
-<div class="guide">Mỗi người 1 link riêng (không chuyển tiếp). Trên Outlook: mở email mới → bấm <b>Chép người nhận</b>, <b>Chép tiêu đề</b>, <b>Chép nội dung</b> và dán → gửi.
-  Người có 0 đầu việc vẫn có link để dùng khi được giao việc. Cần cấp lại link cho ai: xóa ô "Mã phiếu cập nhật" của người đó trong DM_ThanhVien rồi mở lại menu này.</div>
+<div class="guide"><b>Cách nhanh:</b> bấm <b>Mở email trong Outlook</b> ở từng dòng → Outlook mở sẵn email mới (người nhận, CC hộp thư chung, tiêu đề, nội dung có link phiếu và link War Room) → kiểm tra rồi bấm <b>Gửi</b>. Dòng đã mở được đánh dấu ✓.
+  Nếu bấm mà không thấy Outlook mở: đặt Outlook làm ứng dụng email mặc định của máy (Windows: Settings → Apps → Default apps → Outlook → MAILTO), hoặc dùng các nút <b>Chép</b> rồi dán vào email mới.
+  Mỗi người 1 link riêng (không chuyển tiếp). Người có 0 đầu việc vẫn có link để dùng khi được giao việc. Cần cấp lại link cho ai: xóa ô "Mã phiếu cập nhật" của người đó trong DM_ThanhVien rồi mở lại menu này.</div>
 <table><thead><tr><th>Mã TV</th><th>Họ tên</th><th>Tiểu ban</th><th>Số đầu việc</th><th>Email</th></tr></thead><tbody id="b"></tbody></table>
 <script>
 var L = <?!= data ?>;
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 document.getElementById('b').innerHTML = L.map(function(x, i){
   return '<tr><td>' + esc(x.ma) + '</td><td>' + esc(x.hoTen) + '</td><td>' + esc(x.tb) + '</td><td>' + esc(x.soViec) + '</td><td>' +
-    '<button data-i="' + i + '" data-k="email">Chép người nhận</button><button data-i="' + i + '" data-k="subject">Chép tiêu đề</button>' +
+    (/^mailto:/.test(x.mailto || '') ? '<a class="mo" target="_blank" rel="noopener" data-i="' + i + '" href="' + esc(x.mailto) + '">Mở email trong Outlook</a><br>' : '') +
+    '<button data-i="' + i + '" data-k="email">Chép người nhận</button>' + (x.cc ? '<button data-i="' + i + '" data-k="cc">Chép CC</button>' : '') +
+    '<button data-i="' + i + '" data-k="subject">Chép tiêu đề</button>' +
     '<button data-i="' + i + '" data-k="body">Chép nội dung</button><button data-i="' + i + '" data-k="link">Chép link</button>' +
     '<div class="muted">' + esc(x.email) + '</div></td></tr>';
 }).join('') || '<tr><td colspan="5">Chưa có thành viên nào phải nhập liệu.</td></tr>';
 document.addEventListener('click', function(e){
+  var a = e.target.closest('a.mo');
+  if (a) { var tr = a.closest('tr'); tr.className = 'da'; a.textContent = 'Đã mở ✓ (mở lại)'; return; }
   var b = e.target.closest('button[data-k]'); if (!b) return;
   var t = document.createElement('textarea'); t.value = L[+b.getAttribute('data-i')][b.getAttribute('data-k')];
   document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();

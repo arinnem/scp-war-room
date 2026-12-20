@@ -239,7 +239,7 @@ function load(opts = {}) {
   };
   vm.createContext(ctx);
   const dir = path.join(__dirname, '..', 'apps-script');
-  for (const f of ['Core.js', 'Reports.js', 'Qr.js', 'Phieu.js', 'Code.js', 'Setup.js']) {
+  for (const f of ['Core.js', 'Reports.js', 'Qr.js', 'Phieu.js', 'Code.js', 'Setup.js', 'Outlook.js']) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\nif \(typeof module !== 'undefined'\) module\.exports = \w+;\s*$/, '\n');
     vm.runInContext(src, ctx, { filename: f });
   }
