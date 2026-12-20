@@ -1862,22 +1862,41 @@ function nopPhieu(u, b64) {
   if (res.capNhat.length) { try { publishPublic(); } catch (e) { Logger.log('publishPublic sau phiếu Excel: ' + e.message); } }
   return res;
 }
-/** Menu Tổ Thư ký: danh sách link phiếu từng người + nội dung email để dán vào Outlook. */
+/**
+ * Link mailto: mở sẵn email mới trong Outlook (người nhận, CC, tiêu đề, nội dung). Nội dung dạng chữ thường;
+ * nếu link quá dài cho Windows (~2000 ký tự) thì dùng nội dung rút gọn (vẫn giữ link phiếu và link War Room).
+ */
+function mailtoUrl_(to, cc, subject, body, bodyNgan) {
+  var mk = function (b) {
+    var q = [];
+    if (cc) q.push('cc=' + encodeURIComponent(cc));
+    q.push('subject=' + encodeURIComponent(subject));
+    q.push('body=' + encodeURIComponent(String(b).replace(/\r?\n/g, '\r\n')));
+    return 'mailto:' + encodeURIComponent(to).replace(/%40/g, '@') + '?' + q.join('&');
+  };
+  var u = mk(body);
+  return u.length > 1900 && bodyNgan ? mk(bodyNgan) : u;
+}
+/** Menu Tổ Thư ký: danh sách link phiếu từng người + email soạn sẵn mở thẳng trong Outlook (hoặc chép để dán). */
 function menuLinkPhieu() {
   var url = webUrl_();
   if (!url) return SpreadsheetApp.getUi().alert('Chưa có WEB_APP_URL. Vui lòng triển khai Web app rồi ghi link vào tab CauHinh.');
   var tok = phieuTokens_(), han = phieuHan_(), hanTxt = han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/');
   var tbTen = {};
   read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
-  var nguoiCapNhat = nguoiCapNhatFn_(), wr = warRoomLinks_();
+  var nguoiCapNhat = nguoiCapNhatFn_(), wr = warRoomLinks_(), cc = String(cfg_()['HOP_THU_CHUNG'] || '').trim();
   var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (War Room – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
   var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
     var link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma];
-    return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', soViec: phieuDauViec_(m, nguoiCapNhat).length, link: link,
+    var x = { ma: m.ma, hoTen: m.hoTen, email: m.email, cc: cc, tb: tbTen[m.maTB] || m.maTB || '', soViec: phieuDauViec_(m, nguoiCapNhat).length, link: link,
       subject: '[SCP] Cập nhật tiến độ tuần – hạn ' + hanTxt,
       body: 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị anh/chị cập nhật tiến độ các đầu việc được giao trước ' + hanTxt + '.\n' +
         'Mở link cá nhân dưới đây → "Tải phiếu Excel" → điền các cột nền trắng → lưu → "Nộp phiếu" tại chính link này:\n' + link +
         '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)' + xemWarRoom + '\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
+    var ngan = 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị cập nhật tiến độ trước ' + hanTxt + ' tại link cá nhân:\n' + link +
+      (wr.dashboard ? '\n\nWar Room: ' + wr.dashboard : '') + '\n\nTổ Thư ký dự án SCP';
+    x.mailto = m.email ? mailtoUrl_(m.email, cc, x.subject, x.body, ngan) : '';
+    return x;
   });
   var tpl = HtmlService.createTemplateFromFile('PhieuLinks');
   tpl.data = JSON.stringify(list).replace(/</g, '\\u003c');

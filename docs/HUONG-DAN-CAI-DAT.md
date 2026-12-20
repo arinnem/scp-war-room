@@ -87,6 +87,7 @@
 - Hạn trên phiếu là 14:00 thứ Sáu tuần này; sau giờ đó (và thứ Bảy, Chủ nhật) phiếu hiện hạn thứ Sáu tuần sau.
 - Khi nộp, dòng nào thay đổi được ghi y hệt Form cập nhật tuần (dòng mới ở `CapNhatNgay`, cập nhật `Gantt_Database`, "Hoàn thành – gửi nghiệm thu" tự tạo yêu cầu nghiệm thu); dòng không đổi được bỏ qua. Hệ thống từ chối phiếu của người khác, đầu việc không thuộc phần mình và file không phải `.xlsx`, rồi báo rõ dòng nào bị bỏ qua.
 - Tổ Thư ký: menu **SCP War Room → "Link phiếu Excel cập nhật tuần (từng người)"** liệt kê từng người kèm nút chép người nhận, tiêu đề, nội dung email (đã có link) để dán vào Outlook. Link được lưu ở cột `Mã phiếu cập nhật` (cuối `DM_ThanhVien`, không xuất ra Public). Cấp lại link cho ai: xóa ô đó rồi mở lại menu.
+- Email soạn sẵn trong Outlook: mỗi dòng của danh sách link phiếu có nút **Mở email trong Outlook** (link `mailto:`) mở sẵn email mới với người nhận, CC `HOP_THU_CHUNG`, tiêu đề và nội dung (link phiếu cá nhân + link War Room); Thư ký kiểm tra rồi bấm Gửi. Cần đặt Outlook làm ứng dụng email mặc định (Windows: Default apps → MAILTO). Nội dung quá ~1900 ký tự tự rút gọn, vẫn giữ link.
 - War Room cho mọi thành viên: trang phiếu cá nhân (thẻ **Xem War Room**), nội dung email link phiếu và mô tả Form cập nhật tuần đều kèm link Tổng quan/Gantt lấy từ `DASHBOARD_URL`/`GANTT_URL` (tab `CauHinh`, chỉ nhận link `https`). Trang này đọc file Public nên không có email, token hay họ tên. Sau khi cập nhật mã, chạy lại `setup()` để mô tả Form có link.
 
 ## 5. Cơ chế xác nhận

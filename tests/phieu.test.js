@@ -236,3 +236,26 @@ test('AC-52 War Room cho mọi thành viên: trang phiếu, email link phiếu v
   // Link phiếu (token) không lọt vào trang War Room công khai
   assert.doesNotMatch(cfg.DASHBOARD_URL, /u=|key=/);
 });
+
+test('AC-53 email soạn sẵn mở thẳng trong Outlook: link mailto có người nhận, CC hộp thư chung, tiêu đề, nội dung (link phiếu + War Room), dưới 2000 ký tự', () => {
+  const g = boot();
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((x) => [x['Khóa'], x['Giá trị']]));
+  let shown = null;
+  g.ctx.SpreadsheetApp.getUi = () => ({ showModalDialog: (h) => { shown = h; }, alert: () => {} });
+  g.ctx.menuLinkPhieu();
+  const list = JSON.parse(shown.tpl.data);
+  assert.ok(list.length > 0);
+  for (const x of list) {
+    assert.ok(x.mailto.startsWith('mailto:' + x.email + '?'), x.ma);
+    assert.ok(x.mailto.length <= 1900, x.ma + ' ' + x.mailto.length);
+    const q = new URLSearchParams(x.mailto.slice(x.mailto.indexOf('?') + 1));
+    if (cfg.HOP_THU_CHUNG) assert.equal(q.get('cc'), String(cfg.HOP_THU_CHUNG));
+    assert.equal(q.get('subject'), x.subject);
+    assert.ok(q.get('body').includes(x.link));
+    assert.ok(q.get('body').includes(cfg.DASHBOARD_URL));
+    assert.match(q.get('body'), /\r\n/);
+  }
+  // Nội dung quá dài → dùng bản rút gọn vẫn giữ link
+  const dai = g.ctx.mailtoUrl_('a@b.vn', '', 'T', 'x'.repeat(3000), 'ngắn https://l');
+  assert.ok(dai.length < 200 && decodeURIComponent(dai).includes('https://l'));
+});
