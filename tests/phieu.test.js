@@ -1,0 +1,187 @@
+// Phiếu Excel cập nhật tuần: tải phiếu cá nhân (.xlsx điền sẵn), nộp lại để cập nhật như Form;
+// chỉ thành viên từ Ban Triển khai xuống tiểu ban phải nhập liệu (Ban Chỉ đạo không phải nhập).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const zlib = require('zlib');
+const { load, unzipSim } = require('./gas-sim.js');
+const Phieu = require('../apps-script/Phieu.js');
+
+const filesOf = (bytes) => Object.fromEntries(unzipSim(bytes).map((e) => [e.getName(), e.getDataAsString()]));
+const b64 = (bytes) => Buffer.from(bytes.map((x) => x & 255)).toString('base64');
+
+function boot() {
+  const g = load({ now: '2026-12-09T09:00:00+07:00' }); // thứ Tư 09/12/2026
+  g.ctx.setup();
+  return g;
+}
+const row = (g, wbs) => g.ctx.read_(g.ctx.SH.GANTT_DB).find((r) => String(r.WBS) === wbs);
+const tokenOf = (g, ma) => g.ctx.phieuTokens_()[ma];
+/** "Người dùng điền phiếu": lấy phiếu hệ thống tạo, đọc lại, sửa các ô nhập rồi lưu thành .xlsx mới. */
+function dienPhieu(g, ma, sua) {
+  const r = g.ctx.taiPhieu(tokenOf(g, ma));
+  const files = filesOf(Array.from(Buffer.from(r.b64, 'base64')));
+  const p = Phieu.parse(files);
+  const rows = g.ctx.phieuDauViec_(g.ctx.memberBy_(ma)).map((x) => Object.assign({}, x, sua[x.wbs] || {}));
+  Object.keys(sua).filter((w) => !rows.some((x) => x.wbs === w)).forEach((w) => rows.push(Object.assign({ wbs: w, ten: 'x' }, sua[w])));
+  return { meta: p, b64: b64(Phieu.buildXlsx({ maTV: p.maTV, rows })) };
+}
+
+test('AC-46 Phieu: tạo .xlsx hợp lệ (dropdown, ngày, sheet ẩn _meta) và đọc lại đúng; đọc được file Excel đã lưu lại (sharedStrings, đổi thứ tự cột, %, ngày)', () => {
+  const bytes = Phieu.buildXlsx({ maTV: 'TV07', tieuDe: 'Phiếu', rows: [
+    { wbs: '1.1', ten: 'Báo cáo <hiện trạng> & demo', tb: 'TB-SH', han: '2026-12-11', ttCu: 'Đang làm', tt: 'Đang làm', pct: 40, buoc: 'Demo', ngay: '2026-12-18', rui: 'Vàng' },
+  ] });
+  const files = filesOf(bytes);
+  for (const f of ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/styles.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']) assert.ok(files[f], 'thiếu ' + f);
+  assert.match(files['xl/workbook.xml'], /name="_meta"[^>]*state="hidden"/);
+  assert.match(files['xl/worksheets/sheet1.xml'], /type="list"[^>]*sqref="F4:F4"><formula1>&quot;Chưa bắt đầu,Đang làm,Hoàn thành – gửi nghiệm thu,Tạm dừng&quot;/);
+  assert.match(files['xl/worksheets/sheet1.xml'], /<pane [^>]*state="frozen"/);
+  const p = Phieu.parse(files);
+  assert.equal(p.maTV, 'TV07');
+  assert.deepEqual(p.rows.map(({ dong, ...r }) => r), [{ wbs: '1.1', tt: 'Đang làm', pct: 40, viec: '', buoc: 'Demo', ngay: '2026-12-18', rui: 'Vàng', vuong: '', link: '' }]);
+  assert.deepEqual(p.loi, []);
+
+  // File kiểu Excel lưu lại: sharedStrings có rich text, cột đổi thứ tự, % dạng 0.45, ngày serial và dd/mm/yyyy, giá trị sai
+  const H = Phieu.COLS.map((c) => c.h);
+  const order = [0, 5, 6, 9, 10, 7, 8, 11, 12, 1, 2, 3, 4];
+  const sst = H.concat(['3.2', 'Đang làm', 'Hoàn thành – gửi nghiệm thu', 'Tím', 'Xong mục A', '2.2']);
+  const si = sst.map((s, i) => (i === H.length + 4 ? '<si><r><t>Xong </t></r><r><t>mục A</t></r></si>' : '<si><t>' + s.replace(/&/g, '&amp;') + '</t></si>')).join('');
+  const c = (ref, idx) => '<c r="' + ref + '" t="s"><v>' + idx + '</v></c>';
+  const col = (k) => String.fromCharCode(65 + order.indexOf(Phieu.COLS.findIndex((x) => x.k === k)));
+  const rowHead = '<row r="3">' + order.map((ci, j) => c(String.fromCharCode(65 + j) + '3', ci)).join('') + '</row>';
+  const r4 = '<row r="4">' + c(col('wbs') + '4', H.length) + c(col('tt') + '4', H.length + 2) + '<c r="' + col('pct') + '4" s="9"><v>0.45</v></c>' +
+    '<c r="' + col('ngay') + '4" s="5"><v>46377</v></c>' + c(col('rui') + '4', H.length + 3) + c(col('viec') + '4', H.length + 4) + '</row>';
+  const r5 = '<row r="5">' + c(col('wbs') + '5', H.length + 5) + '<c r="' + col('pct') + '5" t="str"><v>abc</v></c><c r="' + col('ngay') + '5" t="inlineStr"><is><t>31/12/2026</t></is></c></row>';
+  const excel = {
+    'xl/workbook.xml': '<workbook xmlns:r="x"><sheets><sheet name="CapNhatTuan" sheetId="1" r:id="rId7"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId7" Type="ws" Target="/xl/worksheets/sheet9.xml"/></Relationships>',
+    'xl/sharedStrings.xml': '<sst>' + si + '</sst>',
+    'xl/worksheets/sheet9.xml': '<worksheet><sheetData>' + rowHead + r4 + r5 + '</sheetData></worksheet>',
+  };
+  const q = Phieu.parse(excel);
+  assert.equal(q.maTV, '', 'không có _meta vẫn đọc được');
+  assert.equal(q.rows[0].wbs, '3.2');
+  assert.equal(q.rows[0].tt, 'Hoàn thành – gửi nghiệm thu');
+  assert.equal(q.rows[0].pct, 45);
+  assert.equal(q.rows[0].ngay, '2026-12-21');
+  assert.equal(q.rows[0].rui, '', 'Tím không hợp lệ → bỏ ô');
+  assert.equal(q.rows[0].viec, 'Xong mục A');
+  assert.equal(q.rows[1].ngay, '2026-12-31');
+  assert.equal(q.rows[1].pct, null);
+  assert.equal(q.loi.length, 2);
+  assert.match(q.loi.join(' '), /Tím/);
+  assert.match(q.loi.join(' '), /abc/);
+
+  // Zip nén deflate (Excel thật luôn nén) cũng đọc được qua Utilities.unzip
+  assert.equal(Phieu.toYmd('2026-2-30'), '');
+  assert.equal(Phieu.toPct('45%'), 45);
+  assert.equal(Phieu.toPct(1), 1);
+  assert.equal(Phieu.toBase64([0, 255, 16, 77]), Buffer.from([0, 255, 16, 77]).toString('base64'));
+  assert.equal(Phieu.crc32(Array.from(Buffer.from('abc'))), zlib.crc32 ? zlib.crc32('abc') : 0x352441c2);
+});
+
+test('AC-47 chỉ Ban Triển khai → tiểu ban phải nhập liệu: Ban Chỉ đạo không có trong Form cập nhật, không có link phiếu, không bị tính hạn cập nhật tuần', () => {
+  const g = boot();
+  const tv = g.ctx.read_(g.ctx.SH.THANH_VIEN);
+  g.ctx.set_(g.ctx.SH.THANH_VIEN, tv.find((r) => r['Mã TV'] === 'TV04')._row, { 'Vai trò': 'Phó Ban Chỉ đạo', 'Mã TB': '' });
+  g.ctx.refreshFormChoices();
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((r) => [r['Khóa'], r['Giá trị']]));
+  const f1 = g.forms.find((f) => f.id === cfg.FORM_CAP_NHAT_ID), f3 = g.forms.find((f) => f.id === cfg.FORM_KET_LUAN_ID);
+  const choices = (f, t) => f.items.find((i) => i.title === t).choices.join('|');
+  assert.doesNotMatch(choices(f1, 'Họ tên'), /TV04/);
+  assert.match(choices(f1, 'Họ tên'), /TV05/);
+  assert.match(choices(f3, 'Có mặt'), /TV04/, 'Ban Chỉ đạo vẫn có trong điểm danh họp');
+
+  const tok = g.ctx.phieuTokens_();
+  assert.ok(!tok.TV04 && /^[0-9a-f]{32}$/.test(tok.TV05));
+  assert.equal(g.ctx.phieuTokens_().TV05, tok.TV05, 'link ổn định, không đổi mỗi lần mở menu');
+  assert.ok(!g.sheet('DM_ThanhVien').table().find((r) => r['Mã TV'] === 'TV04')['Mã phiếu cập nhật']);
+
+  // TV04 đang phụ trách 4.1 nhưng là Ban Chỉ đạo → không có hạn cập nhật tuần; TV05 (thành viên tiểu ban) có
+  g.clock.set('2026-12-11T16:00:00+07:00');
+  const name = g.ctx.weeklyScore();
+  const sc = g.files[cfg.DONGGOP_SHEET_ID].getSheetByName(name).table();
+  assert.match(sc.find((r) => r['Mã TV'] === 'TV04')['Dữ liệu tính'], /0 hạn/);
+  assert.doesNotMatch(sc.find((r) => r['Mã TV'] === 'TV05')['Dữ liệu tính'], /\b0 hạn/);
+});
+
+test('AC-48 phiếu Excel: link cá nhân → tải phiếu điền sẵn → nộp → Gantt & CapNhatNgay cập nhật như Form; chặn phiếu người khác, việc không thuộc mình, link sai', () => {
+  const g = boot();
+  const t7 = tokenOf(g, 'TV07');
+  const page = g.ctx.doGet({ parameter: { u: t7 } });
+  assert.equal(page.tpl.name, 'Phieu');
+  const vm = JSON.parse(page.tpl.vm);
+  assert.equal(vm.state, 'ok');
+  assert.equal(vm.soViec, 2);
+  assert.match(vm.han, /^14:00 thứ Sáu 11\/12\/2026$/);
+  assert.equal(JSON.parse(g.ctx.doGet({ parameter: { u: 'f'.repeat(32) } }).tpl.vm).state, 'invalid');
+
+  const tai = g.ctx.taiPhieu(t7);
+  assert.match(tai.name, /^PhieuCapNhat_TV07_20261209\.xlsx$/);
+  const p = Phieu.parse(filesOf(Array.from(Buffer.from(tai.b64, 'base64'))));
+  assert.equal(p.maTV, 'TV07');
+  assert.deepEqual(p.rows.map((r) => r.wbs), ['1.1', '1.2']);
+
+  g.clock.set('2026-12-10T15:00:00+07:00');
+  const nCapNhat = g.sheet('CapNhatNgay').table().length;
+  const d = dienPhieu(g, 'TV07', {
+    '1.1': { tt: 'Đang làm', pct: 55, viec: 'Xong khảo sát', buoc: 'Demo cho BTK', ngay: '2026-12-17', rui: 'Vàng', vuong: 'Cần TB Dữ liệu cấp mẫu' },
+    '1.2': { tt: 'Hoàn thành – gửi nghiệm thu', pct: 100, link: 'https://example.com/sp' },
+    '3.1': { tt: 'Đang làm', pct: 10 },
+  });
+  const r = g.ctx.nopPhieu(t7, d.b64);
+  assert.deepEqual([...r.capNhat], ['1.1', '1.2']);
+  assert.equal(r.boQua.length, 1);
+  assert.match(r.boQua[0], /^3\.1: không thuộc/);
+  const a = row(g, '1.1');
+  assert.equal(a.TrangThai, 'Đang làm');
+  assert.equal(Number(a.Pct_HoanThanh), 55);
+  assert.equal(a.BuocTiepTheo, 'Demo cho BTK');
+  assert.equal(a.NgayDuKienXong, '2026-12-17');
+  assert.equal(a.MucRuiRo, 'Vàng');
+  assert.ok(a.CapNhatLuc instanceof Date);
+  assert.equal(row(g, '1.2').TrangThai, 'Chờ nghiệm thu');
+  assert.equal(row(g, '1.2').Link_SanPham, 'https://example.com/sp');
+  assert.ok(g.sheet('XacNhan').table().some((x) => x['Loại'] === 'NTSP' && String(x['Đối tượng']) === '1.2'), 'tự tạo yêu cầu nghiệm thu');
+  assert.equal(row(g, '3.1').TrangThai, 'Chưa bắt đầu', 'không sửa việc của người khác');
+  const log = g.sheet('CapNhatNgay').table().slice(nCapNhat);
+  assert.equal(log.length, 2);
+  assert.equal(log[0]['Mã TV'], 'TV07');
+  assert.equal(log[0]['Vướng mắc'], 'Cần TB Dữ liệu cấp mẫu');
+
+  // Nộp lại phiếu mới tải, không sửa gì → không ghi thêm
+  const again = g.ctx.taiPhieu(t7);
+  const r2 = g.ctx.nopPhieu(t7, again.b64);
+  assert.deepEqual([...r2.capNhat], []);
+  assert.equal(r2.khongDoi, 2, '1.1 và 1.2 (Chờ nghiệm thu) đều không đổi');
+
+  // Phiếu của TV05 nộp vào link TV07 → từ chối
+  const d5 = dienPhieu(g, 'TV05', { '1.3': { pct: 20 } });
+  assert.throws(() => g.ctx.nopPhieu(t7, d5.b64), /của TV05/);
+  assert.throws(() => g.ctx.nopPhieu('0'.repeat(32), d5.b64), /không hợp lệ/);
+  assert.throws(() => g.ctx.nopPhieu(t7, Buffer.from('not a zip').toString('base64')), /\.xlsx/);
+  // Public vẫn không có mã/ tên thành viên
+  const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((x) => [x['Khóa'], x['Giá trị']]));
+  const pub = JSON.stringify(g.files[cfg.PUBLIC_SHEET_ID].getSheetByName('P_Gantt_Database').rows);
+  assert.doesNotMatch(pub, /TV0\d|Thành viên mẫu/);
+});
+
+test('AC-49 đầu việc giao cả tiểu ban nằm trong phiếu của đầu mối; menu link phiếu liệt kê người phải nhập liệu kèm nội dung email', () => {
+  const g = boot();
+  const tv10task = g.ctx.read_(g.ctx.SH.GANTT_DB).find((r) => r.PhuTrach_MaTV === 'TV10' && r.Row_Type === 'task');
+  g.ctx.set_(g.ctx.SH.GANTT_DB, tv10task._row, { Loai_PhuTrach: 'Tiểu ban' });
+  const sh = g.ctx.read_(g.ctx.SH.TIEU_BAN).find((t) => t['Mã TB'] === 'TB-SH');
+  g.ctx.set_(g.ctx.SH.TIEU_BAN, sh._row, { 'Đầu mối cập nhật (Mã TV)': 'TV06' });
+  assert.deepEqual([...g.ctx.phieuDauViec_(g.ctx.memberBy_('TV06')).map((r) => r.wbs)], ['2.1', '4.2']);
+
+  let shown = null;
+  g.ctx.SpreadsheetApp.getUi = () => ({ showModalDialog: (h, title) => { shown = { h, title }; }, alert: () => {} });
+  g.ctx.menuLinkPhieu();
+  assert.match(shown.title, /hạn 14:00 thứ Sáu 11\/12\/2026/);
+  const list = JSON.parse(shown.h.tpl.data);
+  assert.equal(list.length, 10);
+  const x = list.find((m) => m.ma === 'TV06');
+  assert.match(x.link, /\?u=[0-9a-f]{32}$/);
+  assert.equal(x.soViec, 2);
+  assert.match(x.body, new RegExp(x.link.replace(/[?.]/g, '\\$&')));
+  assert.match(x.subject, /14:00 thứ Sáu/);
+});

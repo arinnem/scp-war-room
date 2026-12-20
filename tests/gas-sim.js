@@ -1,6 +1,25 @@
 // Mô phỏng tối thiểu dịch vụ Google Apps Script để chạy Code.js/Setup.js trong Node.
 // Đây là bộ giả lập MÔI TRƯỜNG (Sheets/Forms/Drive…), không giả lập mã cần kiểm thử.
 const fs = require('fs');
+
+/** Utilities.unzip mô phỏng: đọc zip (stored hoặc deflate) theo central directory. */
+function unzipSim(bytes) {
+  const zlib = require('zlib');
+  const b = Buffer.from(bytes.map((x) => x & 255));
+  let eocd = -1;
+  for (let i = b.length - 22; i >= 0; i--) if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('Invalid zip');
+  const n = b.readUInt16LE(eocd + 10); let p = b.readUInt32LE(eocd + 16); const out = [];
+  for (let k = 0; k < n; k++) {
+    const method = b.readUInt16LE(p + 10), csize = b.readUInt32LE(p + 20), nlen = b.readUInt16LE(p + 28), xlen = b.readUInt16LE(p + 30), clen = b.readUInt16LE(p + 32), off = b.readUInt32LE(p + 42);
+    const name = b.slice(p + 46, p + 46 + nlen).toString('utf8');
+    const lh = off + 30 + b.readUInt16LE(off + 26) + b.readUInt16LE(off + 28);
+    const raw = b.slice(lh, lh + csize), data = method === 8 ? zlib.inflateRawSync(raw) : raw;
+    out.push({ getName: () => name, getDataAsString: () => data.toString('utf8') });
+    p += 46 + nlen + xlen + clen;
+  }
+  return out;
+}
 const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
@@ -176,7 +195,7 @@ function load(opts = {}) {
     createTextValidation: () => { const v = { requireNumberBetween: () => v, requireTextMatchesPattern: () => v, setHelpText: () => v, build: () => ({}) }; return v; },
     create: (title) => {
       const f = { id: 'form_' + forms.length, title, items: [] };
-      const chain = ['setDescription', 'setCollectEmail', 'setAllowResponseEdits', 'setLimitOneResponsePerUser', 'setConfirmationMessage'];
+      const chain = ['setTitle', 'setDescription', 'setCollectEmail', 'setAllowResponseEdits', 'setLimitOneResponsePerUser', 'setConfirmationMessage'];
       chain.forEach((m) => { f[m] = () => f; });
       f.addListItem = () => mkItem(f, 'LIST'); f.addCheckboxItem = () => mkItem(f, 'CHECKBOX'); f.addTextItem = () => mkItem(f, 'TEXT');
       f.addParagraphTextItem = () => mkItem(f, 'PARAGRAPH'); f.addDateItem = () => mkItem(f, 'DATE');
@@ -193,6 +212,7 @@ function load(opts = {}) {
       formatDate: fmt, getUuid: () => crypto.randomUUID(),
       base64Decode: (s) => Array.from(Buffer.from(s, 'base64')),
       newBlob: (bytes, type, name) => ({ bytes, type, name }),
+      unzip: (blob) => unzipSim(blob.bytes),
     },
     LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
     ScriptApp: {
@@ -219,7 +239,7 @@ function load(opts = {}) {
   };
   vm.createContext(ctx);
   const dir = path.join(__dirname, '..', 'apps-script');
-  for (const f of ['Core.js', 'Reports.js', 'Qr.js', 'Code.js', 'Setup.js']) {
+  for (const f of ['Core.js', 'Reports.js', 'Qr.js', 'Phieu.js', 'Code.js', 'Setup.js']) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\nif \(typeof module !== 'undefined'\) module\.exports = \w+;\s*$/, '\n');
     vm.runInContext(src, ctx, { filename: f });
   }
@@ -231,4 +251,4 @@ function load(opts = {}) {
   };
   return { ctx, clock, main, files, mails, triggers, forms, sheet, submit, ui };
 }
-module.exports = { load };
+module.exports = { load, unzipSim };

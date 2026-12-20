@@ -12,6 +12,7 @@ function setup() {
   Object.keys(SH).forEach(function (k) { ensureSheet_(SH[k]); });
   formats_();
   seed_();
+  dienTenKhacTieuBan_();
   cleanupLegacyMasterTabs_();
   var cfg = cfg_();
   if (!cfg['PUBLIC_SHEET_ID']) {
@@ -39,11 +40,12 @@ function setup() {
   }
   wirePublicSheetUrls_();
   createForms_();
+  upgradeFormCapNhatTuan_();
   installTriggers_();
   refreshFormChoices();
   publishPublic();
   var c = cfg_();
-  var msg = 'Đã cài đặt xong.\n\nForm cập nhật hằng ngày: ' + c['FORM_CAP_NHAT_URL'] +
+  var msg = 'Đã cài đặt xong.\n\nForm cập nhật tuần (hạn 14:00 thứ Sáu): ' + c['FORM_CAP_NHAT_URL'] +
     '\nForm đăng ký lịch tuần: ' + c['FORM_LICH_URL'] +
     '\nForm kết luận họp: ' + c['FORM_KET_LUAN_URL'] +
     '\nDashboard: ' + c['DASHBOARD_URL'] +
@@ -129,8 +131,25 @@ function ensureSheet_(def) {
   if (s.getLastRow() === 0 && def.head && def.head.length) {
     s.getRange(1, 1, 1, def.head.length).setValues([def.head]).setFontWeight('bold').setBackground('#f5efe0').setWrap(true);
     s.setFrozenRows(1);
+  } else if (def.head && def.head.length) {
+    ensureTrailingHeaders_(s, def);
   }
   return s;
+}
+/**
+ * Nâng cấp tab đã có dữ liệu: nếu dòng tiêu đề hiện tại khớp phần đầu của bộ cột mới thì chỉ ghi thêm
+ * tên các cột mới ở cuối (không dời cột, không đụng dữ liệu). Tiêu đề khác chuẩn thì để nguyên và ghi log.
+ */
+function ensureTrailingHeaders_(s, def) {
+  var cur = s.getRange(1, 1, 1, def.head.length).getValues()[0].map(function (h) { return String(h == null ? '' : h).trim(); });
+  var n = 0;
+  while (n < def.head.length && cur[n] !== '' && cur[n] === def.head[n]) n++;
+  if (n === def.head.length || n === 0) return;
+  for (var i = n; i < def.head.length; i++) {
+    if (cur[i] !== '' && cur[i] !== def.head[i]) { Logger.log('Tab ' + def.name + ': cột ' + (i + 1) + ' là "' + cur[i] + '", khác chuẩn "' + def.head[i] + '" — không tự sửa.'); return; }
+  }
+  if (def.head.slice(n).every(function (h, k) { return cur[n + k] === h; })) return;
+  s.getRange(1, n + 1, 1, def.head.length - n).setValues([def.head.slice(n)]).setFontWeight('bold').setBackground('#f5efe0').setWrap(true);
 }
 function isEmpty_(def) { return sheet_(def).getLastRow() < 2; }
 
@@ -381,6 +400,7 @@ function ensureDefaultConfig_() {
     ['DASHBOARD_URL', 'https://arinnem.github.io/scp-war-room/dashboard/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
     ['GANTT_URL', 'https://arinnem.github.io/scp-war-room/gantt/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
     ['WEB_APP_URL', '', 'Tự lấy sau khi Triển khai ứng dụng web; chỉ điền tay nếu cần'],
+    ['GIO_HAN_CAP_NHAT_TUAN', GIO_HAN_CAP_NHAT_TUAN, 'Hạn nộp Form "Cập nhật tuần" vào thứ Sáu hằng tuần (HH:mm); dùng để tính "đúng deadline"'],
     ['GANTT_SYNC_KEY', token_(), 'Mã bí mật đồng bộ Gantt từ web War Room lên Google Sheet (CHỈ lưu nội bộ, KHÔNG công khai)'],
   ];
   var missing = defaults.filter(function (r) { return existing[r[0]] === undefined; });
@@ -454,6 +474,10 @@ function formats_() {
   gd.getRange(2, col(SH.GANTT_DB, 'NghiemThu'), gdMax, 1).setDataValidation(listRule(['Đạt lần đầu', 'Làm lại']));
   gd.getRange(2, col(SH.GANTT_DB, 'Start_Date'), gdMax, 2).setNumberFormat('yyyy-MM-dd');
   gd.getRange(2, col(SH.GANTT_DB, 'Ngay_HoanThanh'), gdMax, 1).setNumberFormat('dd/MM/yyyy');
+  gd.getRange(2, col(SH.GANTT_DB, 'Loai_PhuTrach'), gdMax, 1).setDataValidation(listRule(LOAI_PHU_TRACH));
+  gd.getRange(2, col(SH.GANTT_DB, 'MucRuiRo'), gdMax, 1).setDataValidation(listRule(MUC_RUI_RO));
+  gd.getRange(2, col(SH.GANTT_DB, 'NgayDuKienXong'), gdMax, 1).setNumberFormat('yyyy-MM-dd');
+  gd.getRange(2, col(SH.GANTT_DB, 'CapNhatLuc'), gdMax, 1).setNumberFormat('HH:mm dd/MM/yyyy');
 
   var wm = sheet_(SH.WEEKLY_MEETINGS);
   var wmMax = Math.max(500, wm.getLastRow() + 50);
@@ -464,6 +488,7 @@ function formats_() {
   wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'TrangThai_Hop'), wmMax, 1).setDataValidation(listRule(['Dự kiến', 'Đã họp', 'Hủy']));
 
   tbSheet.getRange(2, col(SH.TIEU_BAN, 'Cấu phần chính'), 50, 1).setDataValidation(phaseCpRule);
+  tbSheet.getRange(2, col(SH.TIEU_BAN, 'Đầu mối cập nhật (Mã TV)'), 50, 1).setDataValidation(rangeRule(tvRange));
   tvSheet.getRange(2, col(SH.THANH_VIEN, 'Mã TB'), 200, 1).setDataValidation(rangeRule(tbRange));
   tvSheet.getRange(2, col(SH.THANH_VIEN, 'Ban Triển khai'), 200, 2).setDataValidation(listRule(['Có', 'Không']));
 
@@ -493,18 +518,17 @@ function createForms_() {
     setCfg_(key + '_URL', f.getPublishedUrl());
   };
   var req = function (it) { return it.setRequired(true); };
-  mk('FORM_CAP_NHAT', 'SCP – Cập nhật công việc hằng ngày',
-    'Mỗi thành viên cập nhật trước 16:30 hằng ngày, mỗi đầu việc một lần gửi. Chọn "Hoàn thành – gửi nghiệm thu" khi sản phẩm đã xong: hệ thống tự tạo yêu cầu nghiệm thu gửi Trưởng tiểu ban.',
-    FORM_TAB.CAP_NHAT, function (f) {
+  mk('FORM_CAP_NHAT', FORM_CAP_NHAT_TITLE, FORM_CAP_NHAT_DESC, FORM_TAB.CAP_NHAT, function (f) {
       req(f.addListItem().setTitle('Họ tên').setChoiceValues(['(đang cập nhật)']));
       req(f.addListItem().setTitle('Đầu việc').setChoiceValues(['(đang cập nhật)']));
       req(f.addListItem().setTitle('Trạng thái').setChoiceValues(['Chưa bắt đầu', 'Đang làm', 'Hoàn thành – gửi nghiệm thu', 'Tạm dừng']));
       f.addTextItem().setTitle('% hoàn thành').setHelpText('Số từ 0 đến 100')
         .setValidation(FormApp.createTextValidation().requireNumberBetween(0, 100).setHelpText('Nhập số từ 0 đến 100').build());
       f.addTextItem().setTitle('Link sản phẩm').setHelpText('Link SharePoint/OneDrive của sản phẩm (nếu có)');
-      req(f.addParagraphTextItem().setTitle('Việc đã làm hôm nay'));
+      req(f.addParagraphTextItem().setTitle('Việc đã làm trong tuần'));
       f.addParagraphTextItem().setTitle('Vướng mắc / đề xuất');
       f.addParagraphTextItem().setTitle('Đóng góp thêm ngoài việc được giao').setHelpText('Ý kiến, rủi ro phát hiện, hỗ trợ tiểu ban khác… Tiểu ban Thanh tra & KSRR sẽ xem xét ghi nhận.');
+      addCapNhatTuanItems_(f);
     });
   mk('FORM_LICH', 'SCP – Đăng ký lịch tuần tới',
     'Thư ký các tiểu ban đăng ký lịch họp, lịch làm việc, hạn nộp của tuần tiếp theo trước 12:00 thứ Sáu. Mỗi lần gửi một mục; bấm "Gửi câu trả lời khác" để đăng ký tiếp.',
@@ -528,6 +552,63 @@ function createForms_() {
       req(f.addParagraphTextItem().setTitle('Kết luận (mỗi dòng một kết luận)'));
       f.addCheckboxItem().setTitle('Người cần xác nhận kết luận').setChoiceValues(['(đang cập nhật)']);
     });
+}
+
+var FORM_CAP_NHAT_TITLE = 'SCP – Cập nhật công việc hằng tuần';
+var FORM_CAP_NHAT_DESC = 'Hạn: 14:00 thứ Sáu hằng tuần. Người phụ trách (hoặc đầu mối cập nhật của tiểu ban, với đầu việc giao cho cả tiểu ban) ' +
+  'gửi một lần cho MỖI đầu việc đang làm; bấm "Gửi câu trả lời khác" để cập nhật đầu việc tiếp theo. ' +
+  'Chọn "Hoàn thành – gửi nghiệm thu" khi sản phẩm đã xong: hệ thống tự tạo yêu cầu nghiệm thu gửi Trưởng tiểu ban.';
+/** 3 câu hỏi cập nhật tuần: bước tiếp theo, ngày dự kiến xong, mức rủi ro. */
+function addCapNhatTuanItems_(f) {
+  f.addParagraphTextItem().setTitle('Bước tiếp theo').setHelpText('Việc sẽ làm tuần tới để đầu việc tiến lên');
+  f.addDateItem().setTitle('Ngày dự kiến xong').setHelpText('Ngày anh/chị dự kiến hoàn thành đầu việc này');
+  f.addListItem().setTitle('Mức rủi ro').setHelpText('Xanh: đúng kế hoạch · Vàng: có nguy cơ trễ · Đỏ: sẽ trễ / cần hỗ trợ ngay')
+    .setChoiceValues(MUC_RUI_RO);
+}
+/**
+ * Nâng cấp Form "Cập nhật hằng ngày" đã tạo trước đây thành "Cập nhật tuần" (chạy lại an toàn):
+ * đổi tiêu đề/mô tả và chỉ thêm các câu hỏi tuần còn thiếu; không xóa câu hỏi hay câu trả lời cũ.
+ */
+function upgradeFormCapNhatTuan_() {
+  var id = cfg_()['FORM_CAP_NHAT_ID'];
+  if (!id) return false;
+  var f = FormApp.openById(id);
+  if (!f) return false;
+  f.setTitle(FORM_CAP_NHAT_TITLE).setDescription(FORM_CAP_NHAT_DESC);
+  var titles = f.getItems().map(function (i) { return i.getTitle(); });
+  if (titles.indexOf('Bước tiếp theo') < 0) addCapNhatTuanItems_(f);
+  return true;
+}
+
+/**
+ * Điền "Tên khác (PIC)" cho các tiểu ban ĐÃ CÓ trong DM_TieuBan (chạy lại an toàn, chỉ điền ô đang trống;
+ * không thêm/xóa/đổi tên tiểu ban). Tên khác = mã cổng G0…G7 / G5.1 tìm thấy trong Tên tiểu ban hoặc Ghi chú
+ * (vd "Cổng G4 (QĐ 18…)" → "G4") + cách gọi quen thuộc của các tiểu ban nghiệp vụ chung.
+ */
+var TEN_KHAC_THEO_TU_KHOA = [
+  [/thư ký/i, ['Thư ký', 'Ban Thư ký', 'Tổ Thư ký']],
+  [/số hóa/i, ['Số hóa', 'Công nghệ và số hóa']],
+  [/quy trình/i, ['Quy trình', 'Quy trình & dữ liệu', 'Quy trình & Kiến trúc và dữ liệu chủ']],
+  [/thanh tra|kiểm soát rủi ro/i, ['Thanh tra & KSRR', 'Kiểm soát rủi ro, tuân thủ']],
+  [/thiết kế/i, ['Thiết kế & công nghệ xây dựng']],
+];
+function tenKhacGoiY_(t) {
+  var out = [];
+  var add = function (x) { if (out.indexOf(x) < 0) out.push(x); };
+  // Mã cổng: mọi "Gx" trong tên; trong Ghi chú chỉ lấy dạng "Cổng Gx" (tránh "vòng đời G0–G7" ở tiểu ban chung)
+  (String(t['Tên tiểu ban'] || '').match(/\bG\d(?:\.\d)?\b/g) || []).forEach(add);
+  (String(t['Ghi chú'] || '').match(/cổng\s+G\d(?:\.\d)?\b/gi) || []).forEach(function (m) { add(m.replace(/^cổng\s+/i, '').toUpperCase()); });
+  TEN_KHAC_THEO_TU_KHOA.forEach(function (r) { if (r[0].test(String(t['Tên tiểu ban'] || ''))) r[1].forEach(add); });
+  return out.join('; ');
+}
+function dienTenKhacTieuBan_() {
+  var n = 0;
+  read_(SH.TIEU_BAN).forEach(function (t) {
+    if (String(t['Tên khác (PIC)'] || '').trim()) return;
+    var goiY = tenKhacGoiY_(t);
+    if (goiY) { set_(SH.TIEU_BAN, t._row, { 'Tên khác (PIC)': goiY }); n++; }
+  });
+  return n;
 }
 
 function installTriggers_() {
