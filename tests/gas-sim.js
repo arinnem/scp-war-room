@@ -176,7 +176,7 @@ function load(opts = {}) {
     createTextValidation: () => { const v = { requireNumberBetween: () => v, requireTextMatchesPattern: () => v, setHelpText: () => v, build: () => ({}) }; return v; },
     create: (title) => {
       const f = { id: 'form_' + forms.length, title, items: [] };
-      const chain = ['setDescription', 'setCollectEmail', 'setAllowResponseEdits', 'setLimitOneResponsePerUser', 'setConfirmationMessage'];
+      const chain = ['setTitle', 'setDescription', 'setCollectEmail', 'setAllowResponseEdits', 'setLimitOneResponsePerUser', 'setConfirmationMessage'];
       chain.forEach((m) => { f[m] = () => f; });
       f.addListItem = () => mkItem(f, 'LIST'); f.addCheckboxItem = () => mkItem(f, 'CHECKBOX'); f.addTextItem = () => mkItem(f, 'TEXT');
       f.addParagraphTextItem = () => mkItem(f, 'PARAGRAPH'); f.addDateItem = () => mkItem(f, 'DATE');

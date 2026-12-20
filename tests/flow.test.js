@@ -177,7 +177,7 @@ test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm 
     'Trạng thái': 'Hoàn thành – gửi nghiệm thu',
     '% hoàn thành': '100',
     'Link sản phẩm': 'https://sharepoint/demo-scp',
-    'Việc đã làm hôm nay': 'Hoàn thiện báo cáo hiện trạng',
+    'Việc đã làm trong tuần': 'Hoàn thiện báo cáo hiện trạng',
     'Đóng góp thêm ngoài việc được giao': 'Hỗ trợ chuẩn hóa dữ liệu',
   });
   let dv = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
@@ -194,7 +194,7 @@ test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm 
     'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
     'Trạng thái': 'Hoàn thành – gửi nghiệm thu',
     '% hoàn thành': '100',
-    'Việc đã làm hôm nay': 'Đã bổ sung phụ lục',
+    'Việc đã làm trong tuần': 'Đã bổ sung phụ lục',
   });
   const nt2 = xn(g).filter((r) => r['Loại'] === 'NTSP' && r['Trạng thái'] === 'Chưa gửi')[0];
   g.ctx.respond(nt2['Token'], 'dongy');
@@ -245,7 +245,7 @@ test('AC-29 điểm đóng góp: tính từ Gantt_Database & Weekly_Meetings, gi
     'Đầu việc': '1.2 – Họp đồng bộ 3 cấu phần',
     'Trạng thái': 'Đang làm',
     '% hoàn thành': '40',
-    'Việc đã làm hôm nay': 'Tổng hợp tài liệu 3 lớp',
+    'Việc đã làm trong tuần': 'Tổng hợp tài liệu 3 lớp',
     'Đóng góp thêm ngoài việc được giao': 'Phát hiện rủi ro trùng dữ liệu',
   });
   g.clock.set('2026-12-11T15:00:00+07:00');
@@ -299,7 +299,7 @@ test('AC-30 importGanttPayload: nạp dữ liệu offline .xlsx giữ nguyên tr
     'Trạng thái': 'Đang làm',
     '% hoàn thành': '80',
     'Link sản phẩm': 'https://sharepoint/v4-progress',
-    'Việc đã làm hôm nay': 'Chạy demo',
+    'Việc đã làm trong tuần': 'Chạy demo',
   });
 
   // Nạp payload đã đảo thứ tự/thêm việc 3.5 nhưng KHÔNG gửi kèm cột vận hành cho 1.1 -> phải giữ nguyên 80% & link theo khóa WBS='1.1'!
@@ -516,7 +516,7 @@ test('AC-35 doPost(e) đồng bộ Gantt từ web War Room: chặn sai mã/thi�
     'Trạng thái': 'Đang làm',
     '% hoàn thành': '75',
     'Link sản phẩm': 'https://sharepoint/live-doc',
-    'Việc đã làm hôm nay': 'Đang hoàn thiện',
+    'Việc đã làm trong tuần': 'Đang hoàn thiện',
   });
 
   const post = (payload) => {

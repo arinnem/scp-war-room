@@ -16,6 +16,8 @@ var SH = {
       'Alignment_Notes', 'Validation_Warning',
       'CauPhan', 'MaTB', 'PhuTrach_MaTV', 'TrangThai', 'Pct_HoanThanh',
       'Link_SanPham', 'Ngay_HoanThanh', 'NghiemThu', 'MaXN',
+      // Cột cập nhật tuần (thêm ở CUỐI để không lệch vị trí các cột/công thức cũ)
+      'Loai_PhuTrach', 'HoTro_MaTV', 'BuocTiepTheo', 'NgayDuKienXong', 'MucRuiRo', 'CapNhatLuc',
     ],
   },
   WEEKLY_MEETINGS: {
@@ -41,14 +43,17 @@ var SH = {
   },
   CAU_HINH: { name: 'CauHinh', head: ['Khóa', 'Giá trị', 'Ghi chú'] },
   LOAI_XN: { name: 'LoaiXN', head: ['Mã loại', 'Tên loại', 'SLA (ngày làm việc)', 'Cho phép mặc nhiên đồng ý'] },
-  TIEU_BAN: { name: 'DM_TieuBan', head: ['Mã TB', 'Tên tiểu ban', 'Cấu phần chính', 'Ghi chú'] },
+  TIEU_BAN: { name: 'DM_TieuBan', head: ['Mã TB', 'Tên tiểu ban', 'Cấu phần chính', 'Ghi chú', 'Đầu mối cập nhật (Mã TV)', 'Tên khác (PIC)'] },
   THANH_VIEN: { name: 'DM_ThanhVien', head: ['Mã TV', 'Họ tên', 'Email', 'Mã TB', 'Vai trò', 'Chức danh trong email', 'Ban Triển khai', 'Đang hoạt động'] },
   DIEM_DANH: { name: 'DiemDanh', head: ['Mã họp', 'Mã TV', 'Tình trạng'] },
   KET_LUAN: { name: 'KetLuan', head: ['Mã họp', 'STT', 'Nội dung kết luận', 'Mã TB thực hiện', 'Phụ trách (Mã TV)', 'Hạn', 'Mã ĐV phát sinh'] },
   XAC_NHAN: { name: 'XacNhan', head: ['Mã XN', 'Loại', 'Đối tượng', 'Tiêu đề', 'Nội dung', 'Phiên bản', 'Mã TV xác nhận', 'Email', 'Token', 'Tạo lúc', 'Hạn', 'Gửi lúc', 'Kênh gửi', 'Đã nhắc', 'Trạng thái', 'Kết quả lúc', 'Kênh', 'Ý kiến', 'Ý kiến sau hạn'] },
-  CAP_NHAT: { name: 'CapNhatNgay', head: ['Thời điểm', 'Mã TV', 'Mã ĐV', 'Trạng thái', '% hoàn thành', 'Link sản phẩm', 'Việc đã làm', 'Vướng mắc', 'Đóng góp thêm'] },
+  CAP_NHAT: { name: 'CapNhatNgay', head: ['Thời điểm', 'Mã TV', 'Mã ĐV', 'Trạng thái', '% hoàn thành', 'Link sản phẩm', 'Việc đã làm', 'Vướng mắc', 'Đóng góp thêm', 'Bước tiếp theo', 'Ngày dự kiến xong', 'Mức rủi ro'] },
 };
 var TRANG_THAI_DV = ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'];
+var LOAI_PHU_TRACH = ['Cá nhân', 'Tiểu ban', 'Chính + hỗ trợ'];
+var MUC_RUI_RO = ['Xanh', 'Vàng', 'Đỏ'];
+var GIO_HAN_CAP_NHAT_TUAN = '14:00'; // hạn cập nhật tuần: 14:00 thứ Sáu (sửa ở CauHinh.GIO_HAN_CAP_NHAT_TUAN)
 var TINH_TRANG_HOP = ['Có mặt', 'Đến muộn', 'Vắng có phép', 'Vắng không phép'];
 var FORM_TAB = { CAP_NHAT: 'F_CapNhat', LICH: 'F_LichTuan', KET_LUAN: 'F_KetLuan' };
 var TZ = 'Asia/Ho_Chi_Minh';
@@ -200,6 +205,38 @@ function tbCauPhanMap_() {
     });
   } catch (e) { /* tab DM_TieuBan chưa sẵn sàng */ }
   return map;
+}
+
+/** Danh sách tiểu ban kèm tên gọi khác (cột "Tên khác (PIC)") để suy MaTB từ cột PIC ghi tự do. */
+function tbAliasList_() {
+  try {
+    return read_(SH.TIEU_BAN).map(function (t) {
+      var names = [t['Tên tiểu ban']].concat(String(t['Tên khác (PIC)'] || '').split(/[;\n]/));
+      return {
+        ma: String(t['Mã TB'] || '').trim(),
+        names: names.map(normTbName_).filter(Boolean),
+      };
+    }).filter(function (t) { return t.ma; });
+  } catch (e) { return []; }
+}
+function normTbName_(s) {
+  return String(s || '').toLowerCase().replace(/^\s*(tiểu ban|ban)\s+/, '').replace(/\s+/g, ' ').trim();
+}
+/**
+ * Suy MaTB từ PIC ghi tự do (vd "Tiểu Ban G1, G2", "Tiểu ban Số hóa, Ban Thư ký"): lấy tiểu ban đầu tiên khớp.
+ * Mã nhóm nghiệp vụ "G1", "G5.1"… khớp theo tên khác dạng "G1"; còn lại khớp theo tên/tên khác (bỏ chữ "Tiểu ban").
+ */
+function maTBFromPic_(pic, aliasList) {
+  var parts = String(pic || '').split(/[,;\/]/).map(normTbName_).filter(Boolean);
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i];
+    var g = /(?:^|\s)(g\d(?:\.\d)?)$/.exec(p);
+    for (var j = 0; j < aliasList.length; j++) {
+      var names = aliasList[j].names;
+      if (names.indexOf(p) >= 0 || (g && names.indexOf(g[1]) >= 0)) return aliasList[j].ma;
+    }
+  }
+  return '';
 }
 
 // ───────────────────────── tiện ích lịch Gantt (6n / 5n) ─────────────────────────
@@ -487,6 +524,12 @@ function writeGanttSheets_(payload) {
       rowItem.ngayHoanThanh || '',
       rowItem.nghiemThu || '',
       rowItem.maXN || '',
+      rowItem.loaiPhuTrach || '',
+      rowItem.hoTro || '',
+      rowItem.buocTiepTheo || '',
+      rowItem.ngayDuKienXong || '',
+      rowItem.mucRuiRo || '',
+      rowItem.capNhatLuc || '',
     ]);
 
     if (isPhase && rowItem.autoRollup && cList.length) {
@@ -648,6 +691,7 @@ function importGanttPayload(payload) {
     });
 
     var tbMap = tbCauPhanMap_();
+    var tbAlias = tbAliasList_();
     var mergedItems = payload.items.map(function (it) {
       var wbs = String(it.wbs || '').trim();
       var prev = prevByWbs[wbs] || null;
@@ -660,7 +704,7 @@ function importGanttPayload(payload) {
         !it.trangThai || (hasPrevProgress && !payload.overwriteStatus)
       ));
       var type = String(it.type || 'task').toLowerCase() === 'phase' ? 'phase' : 'task';
-      var maTB = String(it.maTB || (prev && prev['MaTB']) || '').trim();
+      var maTB = String(it.maTB || (prev && prev['MaTB']) || '').trim() || maTBFromPic_(it.pic, tbAlias);
       var rawCauPhan = String(it.cauPhan || (prev && prev['CauPhan']) || '').trim();
       var resolvedCauPhan = Core.inferTaskCauPhan({
         type: type,
@@ -703,6 +747,13 @@ function importGanttPayload(payload) {
         ngayHoanThanh: prev ? (prev['Ngay_HoanThanh'] || '') : '',
         nghiemThu: prev ? (prev['NghiemThu'] || '') : '',
         maXN: usePrevStatus ? (prev['MaXN'] || '') : (it.maXN || (prev && prev['MaXN']) || ''),
+        // Cột cập nhật tuần: do thành viên/thư ký nhập trên Sheet hoặc Form, Excel offline không mang theo → giữ theo khóa WBS
+        loaiPhuTrach: prev ? (prev['Loai_PhuTrach'] || '') : String(it.loaiPhuTrach || ''),
+        hoTro: prev ? (prev['HoTro_MaTV'] || '') : String(it.hoTro || ''),
+        buocTiepTheo: prev ? (prev['BuocTiepTheo'] || '') : '',
+        ngayDuKienXong: prev ? (prev['NgayDuKienXong'] || '') : '',
+        mucRuiRo: prev ? (prev['MucRuiRo'] || '') : '',
+        capNhatLuc: prev ? (prev['CapNhatLuc'] || '') : '',
       };
     }).filter(function (it) { return Boolean(it.wbs); });
 
@@ -1034,6 +1085,11 @@ function sweepNow_() {
 }
 function hourlyJob() {
   sweepNow_();
+  // Đầu việc/thành viên mới thêm trực tiếp trên Sheet xuất hiện trong Form trong vòng 1 giờ (không cần bấm menu)
+  try {
+    var c = cfg_();
+    if (c['FORM_CAP_NHAT_ID'] && c['FORM_LICH_ID'] && c['FORM_KET_LUAN_ID']) refreshFormChoices();
+  } catch (err) { Logger.log('refreshFormChoices lỗi: ' + err.message); }
   publishPublic();
 }
 
@@ -1223,11 +1279,32 @@ function weeklyScore() {
   if (add.length) cd.getRange(cd.getLastRow() + 1, 1, add.length, 5).setValues(add);
   var cdVals = readCd();
 
+  // Hạn cập nhật tuần: 14:00 thứ Sáu. Ai đang phụ trách đầu việc chưa xong (trực tiếp, hoặc là đầu mối của tiểu ban
+  // phụ trách theo kiểu "Tiểu ban") có 1 hạn mục; nộp Form "Cập nhật tuần" trước hạn = đúng hạn.
+  var hanTuan = Core.atLocal(Reports.ymdAdd(mon, 4), String(cfg['GIO_HAN_CAP_NHAT_TUAN'] || GIO_HAN_CAP_NHAT_TUAN));
+  var dauMoiTB = {};
+  read_(SH.TIEU_BAN).forEach(function (t) { if (t['Đầu mối cập nhật (Mã TV)']) dauMoiTB[t['Mã TB']] = String(t['Đầu mối cập nhật (Mã TV)']).trim(); });
+  var loaiPT = {};
+  read_(SH.GANTT_DB).forEach(function (r) { loaiPT[String(r['WBS'] || '').trim()] = r['Loai_PhuTrach']; });
+  var phaiCapNhat = {};
+  d.dauViec.forEach(function (v) {
+    if (v.isSummary || v.trangThai === 'Hoàn thành') return;
+    var nguoi = loaiPT[v.ma] === 'Tiểu ban' ? (dauMoiTB[v.maTB] || v.phuTrach) : v.phuTrach;
+    if (nguoi) phaiCapNhat[nguoi] = true;
+  });
+  var nopTuan = {};
+  read_(SH.CAP_NHAT).forEach(function (r) {
+    var t = asDate_(r['Thời điểm']);
+    if (!t || t.getTime() < start.getTime() || t.getTime() > end.getTime()) return;
+    if (!nopTuan[r['Mã TV']] || t.getTime() < nopTuan[r['Mã TV']].getTime()) nopTuan[r['Mã TV']] = t;
+  });
+
   var rows = d.thanhVien.filter(function (m) { return m.active; }).map(function (m) {
     var diemDanh = dd.filter(function (x) { return x['Mã TV'] === m.ma && hopNgay[x['Mã họp']] >= mon && hopNgay[x['Mã họp']] <= today; }).map(function (x) { return x['Tình trạng']; });
     var hanMuc = d.dauViec.filter(function (v) { return !v.isSummary && v.phuTrach === m.ma && inP(v.han); }).map(function (v) { return { hanLuc: v.han, xongLuc: v.xongLuc }; })
       .concat(d.xacNhan.filter(function (x) { return x.maTV === m.ma && inP(x.han) && x.trangThai !== Core.ST.HUY; })
         .map(function (x) { return { hanLuc: x.han, xongLuc: (x.kenh === Core.KENH_SLA) ? null : x.ketQuaLuc }; }));
+    if (phaiCapNhat[m.ma] && inP(hanTuan)) hanMuc.push({ hanLuc: hanTuan, xongLuc: nopTuan[m.ma] || null });
     var nghiemThu = d.dauViec.filter(function (v) { return !v.isSummary && v.phuTrach === m.ma && inP(v.xongLuc) && v.nghiemThu; }).map(function (v) { return v.nghiemThu; });
     var chuDong = cdVals.filter(function (v) { return v[1] === m.ma && yes_(v[3]) && inP(asDate_(v[0])); }).length;
     var s = Core.scoreMember({ diemDanh: diemDanh, hanMuc: hanMuc, nghiemThu: nghiemThu, chuDong: chuDong }, W);
@@ -1485,13 +1562,18 @@ function onFormSubmitHandler(e) {
 function formCapNhat_(g, code) {
   var maTV = code(g('Họ tên')), maDV = code(g('Đầu việc')), tt = g('Trạng thái'), pct = g('% hoàn thành');
   append_(SH.CAP_NHAT, [{ 'Thời điểm': new Date(), 'Mã TV': maTV, 'Mã ĐV': maDV, 'Trạng thái': tt, '% hoàn thành': pct, 'Link sản phẩm': g('Link sản phẩm'),
-    'Việc đã làm': g('Việc đã làm hôm nay'), 'Vướng mắc': g('Vướng mắc / đề xuất'), 'Đóng góp thêm': g('Đóng góp thêm ngoài việc được giao') }]);
+    'Việc đã làm': g('Việc đã làm trong tuần') || g('Việc đã làm hôm nay'), 'Vướng mắc': g('Vướng mắc / đề xuất'), 'Đóng góp thêm': g('Đóng góp thêm ngoài việc được giao'),
+    'Bước tiếp theo': g('Bước tiếp theo'), 'Ngày dự kiến xong': ymdCell_(g('Ngày dự kiến xong')), 'Mức rủi ro': g('Mức rủi ro') }]);
   var dv = read_(SH.GANTT_DB).filter(function (r) { return r['Row_Type'] === 'task' && String(r['WBS']) === String(maDV); })[0];
   if (!dv) return;
   var patch = {};
   if (tt) patch['TrangThai'] = tt;
   if (pct !== '' && !isNaN(Number(pct))) patch['Pct_HoanThanh'] = Math.max(0, Math.min(100, Number(pct)));
   if (g('Link sản phẩm')) patch['Link_SanPham'] = g('Link sản phẩm');
+  if (g('Bước tiếp theo')) patch['BuocTiepTheo'] = g('Bước tiếp theo');
+  if (ymdCell_(g('Ngày dự kiến xong'))) patch['NgayDuKienXong'] = ymdCell_(g('Ngày dự kiến xong'));
+  if (MUC_RUI_RO.indexOf(g('Mức rủi ro')) >= 0) patch['MucRuiRo'] = g('Mức rủi ro');
+  patch['CapNhatLuc'] = new Date();
   if (/^Hoàn thành/.test(tt)) {
     patch['TrangThai'] = 'Chờ nghiệm thu';
     tt = 'Chờ nghiệm thu';

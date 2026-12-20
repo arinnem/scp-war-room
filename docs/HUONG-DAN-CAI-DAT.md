@@ -5,7 +5,7 @@
 | Thành phần | Vai trò | Ai xem/sửa |
 |---|---|---|
 | Google Sheet **"SCP War Room"** (file chính) | Kho dữ liệu chủ duy nhất: 5 tab Gantt chuẩn v4 (`Gantt_Database`, `Weekly_Meetings`, `Prioritized_Blocks_Ref`, `Config_Metadata`, `Summary_Dashboard`) mở rộng cột vận hành War Room + các tab quản trị (`CauHinh`, `LoaiXN`, `DM_TieuBan`, `DM_ThanhVien`, `DiemDanh`, `KetLuan`, `XacNhan`, `CapNhatNgay`) | Tổ Thư ký (sửa) |
-| 3 Google Form | Nhập liệu hằng ngày (`Gantt_Database`), đăng ký lịch tuần (`Weekly_Meetings`), biên bản họp (`DiemDanh` + `KetLuan` + `XacNhan`) | Thành viên / thư ký tiểu ban (không cần đăng nhập) |
+| 3 Google Form | Cập nhật tuần – hạn 14:00 thứ Sáu (`Gantt_Database`), đăng ký lịch tuần (`Weekly_Meetings`), biên bản họp (`DiemDanh` + `KetLuan` + `XacNhan`) | Thành viên / thư ký tiểu ban (không cần đăng nhập) |
 | Trang xác nhận (ứng dụng web Apps Script) | Người nhận email quét QR / bấm link để Xác nhận hoặc Không đồng ý | Người có link riêng |
 | File **"SCP War Room – Public"** | Snapshot công khai thống nhất 7 tab (`P_TongQuan`, `P_Gantt_Database`, `P_Weekly_Meetings`, `P_Prioritized_Blocks_Ref`, `P_Config_Metadata`, `P_XacNhan`, `P_TieuBan`) — không token, không email, không tên cá nhân, không `PhuTrach_MaTV`/`ThanhPhan_MaTV` | Ai có link (chỉ xem) |
 | File **"SCP War Room – Đóng góp thành viên"** | Điểm đóng góp tuần, ghi nhận chủ động | Chỉ Ban Triển khai + Tiểu ban Thanh tra & KSRR |
@@ -55,7 +55,7 @@
 
 | Khi nào | Ai | Làm gì |
 |---|---|---|
-| Hằng ngày / ngay khi cập nhật tiến độ | Từng thành viên / PM | Gửi Form "Cập nhật công việc hằng ngày" hoặc sửa trực tiếp `TrangThai` / `Pct_HoanThanh` trên Google Sheet (trigger `onEdit` tự đồng bộ % ↔ Trạng thái, gộp WBS 3 cấp và đẩy ra Dashboard/Gantt ngay) hoặc sửa trên `/gantt/` |
+| Hằng tuần, **trước 14:00 thứ Sáu** | Người phụ trách đầu việc; với đầu việc giao cả tiểu ban (`Loai_PhuTrach = Tiểu ban`) là **Đầu mối cập nhật** của tiểu ban | Gửi Form "Cập nhật công việc hằng tuần" cho MỖI đầu việc đang làm (trạng thái, %, bước tiếp theo, ngày dự kiến xong, mức rủi ro Xanh/Vàng/Đỏ). Nộp đúng hạn được tính vào điểm "đúng deadline". Thư ký/PM vẫn có thể sửa trực tiếp `TrangThai` / `Pct_HoanThanh` trên Google Sheet (trigger `onEdit` tự đồng bộ % ↔ Trạng thái, gộp WBS 3 cấp và đẩy ra Dashboard/Gantt ngay) hoặc sửa trên `/gantt/` |
 | Trong 24 giờ sau họp | Thư ký tiểu ban | Gửi Form "Biên bản: điểm danh và kết luận cuộc họp" (cập nhật `Weekly_Meetings`, `DiemDanh`, `KetLuan`, `XacNhan`) |
 | Hằng ngày, trước 17:00 | Tổ Thư ký | Menu → Soạn email xác nhận: gửi email mới và email nhắc từ Outlook, bấm "Đã gửi từ Outlook" |
 | 17:30 hằng ngày | Tổ Thư ký | Menu → Soạn Tin nhanh hôm nay → gửi toàn ban |
@@ -64,6 +64,17 @@
 | Trước 17:00 thứ Sáu | Tổ Thư ký | Gửi Lịch tuần tới (toàn ban), Bản tin tuần (toàn ban), Báo cáo tuần (chỉ Ban Triển khai) |
 | Thứ Sáu – thứ Hai | Tiểu ban Thanh tra & KSRR | Duyệt "Đóng góp thêm", ghi nhận xét, đổi Trạng thái duyệt thành "Đã duyệt" |
 | Tức thì khi sửa Sheet & mỗi giờ | Hệ thống | `onSheetEditHandler` đồng bộ ngay thay đổi tiến độ/cấu phần ra Public; lịch hằng giờ quét quá hạn SLA và làm mới toàn bộ file Public |
+
+### Cập nhật tuần: cột và danh mục mới (chạy lại `setup` một lần sau khi dán mã mới)
+
+- `setup()` tự thêm tiêu đề các cột mới vào CUỐI tab cũ, không dời cột và không đụng dữ liệu:
+  - `Gantt_Database`: `Loai_PhuTrach` (Cá nhân / Tiểu ban / Chính + hỗ trợ), `HoTro_MaTV` (mã TV hỗ trợ, phân tách dấu phẩy), `BuocTiepTheo`, `NgayDuKienXong`, `MucRuiRo` (Xanh / Vàng / Đỏ), `CapNhatLuc` (tự ghi khi nộp Form).
+  - `DM_TieuBan`: `Đầu mối cập nhật (Mã TV)` (người chịu trách nhiệm cập nhật đúng hạn cho tiểu ban) và `Tên khác (PIC)` (các cách gọi trong cột PIC, phân tách `;`, ví dụ `G4; Đấu thầu và mua sắm`).
+  - `CapNhatNgay`: `Bước tiếp theo`, `Ngày dự kiến xong`, `Mức rủi ro`.
+- `setup()` bổ sung các tiểu ban còn thiếu theo cơ cấu dự án (G0–G1, G2, G3, G4, G5.1, G5.2, G6 và các tiểu ban nghiệp vụ chung), chỉ điền `Tên khác (PIC)` cho mã đã có nếu ô đang trống; không đổi tên hay cấu phần đã nhập. Sau đó Tổ Thư ký điền `Đầu mối cập nhật` cho từng tiểu ban và xóa dòng MẪU không dùng.
+- Khi nạp `.xlsx`, đầu việc chưa có `MaTB` được tự gán theo `PIC` (khớp tên hoặc tên khác, ví dụ "Tiểu Ban G4" → `TB-G4`).
+- Form "Cập nhật công việc hằng ngày" đã tạo trước đây được đổi tên thành "hằng tuần" và thêm 3 câu hỏi mới; câu trả lời cũ giữ nguyên.
+- Hạn nộp sửa ở `CauHinh.GIO_HAN_CAP_NHAT_TUAN` (mặc định `14:00`, thứ Sáu). Lịch hằng giờ tự làm mới danh sách chọn trong Form (đầu việc/thành viên mới thêm trên Sheet xuất hiện trong vòng 1 giờ).
 
 ## 5. Cơ chế xác nhận
 
