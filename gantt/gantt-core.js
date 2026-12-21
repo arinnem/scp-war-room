@@ -32,7 +32,26 @@
   ];
 
   const CANONICAL_CAU_PHAN = ['Quy trình', 'Dữ liệu', 'Số hóa'];
-  const TRANG_THAI_LIST = ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'];
+  // "Chờ nghiệm thu" không còn là trạng thái: báo Hoàn thành là 100% ngay, nghiệm thu theo dõi riêng (cột NghiemThu / phiếu NTSP).
+  const TRANG_THAI_LIST = ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng'];
+  // Tình trạng nhận báo cáo tuần của đầu việc (cột BaoCao_Tuan). Để trống = chưa theo dõi.
+  const BAO_CAO_TUAN_LIST = ['Đã nhận', 'Chưa nhận được thông tin'];
+  const BAO_CAO_CHUA = 'Chưa nhận được thông tin';
+
+  /**
+   * Ghép đôi Trạng thái ⇔ % hoàn thành của 1 đầu việc lá:
+   * Hoàn thành ⇒ 100% và 100% ⇒ Hoàn thành. Dữ liệu cũ "Chờ nghiệm thu" được đọc là Hoàn thành.
+   */
+  function pairStatusPct(trangThai, pct) {
+    let st = String(trangThai || '').trim() || 'Chưa bắt đầu';
+    let p = Number(pct);
+    if (!isFinite(p)) p = 0;
+    p = Math.max(0, Math.min(100, Math.round(p)));
+    if (/^Chờ nghiệm thu/.test(st) || /^Hoàn thành/.test(st)) st = 'Hoàn thành';
+    if (st === 'Hoàn thành') p = 100;
+    else if (p >= 100) st = 'Hoàn thành';
+    return { trangThai: st, pct: p };
+  }
 
   const COMPACT_COLS = [
     { key: 'wbs', label: 'WBS', width: 52, align: 'center' },
@@ -938,13 +957,9 @@
               addWarn(it.wbs, 'cauphan', `WBS ${it.wbs}: Đầu việc chưa được gán Cấu phần (Quy trình / Dữ liệu / Số hóa).`);
             }
           }
-          const st = String(it.trangThai || 'Chưa bắt đầu').trim() || 'Chưa bắt đầu';
-          let p = Number(it.pct);
-          if (!isFinite(p)) p = 0;
-          p = Math.max(0, Math.min(100, Math.round(p)));
-          if (st === 'Hoàn thành') p = 100;
-          it.effPct = p;
-          it.effTrangThai = st;
+          const paired = pairStatusPct(it.trangThai, it.pct);
+          it.effPct = paired.pct;
+          it.effTrangThai = paired.trangThai;
         }
       }
     }
@@ -998,14 +1013,12 @@
         it.effPct = avg;
         if (progressBasis.every(function (c) { return c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Hoàn thành';
         else if (progressBasis.every(function (c) { return c.effTrangThai === 'Tạm dừng'; })) it.effTrangThai = 'Tạm dừng';
-        else if (avg > 0 || progressBasis.some(function (c) { return c.effTrangThai === 'Đang làm' || c.effTrangThai === 'Chờ nghiệm thu' || c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Đang làm';
+        else if (avg > 0 || progressBasis.some(function (c) { return c.effTrangThai === 'Đang làm' || c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Đang làm';
         else it.effTrangThai = 'Chưa bắt đầu';
       } else {
-        const st = String(it.trangThai || 'Chưa bắt đầu').trim() || 'Chưa bắt đầu';
-        let p = Math.max(0, Math.min(100, Math.round(Number(it.pct) || 0)));
-        if (st === 'Hoàn thành') p = 100;
-        it.effPct = p;
-        it.effTrangThai = st;
+        const paired = pairStatusPct(it.trangThai, it.pct);
+        it.effPct = paired.pct;
+        it.effTrangThai = paired.trangThai;
       }
     }
 
@@ -1067,7 +1080,7 @@
           const avg = Math.round(list.reduce(function (s, k) { return s + (Number(k.effPct) || 0); }, 0) / list.length);
           let st = 'Chưa bắt đầu';
           if (list.every(function (k) { return k.effTrangThai === 'Hoàn thành'; })) st = 'Hoàn thành';
-          else if (avg > 0 || list.some(function (k) { return ['Đang làm', 'Chờ nghiệm thu', 'Hoàn thành'].indexOf(k.effTrangThai) >= 0; })) st = 'Đang làm';
+          else if (avg > 0 || list.some(function (k) { return ['Đang làm', 'Hoàn thành'].indexOf(k.effTrangThai) >= 0; })) st = 'Đang làm';
           out.push({
             virtual: true, viewGroup: mode, wbs: vw, parent: r.wbs, type: 'task', hasChildren: true,
             depth: (r.depth || 0) + 1, name: grp.g.label + ' (' + list.length + ')',
@@ -1249,6 +1262,9 @@
     VN_DOW,
     CANONICAL_CAU_PHAN,
     TRANG_THAI_LIST,
+    BAO_CAO_TUAN_LIST,
+    BAO_CAO_CHUA,
+    pairStatusPct,
     DEFAULT_SIX_BLOCKS,
     COMPACT_COLS,
     FULL_COLS,

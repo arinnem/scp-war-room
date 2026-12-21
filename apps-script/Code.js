@@ -52,7 +52,8 @@ var SH = {
   HOP_THU: { name: 'HopThuOutlook', head: ['Ma', 'Loai', 'To', 'Cc', 'Subject', 'BodyHtml', 'TrangThai', 'TaoLuc', 'NhapLuc', 'GhiChu'] },
   CAP_NHAT: { name: 'CapNhatNgay', head: ['Thời điểm', 'Mã TV', 'Mã ĐV', 'Trạng thái', '% hoàn thành', 'Link sản phẩm', 'Việc đã làm', 'Vướng mắc', 'Đóng góp thêm', 'Bước tiếp theo', 'Ngày dự kiến xong', 'Mức rủi ro'] },
 };
-var TRANG_THAI_DV = ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'];
+// Hoàn thành ⇔ 100%: không còn trạng thái "Chờ nghiệm thu" — nghiệm thu theo dõi riêng ở cột NghiemThu / phiếu NTSP.
+var TRANG_THAI_DV = ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng'];
 var LOAI_PHU_TRACH = ['Cá nhân', 'Tiểu ban', 'Chính + hỗ trợ'];
 var MUC_RUI_RO = ['Xanh', 'Vàng', 'Đỏ'];
 var GIO_HAN_CAP_NHAT_TUAN = '14:00'; // hạn cập nhật tuần: 14:00 thứ Sáu (sửa ở CauHinh.GIO_HAN_CAP_NHAT_TUAN)
@@ -417,6 +418,12 @@ function writeGanttSheets_(payload) {
   items.forEach(function (it) {
     it.cauPhan = Core.inferTaskCauPhan(it, tbMap);
     it.pct = normalizePct_(it.pct);
+    if (it.type !== 'phase') {
+      // Cặp Hoàn thành ⇔ 100% (dữ liệu cũ "Chờ nghiệm thu" → Hoàn thành) để không vướng ô chọn Trạng thái
+      var pp = Core.pairStatusPct(it.trangThai, it.pct);
+      it.trangThai = pp.trangThai;
+      it.pct = pp.pct;
+    }
   });
   Core.rollupHierarchyProgress(items);
 
@@ -1081,7 +1088,8 @@ function applyResult_(x, trangThai, kenh, yKien) {
   if (!dv) return;
   var group = read_(SH.XAC_NHAN).filter(function (r) { return r['Mã XN'] === x['Mã XN'] && r['Trạng thái'] !== Core.ST.HUY; });
   if (trangThai === Core.ST.KHONG) {
-    set_(SH.GANTT_DB, dv._row, { NghiemThu: 'Làm lại', TrangThai: 'Đang làm', Ngay_HoanThanh: '' });
+    // Không đạt nghiệm thu: quay lại Đang làm, tiến độ < 100% để giữ cặp Hoàn thành ⇔ 100%
+    set_(SH.GANTT_DB, dv._row, { NghiemThu: 'Làm lại', TrangThai: 'Đang làm', Pct_HoanThanh: Math.min(99, normalizePct_(dv['Pct_HoanThanh']) || 99), Ngay_HoanThanh: '' });
   } else if (group.every(function (r) { return r['Trạng thái'] === Core.ST.DONG_Y || r['Trạng thái'] === Core.ST.MAC_NHIEN; })) {
     set_(SH.GANTT_DB, dv._row, {
       NghiemThu: dv['NghiemThu'] === 'Làm lại' ? 'Làm lại' : 'Đạt lần đầu',
@@ -1531,13 +1539,19 @@ function onSheetEditHandler(e) {
             if (!sh.getRange(row, colNgayHT, 1, 1).getValues()[0][0]) sh.getRange(row, colNgayHT, 1, 1).setValue(new Date());
           } else if (st === 'Chưa bắt đầu' && curPct !== 0) {
             sh.getRange(row, colPct, 1, 1).setValue(0);
+          } else if (curPct >= 100) {
+            // Rời trạng thái Hoàn thành thì tiến độ không còn 100% (giữ cặp Hoàn thành ⇔ 100%)
+            sh.getRange(row, colPct, 1, 1).setValue(99);
           }
         } else if (col === colPct) {
           var pctCell = sh.getRange(row, colPct, 1, 1);
           var pctVal = normalizePct_(pctCell.getValues()[0][0], pctCell.getNumberFormat());
           pctCell.setValue(pctVal);
           var curSt = String(sh.getRange(row, colTrangThai, 1, 1).getValues()[0][0] || '').trim();
-          if (pctVal > 0 && pctVal <= 100 && (!curSt || curSt === 'Chưa bắt đầu')) {
+          if (pctVal >= 100 && curSt !== 'Hoàn thành') {
+            sh.getRange(row, colTrangThai, 1, 1).setValue('Hoàn thành');
+            if (!sh.getRange(row, colNgayHT, 1, 1).getValues()[0][0]) sh.getRange(row, colNgayHT, 1, 1).setValue(new Date());
+          } else if (pctVal > 0 && pctVal < 100 && (!curSt || curSt === 'Chưa bắt đầu' || curSt === 'Hoàn thành')) {
             sh.getRange(row, colTrangThai, 1, 1).setValue('Đang làm');
           } else if (pctVal === 0 && curSt === 'Hoàn thành') {
             sh.getRange(row, colTrangThai, 1, 1).setValue('Chưa bắt đầu');
@@ -1583,7 +1597,7 @@ function formCapNhat_(g, code) {
 }
 /**
  * Ghi 1 bản cập nhật đầu việc (dùng chung cho Form và phiếu Excel): thêm dòng CapNhatNgay, cập nhật Gantt_Database,
- * "Hoàn thành" → Chờ nghiệm thu + tự tạo yêu cầu nghiệm thu NTSP.
+ * "Hoàn thành" → Hoàn thành 100% ngay + tự tạo yêu cầu nghiệm thu NTSP (nghiệm thu theo dõi riêng).
  */
 function ghiCapNhat_(u) {
   var maTV = u.maTV, maDV = u.maDV, tt = u.tt || '', pct = u.pct == null ? '' : u.pct;
@@ -1602,13 +1616,17 @@ function ghiCapNhat_(u) {
   if (ngay) patch['NgayDuKienXong'] = ngay;
   if (MUC_RUI_RO.indexOf(u.rui) >= 0) patch['MucRuiRo'] = u.rui;
   patch['CapNhatLuc'] = new Date();
-  if (/^Hoàn thành/.test(tt)) {
-    patch['TrangThai'] = 'Chờ nghiệm thu';
-    tt = 'Chờ nghiệm thu';
+  // Cặp Hoàn thành ⇔ 100%: báo Hoàn thành (hoặc gõ 100%) là Hoàn thành ngay; dưới 100% thì không để Hoàn thành
+  var paired = Core.pairStatusPct(patch['TrangThai'] || dv['TrangThai'], patch['Pct_HoanThanh'] !== undefined ? patch['Pct_HoanThanh'] : dv['Pct_HoanThanh']);
+  if (patch['TrangThai'] || patch['Pct_HoanThanh'] !== undefined || /^Chờ nghiệm thu/.test(String(dv['TrangThai'] || ''))) {
+    patch['TrangThai'] = paired.trangThai;
+    patch['Pct_HoanThanh'] = paired.pct;
   }
-  if (tt === 'Chờ nghiệm thu' && !dv['Ngay_HoanThanh']) patch['Ngay_HoanThanh'] = new Date();
+  tt = paired.trangThai;
+  if (tt === 'Hoàn thành' && !dv['Ngay_HoanThanh']) patch['Ngay_HoanThanh'] = new Date();
   set_(SH.GANTT_DB, dv._row, patch);
-  if (tt === 'Chờ nghiệm thu') {
+  var baoXong = /^Hoàn thành/.test(String(u.tt || '')) || (pct !== '' && Number(pct) >= 100);
+  if (tt === 'Hoàn thành' && baoXong) {
     var open = read_(SH.XAC_NHAN).some(function (x) { return x['Loại'] === 'NTSP' && String(x['Đối tượng']) === String(maDV) && (x['Trạng thái'] === Core.ST.CHUA_GUI || x['Trạng thái'] === Core.ST.CHO); });
     if (!open) {
       try {

@@ -169,7 +169,7 @@ test('AC-25 quá hạn & nhắc trước hạn: quét theo giờ → Đồng ý 
   assert.equal(xn(g)[0]['Trạng thái'], 'Đồng ý (mặc nhiên)');
 });
 
-test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm thu + NTSP; không đồng ý → Làm lại; lần sau đồng ý vẫn ghi Làm lại', () => {
+test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Hoàn thành 100% ngay + NTSP (nghiệm thu riêng); không đồng ý → Làm lại; lần sau đồng ý vẫn ghi Làm lại', () => {
   const g = boot();
   g.submit('F_CapNhat', {
     'Họ tên': 'TV07 – Thành viên mẫu 7',
@@ -181,7 +181,7 @@ test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm 
     'Đóng góp thêm ngoài việc được giao': 'Hỗ trợ chuẩn hóa dữ liệu',
   });
   let dv = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
-  assert.equal(dv.TrangThai, 'Chờ nghiệm thu');
+  assert.deepEqual([dv.TrangThai, Number(dv.Pct_HoanThanh)], ['Hoàn thành', 100], 'Hoàn thành ⇔ 100%, không còn Chờ nghiệm thu');
   const nt = xn(g).filter((r) => r['Loại'] === 'NTSP');
   assert.equal(nt.length, 1);
   assert.equal(nt[0]['Mã TV xác nhận'], 'TV06');
@@ -189,6 +189,7 @@ test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm 
   g.ctx.respond(nt[0]['Token'], 'khong', 'Thiếu phụ lục hệ thống');
   dv = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
   assert.deepEqual([dv.TrangThai, dv.NghiemThu], ['Đang làm', 'Làm lại']);
+  assert.ok(Number(dv.Pct_HoanThanh) < 100, 'không đạt nghiệm thu thì tiến độ dưới 100%');
   g.submit('F_CapNhat', {
     'Họ tên': 'TV07 – Thành viên mẫu 7',
     'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
@@ -713,7 +714,7 @@ test('AC-38 DataValidation boxes: setup(), importGanttPayload(), and clearGanttD
   assertHasList(gd, 2, 24, ['Chung', 'Quy trình', 'Dữ liệu', 'Số hóa'], 'Gantt_Database.CauPhan (phase)');
   assertHasRange(gd, 3, 25, 'DM_TieuBan', 'Gantt_Database.MaTB');
   assertHasRange(gd, 3, 26, 'DM_ThanhVien', 'Gantt_Database.PhuTrach_MaTV');
-  assertHasList(gd, 3, 27, ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'], 'Gantt_Database.TrangThai');
+  assertHasList(gd, 3, 27, ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng'], 'Gantt_Database.TrangThai');
   const pctRule = gd.getRange(3, 28).getDataValidation();
   assert.ok(pctRule && pctRule.getCriteriaType() === 'NUMBER_BETWEEN', 'Gantt_Database.Pct_HoanThanh must have 0-100 validation');
   assert.deepEqual(pctRule.getCriteriaValues(), [0, 100]);
@@ -807,6 +808,18 @@ test('AC-39 CauPhan enforcement on tasks, 3-level progress rollup, no double-cou
   g.ctx.onSheetEditHandler({ range: gd.getRange(6, 27, 1, 1) });
   assert.equal(gd.get(6, 28), 100);
   assert.equal(Number(pub.getSheetByName('P_Gantt_Database').table().find((r) => r.WBS === '2.5').Pct_HoanThanh), 100);
+
+  // Hoàn thành ⇔ 100%: gõ 100% thì tự thành Hoàn thành; rời Hoàn thành thì % xuống dưới 100
+  gd.put(4, 28, 100); // 2.3.1 Pct = 100
+  g.ctx.onSheetEditHandler({ range: gd.getRange(4, 28, 1, 1) });
+  assert.equal(gd.get(4, 27), 'Hoàn thành');
+  gd.put(4, 27, 'Đang làm');
+  g.ctx.onSheetEditHandler({ range: gd.getRange(4, 27, 1, 1) });
+  assert.equal(gd.get(4, 28), 99);
+  gd.put(4, 28, 60);
+  gd.put(6, 28, 60); // 2.5 đang Hoàn thành mà % hạ xuống → Đang làm
+  g.ctx.onSheetEditHandler({ range: gd.getRange(6, 28, 1, 1) });
+  assert.equal(gd.get(6, 27), 'Đang làm');
 });
 
 

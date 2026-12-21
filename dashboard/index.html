@@ -315,7 +315,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
           return a + (v.trangThai === 'Hoàn thành' ? 100 : num(v.pct));
         }, 0);
         var avg = Math.round(sum / leaves.length);
-        var st = avg >= 100 ? 'Hoàn thành' : (avg > 0 || leaves.some(function (v) { return v.trangThai === 'Đang làm' || v.trangThai === 'Chờ nghiệm thu'; }) ? 'Đang làm' : 'Chưa bắt đầu');
+        var st = avg >= 100 ? 'Hoàn thành' : (avg > 0 || leaves.some(function (v) { return v.trangThai === 'Đang làm'; }) ? 'Đang làm' : 'Chưa bắt đầu');
         return { pct: avg, trangThai: st };
       }
       rawTasks.forEach(function (t) {
@@ -370,9 +370,8 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   function mondayOf(s) { var p = s.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])), w = d.getUTCDay(); return addDays(s, w === 0 ? -6 : 1 - w); }
   function dm(s) { var p = s.split('-'); return p[2] + '/' + p[1]; }
   function bucket(v) {
-    if (v.trangThai === 'Hoàn thành') return 'done';
+    if (v.trangThai === 'Hoàn thành' || v.trangThai === 'Chờ nghiệm thu' || num(v.pct) >= 100) return 'done'; // Hoàn thành ⇔ 100%
     if (v.quaHan === 'Có') return 'late';
-    if (v.trangThai === 'Chờ nghiệm thu') return 'review';
     if (v.trangThai === 'Đang làm') return 'doing';
     return 'todo';
   }

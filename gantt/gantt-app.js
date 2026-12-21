@@ -193,6 +193,7 @@
         if (st === 'Hoàn thành') pctEl.value = '100';
         else if (st === 'Chưa bắt đầu') pctEl.value = '0';
         else if (st === 'Đang làm' && (cur <= 0 || cur >= 100)) pctEl.value = '25';
+        else if (st !== 'Hoàn thành' && cur >= 100) pctEl.value = '99'; // Hoàn thành ⇔ 100%
       });
       pctEl.addEventListener('change', function () {
         const p = Math.max(0, Math.min(100, Math.round(Number(pctEl.value) || 0)));
@@ -566,7 +567,7 @@
             } else if (c.key === 'progress') {
               const pNum = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
               const stStr = String(item.effTrangThai || item.trangThai || 'Chưa bắt đầu');
-              const stCls = stStr === 'Hoàn thành' ? 'done' : (stStr === 'Đang làm' || stStr === 'Chờ nghiệm thu' ? 'doing' : '');
+              const stCls = stStr === 'Hoàn thành' ? 'done' : (stStr === 'Đang làm' ? 'doing' : '');
               val = `<div class="prog-cell" title="${esc(stStr)} · ${pNum}%">
                 <div class="prog-cell-top"><span class="prog-st-txt ${stCls}">${esc(stStr)}</span><span class="prog-pct-num tabular-nums">${pNum}%</span></div>
                 <div class="prog-bar-mini"><span class="prog-bar-mini-fill ${pNum >= 100 ? 'done' : ''}" style="width:${pNum}%"></span></div>
@@ -1089,7 +1090,7 @@
               <div>
                 <div class="dp-label">Trạng thái tiến độ</div>
                 <select id="ntTrangThai" class="edit-field">
-                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
+                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
                     return `<option value="${esc(st)}">${esc(st)}</option>`;
                   }).join('')}
                 </select>
@@ -1291,7 +1292,7 @@
               <div>
                 <div class="dp-label">Trạng thái tiến độ${isRolledParent ? ' (Tự cuộn từ việc con)' : ''}</div>
                 <select id="edTrangThai" class="edit-field" ${isRolledParent ? 'disabled' : ''}>
-                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
+                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
                     return `<option value="${esc(st)}" ${curSt === st ? 'selected' : ''}>${esc(st)}</option>`;
                   }).join('')}
                 </select>

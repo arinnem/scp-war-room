@@ -1048,7 +1048,7 @@
       { type: 'list', sqref: `R2:R${maxRow}`, values: ['Đường găng', 'Cao', 'Trung bình', 'Dự kiến', 'Đợt'] },
       { type: 'list', sqref: `U2:U${maxRow}`, values: ['Có', 'Không'] },
       { type: 'list', sqref: `X2:X${maxRow}`, values: ['Quy trình', 'Dữ liệu', 'Số hóa'] },
-      { type: 'list', sqref: `Z2:Z${maxRow}`, values: ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'] },
+      { type: 'list', sqref: `Z2:Z${maxRow}`, values: ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng'] },
       { type: 'whole', sqref: `AA2:AA${maxRow}`, min: 0, max: 100 },
     ];
     const widths = [20, 8, 8, 9, 40, 24, 30, 36, 30, 22, 20, 10, 10, 11, 13, 13, 18, 13, 14, 34, 12, 42, 26, 14, 10, 16, 12, 14];

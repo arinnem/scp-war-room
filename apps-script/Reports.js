@@ -42,7 +42,7 @@ var Reports = (function () {
   function quaHan(d, now) {
     return leafTasks(d).filter(function (v) { return !daBaoXong(v.trangThai, v.pct) && v.han && now.getTime() > +new Date(v.han); });
   }
-  /** Đã xong về phía người thực hiện: Hoàn thành, Chờ nghiệm thu hoặc đạt 100% → không nhắc quá hạn / sắp đến hạn. */
+  /** Đã xong về phía người thực hiện: Hoàn thành hoặc đạt 100% ("Chờ nghiệm thu" là dữ liệu cũ) → không nhắc quá hạn / sắp đến hạn. */
   function daBaoXong(tt, pct) {
     return tt === 'Hoàn thành' || tt === 'Chờ nghiệm thu' || /^Hoàn thành/.test(String(tt || '')) || Number(pct) >= 100;
   }

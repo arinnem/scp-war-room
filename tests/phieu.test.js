@@ -139,7 +139,8 @@ test('AC-48 phiếu Excel: link cá nhân → tải phiếu điền sẵn → n�
   assert.equal(a.NgayDuKienXong, '2026-12-17');
   assert.equal(a.MucRuiRo, 'Vàng');
   assert.ok(a.CapNhatLuc instanceof Date);
-  assert.equal(row(g, '1.2').TrangThai, 'Chờ nghiệm thu');
+  assert.equal(row(g, '1.2').TrangThai, 'Hoàn thành');
+  assert.equal(Number(row(g, '1.2').Pct_HoanThanh), 100);
   assert.equal(row(g, '1.2').Link_SanPham, 'https://example.com/sp');
   assert.ok(g.sheet('XacNhan').table().some((x) => x['Loại'] === 'NTSP' && String(x['Đối tượng']) === '1.2'), 'tự tạo yêu cầu nghiệm thu');
   assert.equal(row(g, '3.1').TrangThai, 'Chưa bắt đầu', 'không sửa việc của người khác');
@@ -152,7 +153,7 @@ test('AC-48 phiếu Excel: link cá nhân → tải phiếu điền sẵn → n�
   const again = g.ctx.taiPhieu(t7);
   const r2 = g.ctx.nopPhieu(t7, again.b64);
   assert.deepEqual([...r2.capNhat], []);
-  assert.equal(r2.khongDoi, 2, '1.1 và 1.2 (Chờ nghiệm thu) đều không đổi');
+  assert.equal(r2.khongDoi, 1, '1.1 không đổi; 1.2 đã Hoàn thành nên không còn trong phiếu');
 
   // Phiếu của TV05 nộp vào link TV07 → từ chối
   const d5 = dienPhieu(g, 'TV05', { '1.3': { pct: 20 } });
@@ -305,14 +306,14 @@ test('AC-62 báo Hoàn thành: % tự thành 100 (công thức trong phiếu Exc
   assert.match(files['xl/workbook.xml'], /<calcPr [^>]*fullCalcOnLoad="1"/);
   assert.deepEqual(Phieu.parse(files).rows.map((r) => r.pct), [40, null]);
 
-  // Nộp "Hoàn thành" với % cũ 30 → ghi 100%, chuyển Chờ nghiệm thu
+  // Nộp "Hoàn thành" với % cũ 30 → ghi 100% và Hoàn thành ngay (nghiệm thu theo dõi riêng)
   const g = boot();
   const t7 = tokenOf(g, 'TV07');
   g.clock.set('2026-12-10T15:00:00+07:00');
   const d = dienPhieu(g, 'TV07', { '1.1': { tt: 'Hoàn thành – gửi nghiệm thu', pct: 30 } });
   assert.deepEqual([...g.ctx.nopPhieu(t7, d.b64).capNhat], ['1.1']);
   const r = row(g, '1.1');
-  assert.equal(r.TrangThai, 'Chờ nghiệm thu');
+  assert.equal(r.TrangThai, 'Hoàn thành');
   assert.equal(Number(r.Pct_HoanThanh), 100);
 
   // Quá hạn: bỏ Chờ nghiệm thu và 100%; vẫn tính đầu việc đang làm dở
