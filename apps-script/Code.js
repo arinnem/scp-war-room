@@ -48,7 +48,7 @@ var SH = {
   DIEM_DANH: { name: 'DiemDanh', head: ['Mã họp', 'Mã TV', 'Tình trạng'] },
   KET_LUAN: { name: 'KetLuan', head: ['Mã họp', 'STT', 'Nội dung kết luận', 'Mã TB thực hiện', 'Phụ trách (Mã TV)', 'Hạn', 'Mã ĐV phát sinh'] },
   XAC_NHAN: { name: 'XacNhan', head: ['Mã XN', 'Loại', 'Đối tượng', 'Tiêu đề', 'Nội dung', 'Phiên bản', 'Mã TV xác nhận', 'Email', 'Token', 'Tạo lúc', 'Hạn', 'Gửi lúc', 'Kênh gửi', 'Đã nhắc', 'Trạng thái', 'Kết quả lúc', 'Kênh', 'Ý kiến', 'Ý kiến sau hạn'] },
-  // Hộp thư chờ tạo nháp Outlook (Power Automate đọc tab này và tạo bản nháp trong Outlook). Có email + link cá nhân: KHÔNG xuất ra Public.
+  // Hộp thư chờ tạo nháp Outlook (menu tải bản nháp .eml đọc tab này). Có email + link cá nhân: KHÔNG xuất ra Public.
   HOP_THU: { name: 'HopThuOutlook', head: ['Ma', 'Loai', 'To', 'Cc', 'Subject', 'BodyHtml', 'TrangThai', 'TaoLuc', 'NhapLuc', 'GhiChu'] },
   CAP_NHAT: { name: 'CapNhatNgay', head: ['Thời điểm', 'Mã TV', 'Mã ĐV', 'Trạng thái', '% hoàn thành', 'Link sản phẩm', 'Việc đã làm', 'Vướng mắc', 'Đóng góp thêm', 'Bước tiếp theo', 'Ngày dự kiến xong', 'Mức rủi ro'] },
 };
@@ -897,7 +897,7 @@ function onOpen() {
     .addItem('Làm mới danh sách chọn trong Form', 'refreshFormChoices')
     .addSeparator()
     .addItem('Link phiếu Excel cập nhật tuần (từng người)', 'menuLinkPhieu')
-    .addItem('Tạo nháp Outlook cho mọi email cần gửi (Power Automate)', 'menuHopThuOutlook')
+    .addItem('Tải bản nháp Outlook (.eml) cho mọi email cần gửi', 'menuHopThuOutlook')
     .addToUi();
 }
 

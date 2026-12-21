@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; color:#1f2933; font-size:13px; margin:0; padding:12px 16px; }
+  .guide { background:#f8f3e6; border-radius:8px; padding:10px 12px; margin-bottom:10px; line-height:1.5; }
+  .bar { display:flex; gap:8px; align-items:center; margin:6px 0 10px; flex-wrap:wrap; }
+  table { border-collapse:collapse; width:100%; }
+  th { text-align:left; padding:6px 8px; background:#f5efe0; border-bottom:1px solid #e0d6bd; position:sticky; top:0; }
+  td { padding:6px 8px; border-bottom:1px solid #eceff1; vertical-align:top; }
+  button { font:inherit; font-size:12px; padding:5px 10px; border-radius:6px; border:1px solid #c9ced4; background:#fff; cursor:pointer; margin:0 4px 4px 0; }
+  button.chinh { background:#0b5cad; color:#fff; border-color:#0b5cad; font-weight:bold; }
+  button:disabled { opacity:.6; cursor:default; }
+  .muted { color:#52606d; }
+  tr.da td { background:#eef7f0; }
+  h3 { font-size:14px; margin:16px 0 6px; }
+  #msg { color:#52606d; }
+</style>
+</head>
+<body>
+<div class="guide">
+  <b>Cách dùng:</b> bấm <b>Tải bản nháp</b> ở từng dòng (hoặc <b>Tải tất cả (.zip)</b>) → mở file <b>.eml</b> vừa tải (bấm đúp, hoặc bấm vào file ở góc trình duyệt)
+  → <b>Outlook trên máy</b> mở sẵn email mới: người nhận, CC, tiêu đề, nội dung có link → kiểm tra → bấm <b>Gửi</b>.<br>
+  <span class="muted">Email gửi từ tài khoản đang mở trong Outlook. Nếu file .eml mở bằng ứng dụng khác: chuột phải file → Open with → Outlook (Windows: Settings → Apps → Default apps → .eml → Outlook).
+  Outlook bản web và "New Outlook" chưa mở được file nháp dạng này: dùng Outlook bản cài (classic).</span>
+</div>
+<div class="bar"><button class="chinh" id="zip" disabled>Tải tất cả (.zip)</button><span id="msg">Đang tải danh sách…</span></div>
+<div id="app"></div>
+<script>
+var D = { cho: [], daTai: [] };
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function luu(ten, b64, mime){
+  var a = document.createElement('a');
+  a.href = 'data:' + mime + ';base64,' + b64; a.download = ten;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function dong(x, i, cho){
+  return '<tr data-i="' + i + '" data-cho="' + (cho ? 1 : 0) + '"' + (cho ? '' : ' class="da"') + '><td>' + esc(x.loai) + '</td>' +
+    '<td><b>' + esc(x.subject) + '</b><br><span class="muted">Đến: ' + esc(x.to) + (x.cc ? ' · CC: ' + esc(x.cc) : '') + '</span>' +
+    (x.ghiChu ? '<br><span style="color:#b54708">' + esc(x.ghiChu) + '</span>' : '') + '</td>' +
+    '<td style="white-space:nowrap">' + (cho ? '<button class="chinh" data-act="tai">Tải bản nháp</button>'
+      : '<span class="muted">Đã tải ' + esc(x.nhapLuc) + '</span><br><button data-act="tai">Tải lại</button><button data-act="cho">Đưa về chờ</button>') + '</td></tr>';
+}
+function ve(){
+  var h = '';
+  h += D.cho.length ? '<table><tr><th>Loại</th><th>Email</th><th></th></tr>' + D.cho.map(function(x,i){ return dong(x,i,true); }).join('') + '</table>'
+    : '<p class="muted">Không còn email nào chờ tạo nháp.</p>';
+  if (D.daTai.length) h += '<h3>Đã tải gần đây</h3><table>' + D.daTai.map(function(x,i){ return dong(x,i,false); }).join('') + '</table>';
+  document.getElementById('app').innerHTML = h;
+  document.getElementById('zip').disabled = !D.cho.length;
+  document.getElementById('msg').textContent = D.cho.length ? D.cho.length + ' email đang chờ tạo nháp.' : '';
+}
+function napLai(){ google.script.run.withSuccessHandler(function(d){ D = d; ve(); }).withFailureHandler(loi).hopThuDanhSach(); }
+function loi(e){ document.getElementById('msg').textContent = 'Lỗi: ' + (e.message || e); }
+document.getElementById('zip').addEventListener('click', function(){
+  var b = this; b.disabled = true; document.getElementById('msg').textContent = 'Đang đóng gói…';
+  google.script.run.withSuccessHandler(function(r){
+    if (r.n) luu(r.ten, r.b64, 'application/zip');
+    document.getElementById('msg').textContent = 'Đã tải ' + r.n + ' bản nháp. Giải nén rồi mở từng file .eml.';
+    napLai();
+  }).withFailureHandler(function(e){ b.disabled = false; loi(e); }).hopThuTaiZip();
+});
+document.addEventListener('click', function(e){
+  var b = e.target.closest('button[data-act]'); if (!b) return;
+  var tr = b.closest('tr'), x = (tr.getAttribute('data-cho') === '1' ? D.cho : D.daTai)[Number(tr.getAttribute('data-i'))];
+  b.disabled = true;
+  if (b.getAttribute('data-act') === 'cho') {
+    google.script.run.withSuccessHandler(napLai).withFailureHandler(function(e){ b.disabled = false; loi(e); }).hopThuTaiLai(x.row, x.ma);
+    return;
+  }
+  google.script.run.withSuccessHandler(function(r){
+    luu(r.ten, r.b64, 'message/rfc822');
+    tr.className = 'da'; b.textContent = 'Đã tải ✓';
+    setTimeout(napLai, 800);
+  }).withFailureHandler(function(e){ b.disabled = false; loi(e); }).hopThuTaiEml(x.row, x.ma);
+});
+napLai();
+</script>
+</body>
+</html>

@@ -20,6 +20,27 @@ function unzipSim(bytes) {
   }
   return out;
 }
+/** Utilities.zip mô phỏng: zip "stored" (không nén) đúng chuẩn, đọc lại được bằng unzipSim / phần mềm giải nén. */
+function zipSim(files) {
+  const zlib = require('zlib');
+  const loc = [], cen = []; let off = 0;
+  for (const f of files) {
+    const name = Buffer.from(f.name, 'utf8'), data = Buffer.from(f.bytes.map((x) => x & 255)), crc = zlib.crc32(data);
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6);
+    h.writeUInt32LE(crc, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(name.length, 26);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8);
+    c.writeUInt32LE(crc, 16); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(off, 42);
+    loc.push(h, name, data); cen.push(c, name); off += 30 + name.length + data.length;
+  }
+  const cd = Buffer.concat(cen), e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  return Array.from(Buffer.concat([...loc, cd, e]));
+}
+function blobSim(bytes, type, name) {
+  const b = { bytes: typeof bytes === 'string' ? Array.from(Buffer.from(bytes, 'utf8')) : bytes, type, name };
+  b.getName = () => b.name; b.getBytes = () => b.bytes; b.getDataAsString = () => Buffer.from(b.bytes.map((x) => x & 255)).toString('utf8');
+  return b;
+}
 const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
@@ -210,8 +231,11 @@ function load(opts = {}) {
     SpreadsheetApp, FormApp,
     Utilities: {
       formatDate: fmt, getUuid: () => crypto.randomUUID(),
+      Charset: { UTF_8: 'UTF-8' },
+      base64Encode: (x) => (typeof x === 'string' ? Buffer.from(x, 'utf8') : Buffer.from(x.map((v) => v & 255))).toString('base64'),
       base64Decode: (s) => Array.from(Buffer.from(s, 'base64')),
-      newBlob: (bytes, type, name) => ({ bytes, type, name }),
+      newBlob: blobSim,
+      zip: (blobs, name) => blobSim(zipSim(blobs), 'application/zip', name),
       unzip: (blob) => unzipSim(blob.bytes),
     },
     LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
@@ -251,4 +275,4 @@ function load(opts = {}) {
   };
   return { ctx, clock, main, files, mails, triggers, forms, sheet, submit, ui };
 }
-module.exports = { load, unzipSim };
+module.exports = { load, unzipSim, zipSim };
