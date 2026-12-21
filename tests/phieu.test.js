@@ -259,3 +259,36 @@ test('AC-53 email soạn sẵn mở thẳng trong Outlook: link mailto có ngư�
   const dai = g.ctx.mailtoUrl_('a@b.vn', '', 'T', 'x'.repeat(3000), 'ngắn https://l');
   assert.ok(dai.length < 200 && decodeURIComponent(dai).includes('https://l'));
 });
+
+test('AC-61 đường dự phòng khi google.script.run treo: link tải trực tiếp (?u=…&tai=1) và nộp bằng form POST (doPost action=nopPhieu)', () => {
+  const g = boot();
+  const t7 = tokenOf(g, 'TV07');
+  // Trang phiếu có link tải trực tiếp và địa chỉ web app cho form dự phòng
+  const vm = JSON.parse(g.ctx.phieuPage_(t7).tpl.vm);
+  assert.equal(vm.webUrl, 'https://script.google.com/macros/s/TEST/exec');
+  assert.equal(vm.taiUrl, vm.webUrl + '?u=' + t7 + '&tai=1');
+  // Tải trực tiếp trả về trang có file phiếu
+  const tai = g.ctx.doGet({ parameter: { u: t7, tai: '1' } });
+  assert.equal(tai.tpl.name, 'PhieuKetQua');
+  const vt = JSON.parse(tai.tpl.vm);
+  assert.equal(vt.ok, true);
+  assert.equal(vt.cheDo, 'tai');
+  assert.match(vt.name, /^PhieuCapNhat_TV07_\d{8}\.xlsx$/);
+  assert.equal(vt.b64, g.ctx.taiPhieu(t7).b64);
+  assert.equal(vt.quayLai, vm.webUrl + '?u=' + t7);
+  // Nộp bằng form POST: ghi như nopPhieu
+  g.clock.set('2026-12-10T15:00:00+07:00');
+  const d = dienPhieu(g, 'TV07', { '1.1': { tt: 'Đang làm', pct: 40 } });
+  const nop = g.ctx.doPost({ parameter: { action: 'nopPhieu', u: t7, b64: d.b64 }, postData: { contents: 'action=nopPhieu' } });
+  const vn = JSON.parse(nop.tpl.vm);
+  assert.equal(vn.ok, true);
+  assert.ok(vn.kq.capNhat.length > 0);
+  // Link sai: báo lỗi, không lộ link quay lại
+  const sai = JSON.parse(g.ctx.doGet({ parameter: { u: '0'.repeat(32), tai: '1' } }).tpl.vm);
+  assert.equal(sai.ok, false);
+  assert.match(sai.loi, /không hợp lệ/);
+  assert.equal(sai.quayLai, '');
+  // doPost đồng bộ Gantt (JSON) vẫn đi đường cũ
+  const gantt = g.ctx.doPost({ parameter: {}, postData: { contents: '{"action":"x"}' } });
+  assert.match(gantt.getContent(), /không được hỗ trợ/);
+});

@@ -974,6 +974,7 @@ function menuGhiNhanEmail() {
 // ───────────────────────── trang xác nhận (web app) ─────────────────────────
 function doGet(e) {
   var u = e && e.parameter && e.parameter.u;
+  if (u && e.parameter.tai) return phieuKetQua_(String(u), 'tai');
   if (u) return phieuPage_(String(u));
   var t = e && e.parameter && e.parameter.t;
   var tpl = HtmlService.createTemplateFromFile('Confirm');
@@ -1000,6 +1001,8 @@ function jsonOut_(obj) {
  * Xác thực bằng mã bí mật GANTT_SYNC_KEY lưu riêng trong tab CauHinh (tuyệt đối không xuất ra Public).
  */
 function doPost(e) {
+  var p = e && e.parameter;
+  if (p && p.action === 'nopPhieu' && p.u) return phieuKetQua_(String(p.u), 'nop', String(p.b64 || ''));
   try {
     var raw = e && e.postData && e.postData.contents ? String(e.postData.contents) : '';
     if (!raw) return jsonOut_({ ok: false, error: 'Thiếu nội dung JSON gửi lên.' });
@@ -1813,6 +1816,8 @@ function phieuPage_(u) {
   var m = phieuMember_(u), han = phieuHan_(), wr = warRoomLinks_();
   var vm = m ? { state: 'ok', hoTen: m.hoTen, ma: m.ma, soViec: phieuDauViec_(m).length, han: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'),
     dashboardUrl: wr.dashboard, ganttUrl: wr.gantt } : { state: 'invalid' };
+  var web = webAppUrl_();
+  if (m && web) { vm.webUrl = web; vm.taiUrl = web + '?u=' + encodeURIComponent(u) + '&tai=1'; }
   var tpl = HtmlService.createTemplateFromFile('PhieuPage');
   tpl.token = m ? u : '';
   tpl.vm = JSON.stringify(vm).replace(/</g, '\\u003c');
@@ -1831,6 +1836,29 @@ function taiPhieu(u) {
       'Chọn "Hoàn thành – gửi nghiệm thu" khi sản phẩm đã xong (hệ thống tự gửi yêu cầu nghiệm thu). Lưu file (.xlsx) rồi nộp lại tại đúng link đã tải phiếu.',
   });
   return { name: 'PhieuCapNhat_' + m.ma + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length };
+}
+/** Link web app (https) hoặc '' nếu chưa triển khai. */
+function webAppUrl_() {
+  var url = '';
+  try { url = String(ScriptApp.getService().getUrl() || ''); } catch (e) { url = ''; }
+  return /^https:\/\//.test(url) ? url : '';
+}
+/**
+ * Đường dự phòng không dùng google.script.run (trình duyệt đăng nhập nhiều tài khoản Google, trình duyệt
+ * công ty chặn kết nối nền...): tải phiếu bằng link trực tiếp (?u=…&tai=1) và nộp phiếu bằng form POST.
+ * Trả về trang kết quả (file tải về hoặc kết quả nộp) và link quay lại trang phiếu.
+ */
+function phieuKetQua_(u, cheDo, b64) {
+  var vm = { cheDo: cheDo, quayLai: '' }, web = webAppUrl_();
+  if (web && phieuMember_(u)) vm.quayLai = web + '?u=' + encodeURIComponent(u);
+  try {
+    if (cheDo === 'tai') { var r = taiPhieu(u); vm.ok = true; vm.name = r.name; vm.b64 = r.b64; vm.soViec = r.soViec; }
+    else { vm.ok = true; vm.kq = nopPhieu(u, b64); }
+  } catch (e) { vm.ok = false; vm.loi = String(e && e.message ? e.message : e); }
+  var tpl = HtmlService.createTemplateFromFile('PhieuKetQua');
+  tpl.vm = JSON.stringify(vm).replace(/</g, '\\u003c');
+  return tpl.evaluate().setTitle('SCP – Phiếu cập nhật tuần').addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 /** Gọi từ trang phiếu: đọc phiếu đã điền và ghi như Form cập nhật tuần. */
 function nopPhieu(u, b64) {
