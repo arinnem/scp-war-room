@@ -14,7 +14,7 @@
 </style>
 </head>
 <body>
-<div class="guide">Mở email mới trên Outlook → chép lần lượt Người nhận, CC, Tiêu đề, Nội dung → dán → kiểm tra lại → gửi.</div>
+<div class="guide"><b>Cách nhanh:</b> bấm <b>Tải bản nháp Outlook (.eml)</b> → mở file vừa tải → Outlook (bản cài trên máy) mở sẵn email: người nhận, CC, tiêu đề, nội dung → kiểm tra → Gửi.<br>Hoặc mở email mới trên Outlook → chép lần lượt Người nhận, CC, Tiêu đề, Nội dung → dán → kiểm tra lại → gửi.</div>
 <div id="app"></div>
 <script>
 var M = <?!= data ?>;
@@ -22,10 +22,12 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){retur
 function flash(b){ var o=b.textContent; b.textContent='Đã chép ✓'; setTimeout(function(){ b.textContent=o; },1200); }
 document.getElementById('app').innerHTML =
   ['to','cc','subject'].map(function(k){ return '<div class="f"><label>'+({to:'Đến',cc:'CC',subject:'Tiêu đề'})[k]+'</label><input readonly value="'+esc(M[k])+'"><button data-k="'+k+'">Chép</button></div>'; }).join('') +
-  '<div class="preview" id="p">'+M.html+'</div><p><button data-k="body">Chép nội dung</button> <button id="nhap">Tạo nháp trong Outlook</button> <span id="nhapMsg" style="color:#52606d;font-size:13px"></span></p>';
+  '<div class="preview" id="p">'+M.html+'</div><p><button data-k="body">Chép nội dung</button> <button id="nhap" style="background:#0b5cad;color:#fff;border-color:#0b5cad;font-weight:bold">Tải bản nháp Outlook (.eml)</button> <span id="nhapMsg" style="color:#52606d;font-size:13px"></span></p>';
 document.getElementById('nhap').addEventListener('click', function(){
-  var b = this, m = document.getElementById('nhapMsg'); b.disabled = true; m.textContent = 'Đang ghi…';
-  google.script.run.withSuccessHandler(function(r){ m.textContent = r.moi ? 'Đã đưa vào hộp thư Outlook: bản nháp sẽ có trong Drafts trong vòng 15 phút.' : 'Báo cáo này đã có trong hộp thư Outlook hôm nay.'; })
+  var b = this, m = document.getElementById('nhapMsg'); b.disabled = true; m.textContent = 'Đang tạo…';
+  google.script.run.withSuccessHandler(function(r){
+      var a = document.createElement('a'); a.href = 'data:message/rfc822;base64,' + r.b64; a.download = r.ten; document.body.appendChild(a); a.click(); a.remove();
+      b.disabled = false; m.textContent = 'Đã tải ' + r.ten + ': mở file để Outlook hiện email nháp.'; })
     .withFailureHandler(function(e){ b.disabled = false; m.textContent = 'Lỗi: ' + (e.message || e); }).hopThuBaoCao({ to: M.to, cc: M.cc, subject: M.subject, html: M.html });
 });
 document.addEventListener('click', function(e){
