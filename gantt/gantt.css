@@ -739,6 +739,48 @@ html, body {
   display: block;
 }
 
+/* Toolbar 1 dòng: nút xóa tìm kiếm, popover Bộ lọc / Công cụ */
+.toolbar { flex-wrap: nowrap; }
+.toolbar-left { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
+.toolbar-right { flex: 0 0 auto; flex-wrap: nowrap; }
+.toolbar #periodSeg { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.toolbar #periodSeg::-webkit-scrollbar { display: none; }
+.search-wrap { flex: 0 0 auto; }
+.search-input { width: 190px; padding-right: 26px; }
+.search-input::-webkit-search-cancel-button { display: none; }
+.search-clear {
+  position: absolute; right: 5px; width: 20px; height: 20px; border: 0; border-radius: 50%;
+  background: var(--warm-sand-bg); color: var(--ink-secondary); font-size: 11px; cursor: pointer; line-height: 20px; padding: 0;
+}
+.search-clear:hover { background: var(--warm-sand); color: var(--ink-primary); }
+.tb-pop { position: relative; flex: 0 0 auto; }
+.tb-pop > summary { list-style: none; user-select: none; }
+.tb-pop > summary::-webkit-details-marker { display: none; }
+.tb-pop[open] > summary { background: var(--bg-selected); border-color: var(--sun-gold); }
+.tb-pop-count {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 2px;
+  border-radius: 999px; background: var(--rich-amber); color: #fff; font-size: 11px; font-weight: 700;
+}
+.tb-pop-count[hidden] { display: none; }
+.tb-pop-panel {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 80;
+  display: flex; flex-direction: column; gap: 8px; min-width: 260px; padding: 12px;
+  background: #fff; border: 1px solid var(--border-strong); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(60, 40, 20, 0.16);
+}
+.tb-pop-right .tb-pop-panel { left: auto; right: 0; }
+.tb-pop-wide { min-width: 420px; }
+.tb-pop-lbl { display: flex; flex-direction: column; gap: 3px; font-size: calc(11.5px * var(--text-scale)); color: var(--ink-muted); }
+.tb-pop-lbl.inline { flex-direction: row; align-items: center; gap: 6px; }
+.tb-pop-lbl .ctrl-select { width: 100%; }
+.tb-pop-sec { font-size: calc(11px * var(--text-scale)); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--rich-amber-ink); margin-top: 2px; }
+.tb-pop-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.masked-field { -webkit-text-security: disc; text-security: disc; }
+@media (max-width: 1280px) {
+  .toolbar { flex-wrap: wrap; }
+  .toolbar-left, .toolbar-right { flex-wrap: wrap; }
+}
+
 /* ==================== 3. FREEZING ZONE SPLIT-PANE ==================== */
 #splitContainer {
   display: flex;
@@ -752,7 +794,7 @@ html, body {
   display: flex;
   flex-direction: column;
   min-width: 340px;
-  width: 58%;
+  width: 38%;
   background: #FFFFFF;
   overflow: hidden;
   flex-shrink: 0;
