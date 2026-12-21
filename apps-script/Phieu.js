@@ -31,6 +31,7 @@ var Phieu = (function () {
     { k: 'vuong', h: 'Vướng mắc / cần tiểu ban nào hỗ trợ', w: 36 },
     { k: 'link', h: 'Link sản phẩm', w: 30 },
   ];
+  var TT_COL = COLS.map(function (c) { return c.k; }).indexOf('tt');
   var HEAD_ROW = 3; // dòng 1: tiêu đề · dòng 2: hướng dẫn · dòng 3: tên cột · dữ liệu từ dòng 4
 
   // ───────────── tiện ích ─────────────
@@ -157,6 +158,15 @@ var Phieu = (function () {
     if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '" s="' + (s || 0) + '"><v>' + v + '</v></c>';
     return '<c r="' + ref + '" s="' + (s || 0) + '" t="inlineStr"><is><t xml:space="preserve">' + xesc(v) + '</t></is></c>';
   }
+  /**
+   * Ô % hoàn thành: công thức tự ra 100 khi chọn "Hoàn thành – gửi nghiệm thu", ngược lại giữ % hiện tại.
+   * Người dùng gõ số đè lên công thức vẫn được (hệ thống cũng tự đặt 100% khi nhận trạng thái Hoàn thành).
+   */
+  function pctCell(ref, v, s, ttRef) {
+    var f = 'IF(' + ttRef + '="' + TRANG_THAI[2] + '",100,' + (v === '' ? '""' : v) + ')';
+    if (v === '') return '<c r="' + ref + '" s="' + s + '" t="str"><f>' + xesc(f) + '</f><v></v></c>';
+    return '<c r="' + ref + '" s="' + s + '"><f>' + xesc(f) + '</f><v>' + v + '</v></c>';
+  }
   function listFormula(list) { return '"' + list.join(',').replace(/"/g, '""') + '"'; }
 
   /**
@@ -177,6 +187,7 @@ var Phieu = (function () {
         if (c.num) v = v === '' || v == null || !isFinite(Number(v)) ? '' : Number(v);
         if (c.list && c.list.indexOf(v) < 0) v = '';
         var s = c.ro ? (c.date ? 3 : 2) : (c.date ? 5 : 4);
+        if (c.k === 'pct') return pctCell(colName(i) + rn, v, s, colName(TT_COL) + rn);
         return cell(colName(i) + rn, v, s);
       }).join('') + '</row>');
     });
@@ -214,7 +225,7 @@ var Phieu = (function () {
       { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
       { name: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-        '<sheets><sheet name="' + SHEET + '" sheetId="1" r:id="rId1"/><sheet name="' + META + '" sheetId="2" state="hidden" r:id="rId2"/></sheets></workbook>' },
+        '<sheets><sheet name="' + SHEET + '" sheetId="1" r:id="rId1"/><sheet name="' + META + '" sheetId="2" state="hidden" r:id="rId2"/></sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>' },
       { name: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
         '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>' +

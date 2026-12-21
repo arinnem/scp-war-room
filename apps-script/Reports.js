@@ -40,7 +40,11 @@ var Reports = (function () {
     return raw.filter(function (v) { return !v.isSummary && !hasChild[String(v.ma)]; });
   }
   function quaHan(d, now) {
-    return leafTasks(d).filter(function (v) { return v.trangThai !== 'Hoàn thành' && v.han && now.getTime() > +new Date(v.han); });
+    return leafTasks(d).filter(function (v) { return !daBaoXong(v.trangThai, v.pct) && v.han && now.getTime() > +new Date(v.han); });
+  }
+  /** Đã xong về phía người thực hiện: Hoàn thành, Chờ nghiệm thu hoặc đạt 100% → không nhắc quá hạn / sắp đến hạn. */
+  function daBaoXong(tt, pct) {
+    return tt === 'Hoàn thành' || tt === 'Chờ nghiệm thu' || /^Hoàn thành/.test(String(tt || '')) || Number(pct) >= 100;
   }
   function choXN(d) { return (d.xacNhan || []).filter(function (x) { return x.trangThai === 'Chờ xác nhận' || x.trangThai === 'Chưa gửi'; }); }
   function mondayOf(ymd) { var w = dow(ymd); return ymdAdd(ymd, w === 0 ? -6 : 1 - w); }
@@ -142,6 +146,7 @@ var Reports = (function () {
     var toi = ymdAdd(C.ymdOf(now), soNgay == null ? 7 : soNgay), qh = [], sd = [];
     (viec || []).forEach(function (v) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v.han || ''))) return;
+      if (daBaoXong(v.ttCu || v.tt, v.pct)) return;
       if (now.getTime() > C.atLocal(v.han, '17:00').getTime()) qh.push(v);
       else if (v.han <= toi) sd.push(v);
     });

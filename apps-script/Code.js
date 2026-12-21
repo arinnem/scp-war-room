@@ -1587,6 +1587,7 @@ function formCapNhat_(g, code) {
  */
 function ghiCapNhat_(u) {
   var maTV = u.maTV, maDV = u.maDV, tt = u.tt || '', pct = u.pct == null ? '' : u.pct;
+  if (/^Hoàn thành/.test(tt)) pct = 100; // báo hoàn thành thì tiến độ là 100%
   var ngay = ymdCell_(u.ngay);
   append_(SH.CAP_NHAT, [{ 'Thời điểm': new Date(), 'Mã TV': maTV, 'Mã ĐV': maDV, 'Trạng thái': tt, '% hoàn thành': pct, 'Link sản phẩm': u.link || '',
     'Việc đã làm': u.viec || '', 'Vướng mắc': u.vuong || '', 'Đóng góp thêm': u.dongGop || '',
@@ -1833,7 +1834,7 @@ function taiPhieu(u) {
     maTV: m.ma, taoLuc: Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm'), rows: rows,
     tieuDe: 'Phiếu cập nhật tuần – ' + m.ma + ' – ' + m.hoTen + ' – hạn ' + han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'),
     huongDan: 'Chỉ sửa các cột nền trắng (cột xám là thông tin hiện tại trên hệ thống). Dòng không thay đổi sẽ được bỏ qua. ' +
-      'Chọn "Hoàn thành – gửi nghiệm thu" khi sản phẩm đã xong (hệ thống tự gửi yêu cầu nghiệm thu). Lưu file (.xlsx) rồi nộp lại tại đúng link đã tải phiếu.',
+      'Chọn "Hoàn thành – gửi nghiệm thu" khi sản phẩm đã xong (% hoàn thành tự thành 100, hệ thống tự gửi yêu cầu nghiệm thu). Lưu file (.xlsx) rồi nộp lại tại đúng link đã tải phiếu.',
   });
   return { name: 'PhieuCapNhat_' + m.ma + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length };
 }
@@ -1934,7 +1935,7 @@ function viecCanLamData_() {
   var nguoi = members_().filter(phaiNhapLieu_).map(function (m) {
     return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', choXN: xn[m.ma] || [],
       link: url && tok[m.ma] ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma] : '',
-      viec: phieuDauViec_(m, nguoiCapNhat).map(function (v) { return { wbs: v.wbs, ten: v.ten, han: v.han, pct: v.pct, daCapNhat: !!daCN[v.wbs] }; }) };
+      viec: phieuDauViec_(m, nguoiCapNhat).map(function (v) { return { wbs: v.wbs, ten: v.ten, han: v.han, pct: v.pct, ttCu: v.ttCu, daCapNhat: !!daCN[v.wbs] }; }) };
   });
   var form = String(cfg['FORM_CAP_NHAT_URL'] || '').trim();
   return { cfg: { hopThuChung: cfg['HOP_THU_CHUNG'], dashboardUrl: warRoomLinks_(cfg).dashboard }, formUrl: /^https:\/\/\S+$/.test(form) ? form : '', hanTxt: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'), hanYmd: han.ymd, nguoi: nguoi };

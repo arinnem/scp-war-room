@@ -292,3 +292,49 @@ test('AC-61 đường dự phòng khi google.script.run treo: link tải trực 
   const gantt = g.ctx.doPost({ parameter: {}, postData: { contents: '{"action":"x"}' } });
   assert.match(gantt.getContent(), /không được hỗ trợ/);
 });
+
+test('AC-62 báo Hoàn thành: % tự thành 100 (công thức trong phiếu Excel + khi ghi); đầu việc chờ nghiệm thu hoặc 100% không còn bị tính quá hạn', () => {
+  // Phiếu Excel: ô % là công thức theo cột Trạng thái, Excel tính lại khi mở
+  const files = filesOf(Phieu.buildXlsx({ maTV: 'TV07', rows: [
+    { wbs: '1.1', ten: 'A', tb: 'TB', han: '2026-12-11', ttCu: 'Đang làm', tt: 'Đang làm', pct: 40 },
+    { wbs: '1.2', ten: 'B', tb: 'TB', han: '2026-12-11', ttCu: 'Chưa bắt đầu', tt: '', pct: '' },
+  ] }));
+  const s1 = files['xl/worksheets/sheet1.xml'];
+  assert.match(s1, /<c r="G4" s="4"><f>IF\(F4=&quot;Hoàn thành – gửi nghiệm thu&quot;,100,40\)<\/f><v>40<\/v><\/c>/);
+  assert.match(s1, /<c r="G5" s="4" t="str"><f>IF\(F5=&quot;Hoàn thành – gửi nghiệm thu&quot;,100,&quot;&quot;\)<\/f><v><\/v><\/c>/);
+  assert.match(files['xl/workbook.xml'], /<calcPr [^>]*fullCalcOnLoad="1"/);
+  assert.deepEqual(Phieu.parse(files).rows.map((r) => r.pct), [40, null]);
+
+  // Nộp "Hoàn thành" với % cũ 30 → ghi 100%, chuyển Chờ nghiệm thu
+  const g = boot();
+  const t7 = tokenOf(g, 'TV07');
+  g.clock.set('2026-12-10T15:00:00+07:00');
+  const d = dienPhieu(g, 'TV07', { '1.1': { tt: 'Hoàn thành – gửi nghiệm thu', pct: 30 } });
+  assert.deepEqual([...g.ctx.nopPhieu(t7, d.b64).capNhat], ['1.1']);
+  const r = row(g, '1.1');
+  assert.equal(r.TrangThai, 'Chờ nghiệm thu');
+  assert.equal(Number(r.Pct_HoanThanh), 100);
+
+  // Quá hạn: bỏ Chờ nghiệm thu và 100%; vẫn tính đầu việc đang làm dở
+  const now = new g.ctx.Date('2026-12-21T09:00:00+07:00');
+  const han = new g.ctx.Date('2026-12-07T17:00:00+07:00');
+  const dv = [
+    { ma: 'A', trangThai: 'Chờ nghiệm thu', pct: 100, han },
+    { ma: 'B', trangThai: 'Đang làm', pct: 100, han },
+    { ma: 'C', trangThai: 'Đang làm', pct: 10, han },
+    { ma: 'D', trangThai: 'Hoàn thành', pct: 100, han },
+  ];
+  const snap = g.ctx.Core.publicSnapshot({ tieuBan: [], dauViec: dv, xacNhan: [], lich: [], thanhVien: [] }, now);
+  assert.deepEqual(snap.dauViec.filter((v) => v.quaHan === 'Có').map((v) => v.ma), ['C']);
+  const P = g.ctx.Reports.phanLoaiViec;
+  const viec = [
+    { wbs: 'A', han: '2026-12-07', pct: 50, ttCu: 'Chờ nghiệm thu' },
+    { wbs: 'B', han: '2026-12-07', pct: 100, ttCu: 'Đang làm' },
+    { wbs: 'C', han: '2026-12-07', pct: 10, ttCu: 'Đang làm' },
+    { wbs: 'E', han: '2026-12-22', pct: 100, ttCu: 'Đang làm' },
+    { wbs: 'F', han: '2026-12-22', pct: 0, ttCu: 'Chưa bắt đầu' },
+  ];
+  const pl = P(viec, now, 7);
+  assert.deepEqual(pl.quaHan.map((v) => v.wbs).join(), 'C');
+  assert.deepEqual(pl.sapDen.map((v) => v.wbs).join(), 'F');
+});
