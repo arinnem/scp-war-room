@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --ink:#1f2933; --muted:#52606d; --line:#e4e7eb; --gold:#7a5a00; --band:#f8f3e6; --ok:#1e7a4c; --no:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Arial, Helvetica, sans-serif; color:var(--ink); background:#fafaf7; font-size:16px; line-height:1.5; }
+  .wrap { max-width:640px; margin:0 auto; padding:20px 16px 40px; }
+  .brand { font-size:13px; color:var(--gold); letter-spacing:.4px; text-transform:uppercase; }
+  h1 { font-size:20px; font-weight:600; margin:6px 0 14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+  .step { font-weight:600; margin-bottom:6px; }
+  .deadline { padding:10px 12px; border-left:3px solid #c98a00; background:#fff8e6; font-size:15px; margin-bottom:14px; }
+  button, .file { font:inherit; border-radius:8px; padding:14px; width:100%; cursor:pointer; border:1px solid transparent; min-height:48px; }
+  .b-main { background:var(--ok); color:#fff; }
+  .b-alt { background:#fff; color:var(--ink); border-color:#c9ced4; }
+  button[disabled] { opacity:.6; cursor:default; }
+  input[type=file] { width:100%; margin:6px 0 10px; font-size:15px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .ok { border-left:4px solid var(--ok); }
+  .warn { border-left:4px solid #c98a00; }
+  .err { border-left:4px solid var(--no); }
+  ul { margin:6px 0 0 18px; padding:0; }
+  a { color:#0b5cad; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">Dự án SCP · Tổ Thư ký</div>
+  <h1>Phiếu cập nhật tiến độ tuần</h1>
+  <div id="app"></div>
+</div>
+<script>
+var VM = <?!= vm ?>;
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+var app = document.getElementById('app'), h = '';
+var back = VM.quayLai ? '<div class="card"><a href="' + esc(VM.quayLai) + '">← Quay lại trang phiếu</a>' +
+  (VM.cheDo === 'tai' ? ' <span class="muted">(để nộp phiếu sau khi điền)</span>' : '') + '</div>' : '';
+if (!VM.ok) {
+  h = '<div class="card err">' + esc(VM.loi || 'Có lỗi xảy ra. Vui lòng thử lại hoặc liên hệ Tổ Thư ký.') + '</div>';
+} else if (VM.cheDo === 'tai') {
+  h = '<div class="card ok"><div class="step">Phiếu đã sẵn sàng (' + esc(VM.soViec) + ' đầu việc)</div>' +
+    '<a id="dl" class="b-main" style="display:block;text-align:center;text-decoration:none;border-radius:8px;padding:14px" download="' + esc(VM.name) + '">Tải ' + esc(VM.name) + '</a>' +
+    '<div class="muted" style="margin-top:8px">Điền các cột nền trắng, lưu file (.xlsx), rồi quay lại trang phiếu để nộp.</div></div>';
+} else {
+  var r = VM.kq || {};
+  h = '<div class="card ' + (r.capNhat && r.capNhat.length ? 'ok' : 'warn') + '">';
+  h += r.capNhat && r.capNhat.length ? '<b>Đã ghi nhận ' + r.capNhat.length + ' đầu việc:</b> ' + esc(r.capNhat.join(', ')) + '.' : '<b>Chưa có đầu việc nào thay đổi.</b> Vui lòng điền các cột nền trắng rồi nộp lại.';
+  if (r.khongDoi) h += '<div class="muted">' + r.khongDoi + ' dòng không thay đổi được bỏ qua.</div>';
+  var notes = (r.loi || []).concat(r.boQua || []);
+  if (notes.length) h += '<div style="margin-top:8px">Lưu ý:</div><ul>' + notes.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+  h += '</div>';
+}
+app.innerHTML = h + back;
+var a = document.getElementById('dl');
+if (a) {
+  a.href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + VM.b64;
+  try { a.click(); } catch (e) {}
+}
+</script>
+</body>
+</html>

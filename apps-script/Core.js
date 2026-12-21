@@ -292,7 +292,8 @@ var Core = (function () {
     var dauViec = rawDv.map(function (v) {
       var isSum = Boolean(v.isSummary || hasChild[String(v.ma)]);
       var xong = v.trangThai === 'Hoàn thành';
-      var qh = !xong && v.han && now.getTime() > new Date(v.han).getTime();
+      // Đã báo hoàn thành (chờ nghiệm thu) hoặc đạt 100% thì không tính quá hạn.
+      var qh = !xong && v.trangThai !== 'Chờ nghiệm thu' && !(Number(v.pct) >= 100) && v.han && now.getTime() > new Date(v.han).getTime();
       return { ma: v.ma, ten: v.ten, cauPhan: v.cauPhan, maTB: v.maTB, tieuBan: tbName[v.maTB] || v.maTB,
         han: v.han ? formatShort(v.han).slice(6) : '', trangThai: v.trangThai, pct: Number(v.pct) || (xong ? 100 : 0),
         quaHan: qh ? 'Có' : 'Không', maXN: v.maXN || '', isSummary: isSum };

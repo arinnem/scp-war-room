@@ -46,7 +46,8 @@ if (VM.state !== 'ok') {
     '<div class="deadline">Hạn nộp: <b>' + esc(VM.han) + '</b></div>' +
     '<div class="card"><div class="step">Bước 1 · Tải phiếu Excel</div>' +
       '<div class="muted" style="margin-bottom:8px">Phiếu đã điền sẵn đầu việc và thông tin hiện tại của anh/chị. Chỉ sửa các cột nền trắng.</div>' +
-      '<button class="b-alt" id="dl">Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div></div>' +
+      '<button class="b-alt" id="dl">Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div>' +
+      (VM.taiUrl ? '<div class="muted" style="margin-top:6px">Bấm mà chờ lâu không thấy file? <a href="' + esc(VM.taiUrl) + '">Tải trực tiếp tại đây</a>.</div>' : '') + '</div>' +
     '<div class="card"><div class="step">Bước 2 · Nộp phiếu đã điền</div>' +
       '<input type="file" id="f" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">' +
       '<button class="b-main" id="up">Nộp phiếu</button></div>' +
@@ -59,9 +60,21 @@ if (VM.state !== 'ok') {
   document.getElementById('up').addEventListener('click', nopPhieu);
 }
 function busy(id, on, label){ var b = document.getElementById(id); b.disabled = on; if (label) b.textContent = label; }
+/* Trình duyệt đăng nhập nhiều tài khoản Google hoặc mạng công ty có thể làm google.script.run treo im lặng:
+   sau một thời gian chờ thì mở đường dự phòng (link tải trực tiếp / form nộp). */
+var CHO_TAI = 20000, CHO_NOP = 45000;
 function taiPhieu(){
   busy('dl', true, 'Đang tạo phiếu…');
+  var xong = false, m0 = document.getElementById('dlMsg');
+  m0.textContent = '';
+  var hen = setTimeout(function(){
+    if (xong) return;
+    busy('dl', false, 'Tải phiếu Excel');
+    m0.innerHTML = VM.taiUrl ? '<b>Trình duyệt chưa nhận được phiếu.</b> <a href="' + esc(VM.taiUrl) + '">Bấm vào đây để tải trực tiếp</a>.'
+      : 'Trình duyệt chưa nhận được phiếu. Vui lòng mở lại link bằng Chrome/Edge (cửa sổ ẩn danh) rồi thử lại.';
+  }, CHO_TAI);
   google.script.run.withSuccessHandler(function(r){
+    xong = true; clearTimeout(hen);
     busy('dl', false, 'Tải phiếu Excel');
     var bin = atob(r.b64), u8 = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
@@ -70,7 +83,11 @@ function taiPhieu(){
     var m = document.getElementById('dlMsg');
     m.innerHTML = 'Đã tạo ' + esc(r.name) + ' (' + esc(r.soViec) + ' đầu việc). Nếu file chưa tự tải về, <a id="dl2" download="' + esc(r.name) + '">bấm vào đây</a>.';
     document.getElementById('dl2').href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + r.b64;
-  }).withFailureHandler(function(e){ busy('dl', false, 'Tải phiếu Excel'); document.getElementById('dlMsg').textContent = e.message || String(e); }).taiPhieu(T);
+  }).withFailureHandler(function(e){
+    xong = true; clearTimeout(hen);
+    busy('dl', false, 'Tải phiếu Excel');
+    m0.innerHTML = esc(e.message || String(e)) + (VM.taiUrl ? ' · <a href="' + esc(VM.taiUrl) + '">Tải trực tiếp</a>' : '');
+  }).taiPhieu(T);
 }
 function nopPhieu(){
   var f = document.getElementById('f').files[0], res = document.getElementById('res');
@@ -80,7 +97,14 @@ function nopPhieu(){
   var rd = new FileReader();
   rd.onload = function(){
     var b64 = String(rd.result).split(',')[1] || '';
+    var xong = false;
+    var hen = setTimeout(function(){
+      if (xong) return;
+      busy('up', false, 'Nộp phiếu');
+      duPhong(res, b64, 'Trình duyệt chưa nhận được kết quả nộp phiếu.');
+    }, CHO_NOP);
     google.script.run.withSuccessHandler(function(r){
+      xong = true; clearTimeout(hen);
       busy('up', false, 'Nộp phiếu');
       var h = '<div class="card ' + (r.capNhat.length ? 'ok' : 'warn') + '">';
       h += r.capNhat.length ? '<b>Đã ghi nhận ' + r.capNhat.length + ' đầu việc:</b> ' + esc(r.capNhat.join(', ')) + '.' : '<b>Chưa có đầu việc nào thay đổi.</b> Vui lòng điền các cột nền trắng rồi nộp lại.';
@@ -88,10 +112,30 @@ function nopPhieu(){
       var notes = (r.loi || []).concat(r.boQua || []);
       if (notes.length) h += '<div style="margin-top:8px">Lưu ý:</div><ul>' + notes.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
       res.innerHTML = h + '</div>';
-    }).withFailureHandler(function(e){ busy('up', false, 'Nộp phiếu'); res.innerHTML = '<div class="card err">' + esc(e.message || e) + '</div>'; }).nopPhieu(T, b64);
+    }).withFailureHandler(function(e){
+      xong = true; clearTimeout(hen);
+      busy('up', false, 'Nộp phiếu');
+      res.innerHTML = '<div class="card err">' + esc(e.message || e) + '</div>';
+    }).nopPhieu(T, b64);
   };
   rd.onerror = function(){ busy('up', false, 'Nộp phiếu'); res.innerHTML = '<div class="card err">Không đọc được file. Vui lòng đóng file trong Excel rồi chọn lại.</div>'; };
   rd.readAsDataURL(f);
+}
+/** Nộp bằng form POST (không qua google.script.run); trang kết quả hiện ra thay cho trang này. */
+function duPhong(res, b64, lyDo){
+  if (!VM.webUrl) { res.innerHTML = '<div class="card err">' + esc(lyDo) + ' Vui lòng mở lại link bằng Chrome/Edge (cửa sổ ẩn danh) rồi nộp lại.</div>'; return; }
+  res.innerHTML = '<div class="card warn">' + esc(lyDo) + '<div style="margin-top:8px"><button class="b-main" id="up2">Nộp lại bằng cách dự phòng</button></div>' +
+    '<div class="muted" style="margin-top:6px">Bấm một lần và chờ trang kết quả hiện ra.</div></div>';
+  document.getElementById('up2').addEventListener('click', function(){
+    var f = document.createElement('form');
+    f.method = 'post'; f.action = VM.webUrl; f.target = '_top';
+    [['action', 'nopPhieu'], ['u', T], ['b64', b64]].forEach(function(kv){
+      var i = document.createElement('input'); i.type = 'hidden'; i.name = kv[0]; i.value = kv[1]; f.appendChild(i);
+    });
+    document.body.appendChild(f);
+    busy('up2', true, 'Đang nộp…');
+    f.submit();
+  });
 }
 </script>
 </body>
