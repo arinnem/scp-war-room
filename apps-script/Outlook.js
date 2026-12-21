@@ -5,8 +5,8 @@
  * Không cần Power Automate (hộp thư chung đặt trên Exchange nội bộ nên Power Automate không tạo nháp được).
  * Hệ thống không tự gửi email.
  *
- * Tự động (hourlyJob): email xác nhận mới + email nhắc đến hạn; từ 08:00 thứ Hai: email cập nhật tuần
- * cho người có đầu việc. Bản tin/báo cáo: nút "Tải bản nháp Outlook (.eml)" trên màn hình soạn báo cáo.
+ * Tự động (hourlyJob): email xác nhận mới + email nhắc đến hạn; từ 08:00 thứ Hai: email tổng hợp "Việc cần làm"
+ * (bảng theo người) + email cập nhật tuần riêng cho người có đầu việc (kèm đầu việc quá hạn / sắp đến hạn). Bản tin/báo cáo: nút "Tải bản nháp Outlook (.eml)" trên màn hình soạn báo cáo.
  * Tab này có email và link cá nhân: chỉ nằm ở file chính, không xuất ra file Public.
  */
 var HOP_THU_CHO = 'Chờ tạo nháp';
@@ -65,6 +65,13 @@ function hopThuPhieuTuan_() {
     return { ma: 'PHIEU-' + r.han.ymd + '-' + x.ma, loai: 'Cập nhật tuần', to: x.email, cc: x.cc, subject: x.subject, html: textToHtml_(x.body) };
   });
 }
+/** Email tổng hợp "Việc cần làm" gửi mọi người (một email mỗi tuần, khóa theo hạn thứ Sáu). */
+function hopThuViecCanLam_() {
+  var d = viecCanLamData_();
+  if (!d.nguoi.some(function (n) { return n.email; })) return [];
+  var m = Reports.viecCanLam(d, new Date());
+  return [{ ma: 'VIEC-' + d.hanYmd, loai: 'Tổng hợp việc cần làm', to: m.to, cc: m.cc, subject: m.subject, html: m.html }];
+}
 /**
  * Dọn hộp thư: xóa dòng "Đã tạo nháp" quá 14 ngày, CHỈ khi không còn dòng nào "Chờ tạo nháp"
  * (để không làm lệch số dòng khi màn hình tải bản nháp đang mở và đánh dấu theo số dòng).
@@ -85,7 +92,7 @@ function hopThuTuDong_() {
   var gio = Number(Utilities.formatDate(now, TZ, 'HH'));
   var han = phieuHan_();
   var hanTuanNay = han.ymd === Reports.ymdAdd(Reports.mondayOf(ymd), 4); // sau hạn thứ Sáu thì chờ sang thứ Hai tuần sau
-  if (hanTuanNay && dow >= 1 && dow <= 5 && !(dow === 1 && gio < 8)) items = items.concat(hopThuPhieuTuan_());
+  if (hanTuanNay && dow >= 1 && dow <= 5 && !(dow === 1 && gio < 8)) items = items.concat(hopThuViecCanLam_(), hopThuPhieuTuan_());
   hopThuDon_();
   return hopThuGhi_(items);
 }
@@ -192,7 +199,7 @@ function hopThuTaiLai(row, ma) {
 }
 /** Menu: đưa ngay mọi email đang cần gửi (xác nhận, nhắc, cập nhật tuần) vào hộp thư rồi mở màn hình tải bản nháp. */
 function menuHopThuOutlook() {
-  hopThuGhi_(hopThuXacNhan_().concat(hopThuPhieuTuan_()));
+  hopThuGhi_(hopThuXacNhan_().concat(hopThuViecCanLam_(), hopThuPhieuTuan_()));
   var html = HtmlService.createHtmlOutputFromFile('HopThuEml').setWidth(1000).setHeight(720);
   SpreadsheetApp.getUi().showModalDialog(html, 'Bản nháp Outlook (.eml) – mọi email cần gửi');
 }
