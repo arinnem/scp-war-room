@@ -759,8 +759,9 @@ html, body {
 }
 
 .resizer {
-  width: 5px;
+  width: 6px;
   cursor: col-resize;
+  touch-action: none;
   background: var(--border-hairline);
   flex-shrink: 0;
   transition: background-color 0.15s ease;

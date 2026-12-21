@@ -37,22 +37,22 @@
   const COMPACT_COLS = [
     { key: 'wbs', label: 'WBS', width: 52, align: 'center' },
     { key: 'name', label: 'Hạng mục', width: 225, align: 'left' },
+    { key: 'progress', label: 'Tiến độ', width: 112, align: 'center' },
     { key: 'cauPhan', label: 'Cấu phần', width: 96, align: 'center' },
     { key: 'pic', label: 'PIC', width: 135, align: 'left' },
-    { key: 'progress', label: 'Tiến độ', width: 112, align: 'center' },
     { key: 'range', label: 'Thời gian', width: 92, align: 'center' },
   ];
 
   const FULL_COLS = [
     { key: 'wbs', label: 'WBS', width: 52, align: 'center' },
     { key: 'name', label: 'Hạng mục', width: 220, align: 'left' },
+    { key: 'progress', label: 'Tiến độ', width: 116, align: 'center' },
     { key: 'cauPhan', label: 'Cấu phần', width: 96, align: 'center' },
     { key: 'maTB', label: 'Mã TB', width: 90, align: 'center' },
     { key: 'pic', label: 'PIC', width: 135, align: 'left' },
     { key: 'support', label: 'Phối hợp', width: 165, align: 'left' },
     { key: 'deliverable', label: 'Sản phẩm đầu ra', width: 220, align: 'left' },
     { key: 'priority', label: 'Ưu tiên', width: 98, align: 'center' },
-    { key: 'progress', label: 'Tiến độ', width: 116, align: 'center' },
     { key: 'range', label: 'Thời gian', width: 92, align: 'center' },
     { key: 'deps', label: 'Phụ thuộc', width: 80, align: 'center' },
   ];

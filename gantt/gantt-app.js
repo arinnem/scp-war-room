@@ -476,6 +476,7 @@
       renderPicFilter();
       renderMeetingsAccordion();
 
+      clampLeftPane();
       const rows = Core.applyViewGrouping(Core.getVisibleRows(data.items, state), state.viewGroup, state.collapsed);
       const cols = getActiveCols();
       const totalTableW = cols.reduce(function (s, c) { return s + c.width; }, 0);
@@ -1505,10 +1506,27 @@
       requestAnimationFrame(function () { syncing = false; });
     });
 
-    // Draggable Resizer
+    // Draggable Resizer (pointer capture: không "dính" chuột khi nhả ngoài cửa sổ; vẽ lại tối đa 1 lần/khung hình)
     let isResizing = false;
-    function startResize() {
+    let resizeRaf = 0;
+    function maxLeftWidth() {
+      const rect = splitContainer.getBoundingClientRect();
+      const tableW = getActiveCols().reduce(function (s, c) { return s + c.width; }, 0) + 16;
+      return Math.max(340, Math.min(rect.width - 320, tableW));
+    }
+    // Không để khung bảng rộng hơn bảng (tránh vùng trắng) và luôn chừa ≥320px cho timeline
+    function clampLeftPane() {
+      if (getComputedStyle(resizer).display === 'none') return;
+      const w = leftPane.getBoundingClientRect().width;
+      const maxW = maxLeftWidth();
+      if (w > maxW + 1) leftPane.style.width = `${maxW}px`;
+    }
+    function startResize(e) {
       isResizing = true;
+      if (e && e.cancelable) e.preventDefault();
+      if (e && e.pointerId != null && resizer.setPointerCapture) {
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) { /* bỏ qua */ }
+      }
       resizer.classList.add('active');
       document.body.style.cursor = 'col-resize';
       document.body.style.userSelect = 'none';
@@ -1516,9 +1534,11 @@
     function doResize(clientX) {
       if (!isResizing) return;
       const rect = splitContainer.getBoundingClientRect();
-      const newW = Math.max(340, Math.min(rect.width - 320, clientX - rect.left));
+      const newW = Math.max(340, Math.min(maxLeftWidth(), clientX - rect.left));
       leftPane.style.width = `${newW}px`;
-      if (state.zoom === 'fit') renderAll();
+      if (state.zoom === 'fit' && !resizeRaf) {
+        resizeRaf = requestAnimationFrame(function () { resizeRaf = 0; renderAll(); });
+      }
     }
     function stopResize() {
       if (!isResizing) return;
@@ -1526,13 +1546,21 @@
       resizer.classList.remove('active');
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
+      if (state.zoom === 'fit') renderAll();
     }
-    resizer.addEventListener('mousedown', startResize);
-    window.addEventListener('mousemove', function (e) { doResize(e.clientX); });
-    window.addEventListener('mouseup', stopResize);
-    resizer.addEventListener('touchstart', startResize, { passive: true });
-    window.addEventListener('touchmove', function (e) { if (isResizing && e.touches[0]) doResize(e.touches[0].clientX); }, { passive: true });
-    window.addEventListener('touchend', stopResize);
+    if (window.PointerEvent) {
+      resizer.addEventListener('pointerdown', startResize);
+      resizer.addEventListener('pointermove', function (e) { doResize(e.clientX); });
+      resizer.addEventListener('pointerup', stopResize);
+      resizer.addEventListener('pointercancel', stopResize);
+      resizer.addEventListener('lostpointercapture', stopResize);
+    } else {
+      resizer.addEventListener('mousedown', startResize);
+      window.addEventListener('mousemove', function (e) { doResize(e.clientX); });
+      window.addEventListener('mouseup', stopResize);
+    }
+    window.addEventListener('blur', stopResize);
+    window.addEventListener('resize', function () { clampLeftPane(); });
 
     // ==================== 5. TOOLBAR, TEXT ZOOM & DYNAMIC FILTERS ====================
 
@@ -1587,6 +1615,7 @@
       state.tableMode = btn.dataset.mode;
       document.querySelectorAll('#tableModeSeg .seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
       leftPane.style.width = state.tableMode === 'full' ? '64%' : '58%';
+      clampLeftPane();
       renderAll();
     });
     document.getElementById('zoomSeg').addEventListener('click', function (e) {
