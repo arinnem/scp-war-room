@@ -629,3 +629,15 @@ tr.ed-row td { padding: 4px 10px !important; border: 0 !important; background: t
 .ed-menu .em-free { color: #8A5300; font-weight: 700; border-top: 1px solid var(--line); margin-top: 4px; border-radius: 0; }
 @media print { .ed-x, .ed-row, .ed-plus, .ed-menu { display: none !important; } }
 body.slide-mode .ed-x, body.slide-mode .ed-row { display: none !important; }
+
+/* gạch đầu dòng trong thẻ */
+ul.ed-ul li.ed-row { list-style: none; margin-left: -14px; padding-top: 2px; }
+ul.ed-ul li.ed-host { padding-right: 18px; }
+.tb-parts .tbp { position: relative; padding-right: 15px; }
+.tb-parts .tbp + .tbp::before { content: '· '; color: var(--mute); }
+.tb-parts .tbp.fl { font-weight: 700; color: var(--red); }
+.tb-parts .tbp > .ed-x { top: -1px; right: 0; width: 14px; height: 14px; font-size: 11px; line-height: 11px; }
+.tb-parts .ed-row { margin-left: 2px; }
+.tb-parts .ed-row .ed-plus { padding: 0 5px; line-height: 14px; font-size: 11px; }
+ul.ed-ul li > .ed-x { top: 0; right: 0; width: 16px; height: 16px; line-height: 13px; font-size: 12px; }
+@media print { .tb-parts .tbp { padding-right: 0; } ul.ed-ul li.ed-host { padding-right: 0; } ul.ed-ul li:has(> .ph:empty), .tb-parts .tbp:has(> .ph:empty) { display: none !important; } }

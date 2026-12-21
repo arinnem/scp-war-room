@@ -646,6 +646,26 @@
     }
     const riskCards = selFindings.map(function (f) { return { finding: f, eid: 'risk:f:' + f.key }; })
       .concat(manualIds.slice(0, Math.max(0, 3 - selFindings.length)).map(function (id) { return { manual: true, id, eid: 'risk:m:' + id }; }));
+    // Từng gạch đầu dòng trong thẻ: ẩn được, thêm dòng tự nhập (danh sách 'rf~<khóa>' = diễn giải, 'rm~<khóa>' = biện pháp)
+    function bullets(list, texts) {
+      return texts.map(function (t, i) { return { text: t, eid: list + ':' + i }; }).filter(function (x) { return !isHidden(x.eid); })
+        .concat(addsOf(list).map(function (a) { return { free: true, eid: list + ':+' + a.id, phKey: list.replace('~', '-') + '-' + a.id }; }));
+    }
+    riskCards.forEach(function (c) {
+      const key = c.finding ? c.finding.key : 'm' + c.id;
+      c.factsList = 'rf~' + key;
+      c.measuresList = 'rm~' + key;
+      c.facts = bullets(c.factsList, c.finding ? c.finding.facts : []);
+      c.measures = bullets(c.measuresList, c.finding ? c.finding.measures : []);
+    });
+    tbCards.forEach(function (t) {
+      const key = t.free ? 'f' + t.id : (t.ma || t.short);
+      t.partsList = 'tbp~' + key;
+      const texts = t.free ? [] : [t.taskCount + ' đầu việc', t.pct + '% tiến độ', t.done + ' xong']
+        .concat(t.flagged ? [t.flagged + ' gắn cờ → TB Thanh tra, tuân thủ'] : []);
+      t.parts = bullets(t.partsList, texts);
+      t.parts.forEach(function (x) { if (/gắn cờ/.test(x.text || '')) x.flag = true; });
+    });
 
     // Các WBS báo cáo thực sự dùng (theo thứ tự xuất hiện) — dùng cho mẫu Excel cập nhật số liệu
     const usedMap = new Map();
