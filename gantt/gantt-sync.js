@@ -181,6 +181,7 @@
           maTB: str(it.maTB),
           trangThai: str(it.trangThai),
           pct: it.pct === '' || it.pct == null ? '' : Number(it.pct),
+          baoCaoTuan: str(it.baoCaoTuan),
         };
       }),
     };

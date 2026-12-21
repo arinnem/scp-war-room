@@ -193,6 +193,7 @@
         if (st === 'Hoàn thành') pctEl.value = '100';
         else if (st === 'Chưa bắt đầu') pctEl.value = '0';
         else if (st === 'Đang làm' && (cur <= 0 || cur >= 100)) pctEl.value = '25';
+        else if (st !== 'Hoàn thành' && cur >= 100) pctEl.value = '99'; // Hoàn thành ⇔ 100%
       });
       pctEl.addEventListener('change', function () {
         const p = Math.max(0, Math.min(100, Math.round(Number(pctEl.value) || 0)));
@@ -566,9 +567,10 @@
             } else if (c.key === 'progress') {
               const pNum = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
               const stStr = String(item.effTrangThai || item.trangThai || 'Chưa bắt đầu');
-              const stCls = stStr === 'Hoàn thành' ? 'done' : (stStr === 'Đang làm' || stStr === 'Chờ nghiệm thu' ? 'doing' : '');
-              val = `<div class="prog-cell" title="${esc(stStr)} · ${pNum}%">
-                <div class="prog-cell-top"><span class="prog-st-txt ${stCls}">${esc(stStr)}</span><span class="prog-pct-num tabular-nums">${pNum}%</span></div>
+              const stCls = stStr === 'Hoàn thành' ? 'done' : (stStr === 'Đang làm' ? 'doing' : '');
+              const chuaBC = !item.virtual && item.baoCaoTuan === (Core.BAO_CAO_CHUA || 'Chưa nhận được thông tin');
+              val = `<div class="prog-cell" title="${esc(stStr)} · ${pNum}%${chuaBC ? ' · Chưa nhận được thông tin báo cáo tuần' : ''}">
+                <div class="prog-cell-top">${chuaBC ? '<span class="prog-nobao">Chưa nhận TT</span>' : `<span class="prog-st-txt ${stCls}">${esc(stStr)}</span>`}<span class="prog-pct-num tabular-nums">${pNum}%</span></div>
                 <div class="prog-bar-mini"><span class="prog-bar-mini-fill ${pNum >= 100 ? 'done' : ''}" style="width:${pNum}%"></span></div>
               </div>`;
             } else if (c.key === 'range') {
@@ -1089,7 +1091,7 @@
               <div>
                 <div class="dp-label">Trạng thái tiến độ</div>
                 <select id="ntTrangThai" class="edit-field">
-                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
+                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
                     return `<option value="${esc(st)}">${esc(st)}</option>`;
                   }).join('')}
                 </select>
@@ -1291,7 +1293,7 @@
               <div>
                 <div class="dp-label">Trạng thái tiến độ${isRolledParent ? ' (Tự cuộn từ việc con)' : ''}</div>
                 <select id="edTrangThai" class="edit-field" ${isRolledParent ? 'disabled' : ''}>
-                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
+                  ${(Core.TRANG_THAI_LIST || ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng']).map(function (st) {
                     return `<option value="${esc(st)}" ${curSt === st ? 'selected' : ''}>${esc(st)}</option>`;
                   }).join('')}
                 </select>
@@ -1299,6 +1301,17 @@
               <div>
                 <div class="dp-label">% Hoàn thành (0–100)</div>
                 <input id="edPct" type="number" min="0" max="100" step="5" class="edit-field tabular-nums" value="${curPct}" ${isRolledParent ? 'readonly' : ''} />
+              </div>
+            </div>
+            <div class="dp-grid">
+              <div>
+                <div class="dp-label">Báo cáo tuần</div>
+                <select id="edBaoCao" class="edit-field">
+                  <option value="" ${!item.baoCaoTuan ? 'selected' : ''}>— (chưa theo dõi)</option>
+                  ${(Core.BAO_CAO_TUAN_LIST || ['Đã nhận', 'Chưa nhận được thông tin']).map(function (b) {
+                    return `<option value="${esc(b)}" ${item.baoCaoTuan === b ? 'selected' : ''}>${esc(b)}</option>`;
+                  }).join('')}
+                </select>
               </div>
             </div>
             <div class="dp-grid">
@@ -1399,6 +1412,8 @@
           item.cauPhan = document.getElementById('edCauPhan').value;
           item.mode = modeFromBuoc(document.getElementById('edBuoc'), item.mode);
           item.maTB = document.getElementById('edMaTB').value.trim();
+          const edBaoCao = document.getElementById('edBaoCao');
+          if (edBaoCao) item.baoCaoTuan = edBaoCao.value;
           if (!isRolledParent) {
             const newSt = document.getElementById('edTrangThai').value;
             const newPct = Math.max(0, Math.min(100, Math.round(Number(document.getElementById('edPct').value) || 0)));

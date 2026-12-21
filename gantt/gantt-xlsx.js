@@ -23,7 +23,7 @@
     'Start_Day', 'End_Day', 'Duration_Days', 'Start_Date', 'End_Date',
     'Mode', 'Priority', 'Deps', 'Milestone_Label', 'Show_Gate_Line',
     'Alignment_Notes', 'Validation_Warning',
-    'CauPhan', 'MaTB', 'TrangThai', 'Pct_HoanThanh', 'MaXN',
+    'CauPhan', 'MaTB', 'TrangThai', 'Pct_HoanThanh', 'MaXN', 'BaoCao_Tuan',
   ];
 
   const ENC = new TextEncoder();
@@ -622,6 +622,7 @@
         pct,
         quaHan: String(r.QuaHan == null ? '' : r.QuaHan).trim(),
         maXN: String(r.MaXN == null ? '' : r.MaXN).trim(),
+        baoCaoTuan: String(r.BaoCao_Tuan == null ? '' : r.BaoCao_Tuan).trim(),
       });
     }
     return parsed;
@@ -1039,6 +1040,7 @@
         statusCell,
         pctCell,
         { t: 's', v: it.maXN || '', s: baseStyle },
+        { t: 's', v: it.baoCaoTuan || '', s: baseStyle },
       ]);
     }
 
@@ -1048,10 +1050,11 @@
       { type: 'list', sqref: `R2:R${maxRow}`, values: ['Đường găng', 'Cao', 'Trung bình', 'Dự kiến', 'Đợt'] },
       { type: 'list', sqref: `U2:U${maxRow}`, values: ['Có', 'Không'] },
       { type: 'list', sqref: `X2:X${maxRow}`, values: ['Quy trình', 'Dữ liệu', 'Số hóa'] },
-      { type: 'list', sqref: `Z2:Z${maxRow}`, values: ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'] },
+      { type: 'list', sqref: `Z2:Z${maxRow}`, values: ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng'] },
       { type: 'whole', sqref: `AA2:AA${maxRow}`, min: 0, max: 100 },
+      { type: 'list', sqref: `AC2:AC${maxRow}`, values: ['Đã nhận', 'Chưa nhận được thông tin'] },
     ];
-    const widths = [20, 8, 8, 9, 40, 24, 30, 36, 30, 22, 20, 10, 10, 11, 13, 13, 18, 13, 14, 34, 12, 42, 26, 14, 10, 16, 12, 14];
+    const widths = [20, 8, 8, 9, 40, 24, 30, 36, 30, 22, 20, 10, 10, 11, 13, 13, 18, 13, 14, 34, 12, 42, 26, 14, 10, 16, 12, 14, 22];
     return { xml: buildWorksheetXml(rows, widths, true, validations), phaseRowByWbs };
   }
 

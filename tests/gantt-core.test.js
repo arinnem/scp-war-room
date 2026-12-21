@@ -369,3 +369,12 @@ test('GC-9 3-level progress rollup, CauPhan enforcement & filtering, and progres
 });
 
 
+
+test('GC-PAIR pairStatusPct: Hoàn thành ⇔ 100%, Chờ nghiệm thu cũ đọc là Hoàn thành', () => {
+  assert.deepEqual(Core.pairStatusPct('Hoàn thành', 40), { trangThai: 'Hoàn thành', pct: 100 });
+  assert.deepEqual(Core.pairStatusPct('Đang làm', 100), { trangThai: 'Hoàn thành', pct: 100 });
+  assert.deepEqual(Core.pairStatusPct('Chờ nghiệm thu', 100), { trangThai: 'Hoàn thành', pct: 100 });
+  assert.deepEqual(Core.pairStatusPct('Đang làm', 55), { trangThai: 'Đang làm', pct: 55 });
+  assert.deepEqual(Core.pairStatusPct('', ''), { trangThai: 'Chưa bắt đầu', pct: 0 });
+  assert.equal(Core.TRANG_THAI_LIST.indexOf('Chờ nghiệm thu'), -1);
+});

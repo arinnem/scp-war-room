@@ -79,7 +79,18 @@ class Range {
   getFormula() { return this.sh.getFormula(this.r, this.c); }
   setValues(v) {
     if (v.length !== this.nr || v.some((r) => r.length !== this.nc)) throw new Error(`setValues kích thước sai ${v.length}x${v[0] && v[0].length} vs ${this.nr}x${this.nc}`);
+    // Giống Google Sheets: ô có ô chọn (VALUE_IN_LIST, không cho giá trị sai) từ chối giá trị ngoài danh sách
+    v.forEach((row, i) => row.forEach((x, j) => {
+      const rule = this.sh.getValidation(this.r + i, this.c + j);
+      if (rule && rule.kind === 'VALUE_IN_LIST' && rule.allowInvalid === false && x !== '' && x != null && rule.values.indexOf(String(x)) < 0) {
+        throw new Error(`The data you entered in cell R${this.r + i}C${this.c + j} violates the data validation rules set on this cell. Please enter one of the following values: ${rule.values.join(', ')}.`);
+      }
+    }));
     v.forEach((row, i) => row.forEach((x, j) => this.sh.put(this.r + i, this.c + j, x))); return this;
+  }
+  clearDataValidations() {
+    for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sh.putValidation(this.r + i, this.c + j, null);
+    return this;
   }
   setValue(x) { this.sh.put(this.r, this.c, x); return this; }
   setFormula(f) { this.sh.putFormula(this.r, this.c, f); return this; }
@@ -123,6 +134,8 @@ class Sheet {
   constructor(ss, name) { this.ss = ss; this.name = name; this.rows = []; this.formulas = []; this.validations = []; this.numFmts = []; this.id = SID++; }
   get(r, c) { const row = this.rows[r - 1]; const v = row ? row[c - 1] : undefined; return v === undefined || v === null ? '' : v; }
   getFormula(r, c) { const row = this.formulas[r - 1]; const f = row ? row[c - 1] : undefined; return f || ''; }
+  getMaxRows() { return Math.max(1000, this.rows.length, this.validations.length); }
+  getMaxColumns() { return Math.max(26, ...this.rows.map((r) => (r ? r.length : 0)), ...this.validations.map((r) => (r ? r.length : 0))); }
   getValidation(r, c) { const row = this.validations[r - 1]; return (row ? row[c - 1] : null) || null; }
   putValidation(r, c, rule) { while (this.validations.length < r) this.validations.push([]); this.validations[r - 1][c - 1] = rule; }
   getNumFmt(r, c) { const row = this.numFmts[r - 1]; return (row ? row[c - 1] : '') || ''; }
@@ -155,7 +168,8 @@ class Sheet {
     if (this.validations[r - 1]) this.validations.splice(r - 1, 1);
     if (this.numFmts[r - 1]) this.numFmts.splice(r - 1, 1);
   }
-  clear() { this.rows = []; this.formulas = []; this.validations = []; this.numFmts = []; return this; }
+  // Sheet.clear() của Google xóa nội dung + định dạng nhưng GIỮ ô chọn (data validation) theo vị trí ô
+  clear() { this.rows = []; this.formulas = []; this.numFmts = []; return this; }
   setFrozenRows() { return this; }
   getActiveRange() { return new Range(this, this.ss.activeRow || 2, 1); }
   table() { const [h, ...rest] = this.rows; if (!h) return []; return rest.filter((r) => r && r.some((x) => x !== '' && x != null)).map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? '' : r[i]]))); }

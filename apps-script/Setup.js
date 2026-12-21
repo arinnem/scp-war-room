@@ -478,6 +478,7 @@ function formats_() {
   gd.getRange(2, col(SH.GANTT_DB, 'MucRuiRo'), gdMax, 1).setDataValidation(listRule(MUC_RUI_RO));
   gd.getRange(2, col(SH.GANTT_DB, 'NgayDuKienXong'), gdMax, 1).setNumberFormat('yyyy-MM-dd');
   gd.getRange(2, col(SH.GANTT_DB, 'CapNhatLuc'), gdMax, 1).setNumberFormat('HH:mm dd/MM/yyyy');
+  gd.getRange(2, col(SH.GANTT_DB, 'BaoCao_Tuan'), gdMax, 1).setDataValidation(listRule(BAO_CAO_TUAN));
 
   var wm = sheet_(SH.WEEKLY_MEETINGS);
   var wmMax = Math.max(500, wm.getLastRow() + 50);

@@ -355,7 +355,7 @@ test('GX-10 exportWorkbookBuffer emits OOXML dataValidations & progress rollup f
   const sheet1Xml = new TextDecoder('utf-8').decode(entries['xl/worksheets/sheet1.xml']);
   assert.match(sheet1Xml, /<dataValidations\b/, 'Gantt_Database worksheet XML must contain <dataValidations>');
   assert.match(sheet1Xml, /Quy trình,Dữ liệu,Số hóa/, 'Gantt_Database CauPhan dropdown must be embedded in .xlsx');
-  assert.match(sheet1Xml, /Chưa bắt đầu,Đang làm,Chờ nghiệm thu,Hoàn thành,Tạm dừng/, 'Gantt_Database TrangThai dropdown must be embedded in .xlsx');
+  assert.match(sheet1Xml, /Chưa bắt đầu,Đang làm,Hoàn thành,Tạm dừng/, 'Gantt_Database TrangThai dropdown must be embedded in .xlsx');
 
   const sheet2Xml = new TextDecoder('utf-8').decode(entries['xl/worksheets/sheet2.xml']);
   assert.match(sheet2Xml, /<dataValidations\b/, 'Weekly_Meetings worksheet XML must contain <dataValidations>');
@@ -398,3 +398,15 @@ test('GX-10 exportWorkbookBuffer emits OOXML dataValidations & progress rollup f
 });
 
 
+
+test('GX-BC cột BaoCao_Tuan: xuất .xlsx có cột + ô chọn, nạp lại giữ nguyên "Chưa nhận được thông tin"', async () => {
+  const d = Core.createDefaultData();
+  d.items.find((x) => x.wbs === '1.1').baoCaoTuan = 'Chưa nhận được thông tin';
+  d.items.find((x) => x.wbs === '1.2').baoCaoTuan = 'Đã nhận';
+  Core.recomputeScheduleAndValidate(d);
+  const buf = await Xlsx.exportWorkbookBuffer(d, Core);
+  const back = await Xlsx.importWorkbookBuffer(buf, Core);
+  assert.equal(back.items.find((x) => x.wbs === '1.1').baoCaoTuan, 'Chưa nhận được thông tin');
+  assert.equal(back.items.find((x) => x.wbs === '1.2').baoCaoTuan, 'Đã nhận');
+  assert.equal(back.items.find((x) => x.wbs === '1.3').baoCaoTuan, '');
+});

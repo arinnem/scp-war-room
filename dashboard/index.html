@@ -213,7 +213,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
       <div class="filters">
         <select id="fCP"><option value="">Tất cả cấu phần</option><option>Quy trình</option><option>Dữ liệu</option><option>Số hóa</option><option value="__khac">Khác / chưa phân loại</option></select>
         <select id="fTB"><option value="">Tất cả tiểu ban</option></select>
-        <select id="fST"><option value="">Tất cả trạng thái</option><option value="late">Quá hạn</option><option value="doing">Đang làm</option><option value="todo">Chưa bắt đầu</option><option value="review">Chờ nghiệm thu</option><option value="done">Hoàn thành</option></select>
+        <select id="fST"><option value="">Tất cả trạng thái</option><option value="late">Quá hạn</option><option value="doing">Đang làm</option><option value="todo">Chưa bắt đầu</option><option value="nobao">Chưa nhận được thông tin</option><option value="done">Hoàn thành</option></select>
         <input type="search" id="fQ" placeholder="Tìm mã hoặc tên đầu việc">
       </div>
       <div class="tbl" id="dvs"></div>
@@ -240,11 +240,11 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   // Thứ tự cố định; màu trạng thái (đã kiểm tra tách biệt cho người mù màu theo thứ tự kề nhau này)
   var ST = [
     { k: 'done', name: 'Hoàn thành', c: '#2e8b57' },
-    { k: 'review', name: 'Chờ nghiệm thu', c: '#d9a21b' },
     { k: 'doing', name: 'Đang làm', c: '#3b6fd4' },
     { k: 'todo', name: 'Chưa bắt đầu / tạm dừng', c: '#9aa5b1' },
     { k: 'late', name: 'Quá hạn', c: '#c8372d' },
   ];
+  var BAO_CHUA = 'Chưa nhận được thông tin'; // cột BaoCao_Tuan
   var STC = {}; ST.forEach(function (s) { STC[s.k] = s; });
   var D = {}, $ = function (id) { return document.getElementById(id); };
   var TODAY = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
@@ -299,6 +299,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
             pct: r.Pct_HoanThanh || '0',
             quaHan: r.QuaHan || 'Không',
             maXN: r.MaXN || '',
+            baoCao: r.BaoCao_Tuan || '',
             isSummary: sumFlag === 'true' || sumFlag === '1' || sumFlag === 'có',
           };
         });
@@ -315,7 +316,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
           return a + (v.trangThai === 'Hoàn thành' ? 100 : num(v.pct));
         }, 0);
         var avg = Math.round(sum / leaves.length);
-        var st = avg >= 100 ? 'Hoàn thành' : (avg > 0 || leaves.some(function (v) { return v.trangThai === 'Đang làm' || v.trangThai === 'Chờ nghiệm thu'; }) ? 'Đang làm' : 'Chưa bắt đầu');
+        var st = avg >= 100 ? 'Hoàn thành' : (avg > 0 || leaves.some(function (v) { return v.trangThai === 'Đang làm'; }) ? 'Đang làm' : 'Chưa bắt đầu');
         return { pct: avg, trangThai: st };
       }
       rawTasks.forEach(function (t) {
@@ -370,13 +371,16 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   function mondayOf(s) { var p = s.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])), w = d.getUTCDay(); return addDays(s, w === 0 ? -6 : 1 - w); }
   function dm(s) { var p = s.split('-'); return p[2] + '/' + p[1]; }
   function bucket(v) {
-    if (v.trangThai === 'Hoàn thành') return 'done';
+    if (v.trangThai === 'Hoàn thành' || v.trangThai === 'Chờ nghiệm thu' || num(v.pct) >= 100) return 'done'; // Hoàn thành ⇔ 100%
     if (v.quaHan === 'Có') return 'late';
-    if (v.trangThai === 'Chờ nghiệm thu') return 'review';
     if (v.trangThai === 'Đang làm') return 'doing';
     return 'todo';
   }
-  function pill(v) { var b = bucket(v); return '<span class="pill p-' + b + '">' + esc(b === 'late' ? 'Quá hạn · ' + v.trangThai : v.trangThai) + '</span>'; }
+  function pill(v) {
+    var b = bucket(v);
+    return '<span class="pill p-' + b + '">' + esc(b === 'late' ? 'Quá hạn · ' + v.trangThai : v.trangThai) + '</span>' +
+      (v.baoCao === BAO_CHUA ? ' <span class="pill p-review" title="Chưa nhận được thông tin báo cáo tuần">Chưa nhận TT</span>' : '');
+  }
   function xnPill(t) {
     var c = /^Chờ/.test(t) ? 'review' : (t === 'Đã xác nhận đủ' ? 'done' : t === 'Đủ (có mặc nhiên)' ? 'doing' : 'late');
     return '<span class="pill p-' + c + '">' + esc(t) + '</span>';
@@ -411,7 +415,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   function segbar(counts, total) {
     return '<div class="segbar">' + ST.map(function (s) { var n = counts[s.k] || 0; return n ? '<i data-tip="<b>' + s.name + '</b>: ' + n + '" style="flex:' + n + ';background:' + s.c + '"></i>' : ''; }).join('') + '</div>';
   }
-  function countBy(list) { var c = { done: 0, review: 0, doing: 0, todo: 0, late: 0 }; list.forEach(function (v) { c[bucket(v)]++; }); return c; }
+  function countBy(list) { var c = { done: 0, doing: 0, todo: 0, late: 0 }; list.forEach(function (v) { c[bucket(v)]++; }); return c; }
 
   // ── biểu đồ thanh xếp chồng ngang (SVG) ──
   function hStack(el, rows, keys, opt) {
@@ -481,7 +485,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
 
   function renderCharts() {
     var dv = leafList(), tb = D.P_TieuBan || [];
-    var keys = ['done', 'review', 'doing', 'todo', 'late'];
+    var keys = ['done', 'doing', 'todo', 'late'];
     legend('lg1', keys); legend('lg2', ['done', 'doing', 'late'], { doing: 'Còn hạn, chưa xong' }); legend('lg3', keys);
     var rows = CP.map(function (cp) { return { label: cp, v: countBy(dv.filter(function (v) { return v.cauPhan === cp; })) }; });
     var khac = dv.filter(function (v) { return CP.indexOf(v.cauPhan) < 0; });
@@ -513,6 +517,8 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     $('banner').innerHTML = LOCAL ? '<div class="banner">Đang hiển thị dữ liệu mẫu. Mở trang với <code>?sheet=&lt;ID file SCP War Room – Public&gt;</code> để xem dữ liệu thật.</div>' : '';
     var dv = leafList(), phases = D.P_Phases || [], xn = D.P_XacNhan || [], tb = D.P_TieuBan || [], lich = D.P_Lich || [];
     var cnt = countBy(dv), total = dv.length;
+    var nobao = dv.filter(function (v) { return v.baoCao === BAO_CHUA; });
+    var nobaoTB = Object.keys(nobao.reduce(function (a, v) { a[v.maTB || '?'] = 1; return a; }, {})).length;
     var withPct = dv.filter(function (v) { return num(v.pct) > 0 || v.trangThai === 'Hoàn thành'; });
     var avg = withPct.length
       ? Math.round(dv.reduce(function (a, v) { return a + (v.trangThai === 'Hoàn thành' ? 100 : num(v.pct)); }, 0) / Math.max(1, total))
@@ -522,11 +528,11 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     $('heroStat').innerHTML = '<span>' + total + ' đầu việc · <b>' + cnt.late + '</b> quá hạn · ' + soon.length + ' đến hạn trong 7 ngày</span>';
 
     var K = [
-      { l: 'Tỷ lệ hoàn thành', i: 'done', acc: '#2e8b57', bg: '#e5f3eb', v: cnt.done + '<small>/' + total + '</small>', s: 'đầu việc đã nghiệm thu xong', viz: ring(total ? 100 * cnt.done / total : 0, '#2e8b57') },
+      { l: 'Tỷ lệ hoàn thành', i: 'done', acc: '#2e8b57', bg: '#e5f3eb', v: cnt.done + '<small>/' + total + '</small>', s: 'đầu việc Hoàn thành (100%)', viz: ring(total ? 100 * cnt.done / total : 0, '#2e8b57') },
       { l: 'Tiến độ khai báo', i: 'list', acc: '#c98a00', bg: '#fff5d9', v: avg == null ? '—' : avg + '<small>%</small>', s: avg == null ? 'chưa có % hoàn thành, thành viên cập nhật qua Form hoặc Sheet' : 'bình quân % hoàn thành các đầu việc', viz: avg == null ? '' : ring(avg, '#c98a00') },
       { l: 'Quá hạn', i: 'late', acc: '#c8372d', bg: '#fbe3e1', v: cnt.late, s: cnt.late ? 'đầu việc chưa xong đã quá hạn' : 'không có việc quá hạn', viz: segbar(cnt, total) },
       { l: 'Đến hạn 7 ngày tới', i: 'cal', acc: '#3b6fd4', bg: '#e6eefb', v: soon.length, s: 'cần bám sát trong tuần', viz: '' },
-      { l: 'Chờ nghiệm thu', i: 'review', acc: '#d9a21b', bg: '#fbf0d4', v: cnt.review, s: 'đầu việc chờ Trưởng tiểu ban', viz: '' },
+      { l: 'Chưa nhận thông tin', i: 'review', acc: '#d9a21b', bg: '#fbf0d4', v: nobao.length, s: nobao.length ? 'đầu việc chưa nhận được báo cáo tuần (' + nobaoTB + ' tiểu ban)' : 'đã nhận đủ báo cáo tuần', viz: '' },
       { l: 'Mã XN đang chờ', i: 'xn', acc: '#0f2a47', bg: '#e8edf3', v: cho.length, s: xn.length + ' mã xác nhận đã phát sinh', viz: '' },
     ];
     $('kpis').innerHTML = K.map(function (k) {
@@ -537,9 +543,9 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     $('comps').innerHTML = CP.map(function (cp) {
       var L = dv.filter(function (v) { return v.cauPhan === cp; }), c = countBy(L);
       var cpAvg = L.length ? Math.round(L.reduce(function (a, v) { return a + (v.trangThai === 'Hoàn thành' ? 100 : num(v.pct)); }, 0) / L.length) : 0;
-      var top = L.filter(function (v) { return bucket(v) === 'late'; }).concat(L.filter(function (v) { return bucket(v) === 'doing' || bucket(v) === 'review'; })).slice(0, 4);
+      var top = L.filter(function (v) { return bucket(v) === 'late'; }).concat(L.filter(function (v) { return bucket(v) === 'doing'; })).slice(0, 4);
       return '<div class="card comp" data-cp="' + esc(cp) + '" title="Bấm để lọc danh sách đầu việc ' + esc(cp) + '"><h3><span class="dot"></span>' + cp + '<span class="comp-pct">' + cpAvg + '%</span></h3>' +
-        '<div class="nums"><div><b>' + L.length + '</b>đầu việc</div><div><b>' + c.done + '</b>hoàn thành</div><div><b>' + (c.doing + c.review) + '</b>đang làm</div><div class="late"><b>' + c.late + '</b>quá hạn</div></div>' +
+        '<div class="nums"><div><b>' + L.length + '</b>đầu việc</div><div><b>' + c.done + '</b>hoàn thành</div><div><b>' + c.doing + '</b>đang làm</div><div class="late"><b>' + c.late + '</b>quá hạn</div></div>' +
         '<div class="stack">' + ST.map(function (s) { return c[s.k] ? '<i data-tip="<b>' + cp + '</b><br>' + s.name + ': ' + c[s.k] + '" style="flex:' + c[s.k] + ';background:' + s.c + '"></i>' : ''; }).join('') + '</div>' +
         (top.length ? '<ul class="list">' + top.map(function (v) { return '<li><span>' + esc(v.ma) + ' · ' + esc(v.ten) + '</span>' + pill(v) + '</li>'; }).join('') + '</ul>' : '<div class="empty">Chưa có đầu việc.</div>') + '</div>';
     }).join('');
@@ -603,7 +609,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   function renderDV() {
     var cp = $('fCP').value, tbv = $('fTB').value, st = $('fST').value, q = $('fQ').value.trim().toLowerCase();
     var L = (D.P_DauViec || []).filter(function (v) {
-      return (!cp || (cp === '__khac' ? CP.indexOf(v.cauPhan) < 0 : v.cauPhan === cp)) && (!tbv || v.maTB === tbv) && (!st || bucket(v) === st) &&
+      return (!cp || (cp === '__khac' ? CP.indexOf(v.cauPhan) < 0 : v.cauPhan === cp)) && (!tbv || v.maTB === tbv) && (!st || (st === 'nobao' ? v.baoCao === BAO_CHUA : bucket(v) === st)) &&
         (!q || (v.ma + ' ' + v.ten).toLowerCase().indexOf(q) >= 0);
     });
     $('dvs').innerHTML = table(['Mã', 'Đầu việc', 'Cấu phần', 'Tiểu ban', 'Hạn', 'Tiến độ', 'Trạng thái', 'Mã XN'],

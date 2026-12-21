@@ -173,6 +173,18 @@ var Core = (function () {
   }
 
   var CANONICAL_CAU_PHAN = ['Quy trình', 'Dữ liệu', 'Số hóa'];
+  var BAO_CAO_CHUA = 'Chưa nhận được thông tin';
+  /** Hoàn thành ⇒ 100% và 100% ⇒ Hoàn thành; "Chờ nghiệm thu" cũ đọc là Hoàn thành (nghiệm thu theo dõi riêng). */
+  function pairStatusPct(trangThai, pct) {
+    var st = String(trangThai || '').trim() || 'Chưa bắt đầu';
+    var p = Number(pct);
+    if (!isFinite(p)) p = 0;
+    p = Math.max(0, Math.min(100, Math.round(p)));
+    if (/^Chờ nghiệm thu/.test(st) || /^Hoàn thành/.test(st)) st = 'Hoàn thành';
+    if (st === 'Hoàn thành') p = 100;
+    else if (p >= 100) st = 'Hoàn thành';
+    return { trangThai: st, pct: p };
+  }
 
   function normalizeCauPhanToken(raw) {
     var s = String(raw == null ? '' : raw).trim().toLowerCase();
@@ -239,13 +251,9 @@ var Core = (function () {
       it._depth = calcDepth(it);
       it._hasChildren = kids.length > 0;
       if (it.type !== 'phase' && !it._hasChildren) {
-        var st = String(it.trangThai || 'Chưa bắt đầu').trim() || 'Chưa bắt đầu';
-        var p = Number(it.pct);
-        if (!isFinite(p)) p = 0;
-        p = Math.max(0, Math.min(100, Math.round(p)));
-        if (st === 'Hoàn thành') p = 100;
-        it.effPct = p;
-        it.effTrangThai = st;
+        var paired = pairStatusPct(it.trangThai, it.pct);
+        it.effPct = paired.pct;
+        it.effTrangThai = paired.trangThai;
       }
     });
     var containers = list.filter(function (it) { return it.type === 'phase' || it._hasChildren; })
@@ -263,18 +271,16 @@ var Core = (function () {
     containers.forEach(function (it) {
       var basis = it.type === 'phase' ? collectLeafTasks(it.wbs, {}) : (childrenByParent[it.wbs] || []);
       if (!basis.length) {
-        var st = String(it.trangThai || 'Chưa bắt đầu').trim() || 'Chưa bắt đầu';
-        var p = Math.max(0, Math.min(100, Math.round(Number(it.pct) || 0)));
-        if (st === 'Hoàn thành') p = 100;
-        it.effPct = p;
-        it.effTrangThai = st;
+        var pairedC = pairStatusPct(it.trangThai, it.pct);
+        it.effPct = pairedC.pct;
+        it.effTrangThai = pairedC.trangThai;
         return;
       }
       var avg = Math.round(basis.reduce(function (a, c) { return a + (Number(c.effPct) || 0); }, 0) / basis.length);
       it.effPct = avg;
       if (basis.every(function (c) { return c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Hoàn thành';
       else if (basis.every(function (c) { return c.effTrangThai === 'Tạm dừng'; })) it.effTrangThai = 'Tạm dừng';
-      else if (avg > 0 || basis.some(function (c) { return c.effTrangThai === 'Đang làm' || c.effTrangThai === 'Chờ nghiệm thu' || c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Đang làm';
+      else if (avg > 0 || basis.some(function (c) { return c.effTrangThai === 'Đang làm' || c.effTrangThai === 'Hoàn thành'; })) it.effTrangThai = 'Đang làm';
       else it.effTrangThai = 'Chưa bắt đầu';
     });
     return list;
@@ -342,7 +348,7 @@ var Core = (function () {
     return s;
   }
 
-  return { ST: ST, KENH_SLA: KENH_SLA, CANONICAL_CAU_PHAN: CANONICAL_CAU_PHAN, ymdOf: ymdOf, isWorkingDay: isWorkingDay, addWorkingDays: addWorkingDays,
+  return { ST: ST, KENH_SLA: KENH_SLA, CANONICAL_CAU_PHAN: CANONICAL_CAU_PHAN, BAO_CAO_CHUA: BAO_CAO_CHUA, pairStatusPct: pairStatusPct, ymdOf: ymdOf, isWorkingDay: isWorkingDay, addWorkingDays: addWorkingDays,
     subWorkingDays: subWorkingDays, atLocal: atLocal, computeDeadline: computeDeadline, formatVN: formatVN, formatShort: formatShort,
     sweep: sweep, reminderDue: reminderDue, buildEmail: buildEmail, scoreMember: scoreMember, publicSnapshot: publicSnapshot,
     nextXnCode: nextXnCode, newToken: newToken, esc: esc, xnTinhTrang: xnTinhTrang,

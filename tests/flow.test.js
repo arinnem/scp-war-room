@@ -169,7 +169,7 @@ test('AC-25 quá hạn & nhắc trước hạn: quét theo giờ → Đồng ý 
   assert.equal(xn(g)[0]['Trạng thái'], 'Đồng ý (mặc nhiên)');
 });
 
-test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm thu + NTSP; không đồng ý → Làm lại; lần sau đồng ý vẫn ghi Làm lại', () => {
+test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Hoàn thành 100% ngay + NTSP (nghiệm thu riêng); không đồng ý → Làm lại; lần sau đồng ý vẫn ghi Làm lại', () => {
   const g = boot();
   g.submit('F_CapNhat', {
     'Họ tên': 'TV07 – Thành viên mẫu 7',
@@ -181,7 +181,7 @@ test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm 
     'Đóng góp thêm ngoài việc được giao': 'Hỗ trợ chuẩn hóa dữ liệu',
   });
   let dv = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
-  assert.equal(dv.TrangThai, 'Chờ nghiệm thu');
+  assert.deepEqual([dv.TrangThai, Number(dv.Pct_HoanThanh)], ['Hoàn thành', 100], 'Hoàn thành ⇔ 100%, không còn Chờ nghiệm thu');
   const nt = xn(g).filter((r) => r['Loại'] === 'NTSP');
   assert.equal(nt.length, 1);
   assert.equal(nt[0]['Mã TV xác nhận'], 'TV06');
@@ -189,6 +189,7 @@ test('AC-26 cập nhật "Hoàn thành" trên Gantt_Database → Chờ nghiệm 
   g.ctx.respond(nt[0]['Token'], 'khong', 'Thiếu phụ lục hệ thống');
   dv = g.sheet('Gantt_Database').table().find((r) => r.WBS === '1.1');
   assert.deepEqual([dv.TrangThai, dv.NghiemThu], ['Đang làm', 'Làm lại']);
+  assert.ok(Number(dv.Pct_HoanThanh) < 100, 'không đạt nghiệm thu thì tiến độ dưới 100%');
   g.submit('F_CapNhat', {
     'Họ tên': 'TV07 – Thành viên mẫu 7',
     'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
@@ -713,7 +714,7 @@ test('AC-38 DataValidation boxes: setup(), importGanttPayload(), and clearGanttD
   assertHasList(gd, 2, 24, ['Chung', 'Quy trình', 'Dữ liệu', 'Số hóa'], 'Gantt_Database.CauPhan (phase)');
   assertHasRange(gd, 3, 25, 'DM_TieuBan', 'Gantt_Database.MaTB');
   assertHasRange(gd, 3, 26, 'DM_ThanhVien', 'Gantt_Database.PhuTrach_MaTV');
-  assertHasList(gd, 3, 27, ['Chưa bắt đầu', 'Đang làm', 'Chờ nghiệm thu', 'Hoàn thành', 'Tạm dừng'], 'Gantt_Database.TrangThai');
+  assertHasList(gd, 3, 27, ['Chưa bắt đầu', 'Đang làm', 'Hoàn thành', 'Tạm dừng'], 'Gantt_Database.TrangThai');
   const pctRule = gd.getRange(3, 28).getDataValidation();
   assert.ok(pctRule && pctRule.getCriteriaType() === 'NUMBER_BETWEEN', 'Gantt_Database.Pct_HoanThanh must have 0-100 validation');
   assert.deepEqual(pctRule.getCriteriaValues(), [0, 100]);
@@ -807,9 +808,74 @@ test('AC-39 CauPhan enforcement on tasks, 3-level progress rollup, no double-cou
   g.ctx.onSheetEditHandler({ range: gd.getRange(6, 27, 1, 1) });
   assert.equal(gd.get(6, 28), 100);
   assert.equal(Number(pub.getSheetByName('P_Gantt_Database').table().find((r) => r.WBS === '2.5').Pct_HoanThanh), 100);
+
+  // Hoàn thành ⇔ 100%: gõ 100% thì tự thành Hoàn thành; rời Hoàn thành thì % xuống dưới 100
+  gd.put(4, 28, 100); // 2.3.1 Pct = 100
+  g.ctx.onSheetEditHandler({ range: gd.getRange(4, 28, 1, 1) });
+  assert.equal(gd.get(4, 27), 'Hoàn thành');
+  gd.put(4, 27, 'Đang làm');
+  g.ctx.onSheetEditHandler({ range: gd.getRange(4, 27, 1, 1) });
+  assert.equal(gd.get(4, 28), 99);
+  gd.put(4, 28, 60);
+  gd.put(6, 28, 60); // 2.5 đang Hoàn thành mà % hạ xuống → Đang làm
+  g.ctx.onSheetEditHandler({ range: gd.getRange(6, 28, 1, 1) });
+  assert.equal(gd.get(6, 27), 'Đang làm');
 });
 
 
 
 
 
+
+test('AC-63 nạp lại Gantt khi dòng phase/task đổi chỗ: không vướng ô chọn Cấu phần cũ theo vị trí (lỗi "X22 violates the data validation")', () => {
+  const g = boot();
+  const gd = g.sheet('Gantt_Database');
+  const head = gd.table();
+  // Đặt 1 nhóm phase mới lên đầu để mọi dòng dịch xuống 1: phase ("Chung") rơi vào ô từng chỉ nhận Quy trình/Dữ liệu/Số hóa
+  const items = [{ wbs: '0', type: 'phase', name: 'Quickwin', start: 1, end: 3, cauPhan: 'Chung' }]
+    .concat(head.map((r) => ({
+      wbs: String(r.WBS), parent: String(r.Parent || ''), type: r.Row_Type, name: r.Task_Name, pic: r.PIC,
+      start: Number(r.Start_Day) || 1, end: Number(r.End_Day) || 1, cauPhan: r.CauPhan, maTB: r.MaTB,
+    })));
+  items.push({ wbs: '0.1', parent: '0', type: 'task', name: 'Việc nhanh', start: 1, end: 3, cauPhan: 'Số hóa', trangThai: 'Đang làm', pct: 100 });
+  const res = g.ctx.importGanttPayload({ items, meetings: [], overwriteStatus: true });
+  assert.equal(res.items, head.length + 2);
+  const after = gd.table();
+  assert.equal(after[0].WBS, '0');
+  assert.equal(after[0].CauPhan, 'Chung');
+  const q = after.find((r) => r.WBS === '0.1');
+  assert.deepEqual([q.TrangThai, Number(q.Pct_HoanThanh)], ['Hoàn thành', 100], '100% ⇒ Hoàn thành khi nạp');
+  // Ô chọn được cài lại đúng theo dòng: dòng phase nhận "Chung", dòng task thì không
+  const cp = 24;
+  assert.ok(gd.getRange(2, cp).getDataValidation().getCriteriaValues()[0].indexOf('Chung') >= 0);
+  const taskRow = after.findIndex((r) => r.Row_Type === 'task') + 2;
+  assert.equal(gd.getRange(taskRow, cp).getDataValidation().getCriteriaValues()[0].indexOf('Chung'), -1);
+});
+
+test('AC-64 BaoCao_Tuan: nạp "Chưa nhận được thông tin" ra Sheet + Public; thành viên cập nhật thì tự thành "Đã nhận"; % không bị đụng', () => {
+  const g = boot();
+  const gd = g.sheet('Gantt_Database');
+  const items = gd.table().map((r) => ({
+    wbs: String(r.WBS), parent: String(r.Parent || ''), type: r.Row_Type, name: r.Task_Name, pic: r.PIC,
+    start: Number(r.Start_Day) || 1, end: Number(r.End_Day) || 1, cauPhan: r.CauPhan, maTB: r.MaTB,
+    baoCaoTuan: String(r.WBS) === '1.1' ? 'Chưa nhận được thông tin' : '',
+  }));
+  g.ctx.importGanttPayload({ items, meetings: [] });
+  const r11 = gd.table().find((r) => r.WBS === '1.1');
+  assert.equal(r11.BaoCao_Tuan, 'Chưa nhận được thông tin');
+  const pub = g.ctx.SpreadsheetApp.openById(g.sheet('CauHinh').table().find((r) => r['Khóa'] === 'PUBLIC_SHEET_ID')['Giá trị']);
+  const p11 = pub.getSheetByName('P_Gantt_Database').table().find((r) => r.WBS === '1.1');
+  assert.equal(p11.BaoCao_Tuan, 'Chưa nhận được thông tin');
+  assert.equal(Number(p11.Pct_HoanThanh), 0, 'cờ báo cáo không ghi vào ô %');
+  // Nạp lại không kèm cờ → giữ cờ cũ theo WBS
+  g.ctx.importGanttPayload({ items: items.map((x) => Object.assign({}, x, { baoCaoTuan: '' })), meetings: [] });
+  assert.equal(gd.table().find((r) => r.WBS === '1.1').BaoCao_Tuan, 'Chưa nhận được thông tin');
+  g.submit('F_CapNhat', {
+    'Họ tên': 'TV07 – Thành viên mẫu 7',
+    'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
+    'Trạng thái': 'Đang làm',
+    '% hoàn thành': '30',
+    'Việc đã làm trong tuần': 'Gửi báo cáo tuần',
+  });
+  assert.equal(gd.table().find((r) => r.WBS === '1.1').BaoCao_Tuan, 'Đã nhận');
+});
