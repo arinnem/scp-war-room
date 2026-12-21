@@ -566,7 +566,7 @@
 
     const all = leaves.length;
     return {
-      period: { start: per.start, end: per.end, startLabel: ddmm(pStart), endLabel: ddmmyyyy(pEnd), week: isoWeek(pEnd), nextEndLabel: ddmmyyyy(nextEnd) },
+      period: { start: per.start, end: per.end, today, startLabel: ddmm(pStart), endLabel: ddmmyyyy(pEnd), week: isoWeek(pEnd), nextEndLabel: ddmmyyyy(nextEnd) },
       reportDate: today,
       totals: {
         phases: items.filter(function (x) { return x.type === 'phase'; }).length,
