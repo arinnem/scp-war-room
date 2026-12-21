@@ -398,3 +398,15 @@ test('GX-10 exportWorkbookBuffer emits OOXML dataValidations & progress rollup f
 });
 
 
+
+test('GX-BC cột BaoCao_Tuan: xuất .xlsx có cột + ô chọn, nạp lại giữ nguyên "Chưa nhận được thông tin"', async () => {
+  const d = Core.createDefaultData();
+  d.items.find((x) => x.wbs === '1.1').baoCaoTuan = 'Chưa nhận được thông tin';
+  d.items.find((x) => x.wbs === '1.2').baoCaoTuan = 'Đã nhận';
+  Core.recomputeScheduleAndValidate(d);
+  const buf = await Xlsx.exportWorkbookBuffer(d, Core);
+  const back = await Xlsx.importWorkbookBuffer(buf, Core);
+  assert.equal(back.items.find((x) => x.wbs === '1.1').baoCaoTuan, 'Chưa nhận được thông tin');
+  assert.equal(back.items.find((x) => x.wbs === '1.2').baoCaoTuan, 'Đã nhận');
+  assert.equal(back.items.find((x) => x.wbs === '1.3').baoCaoTuan, '');
+});

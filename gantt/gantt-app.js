@@ -568,8 +568,9 @@
               const pNum = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
               const stStr = String(item.effTrangThai || item.trangThai || 'Chưa bắt đầu');
               const stCls = stStr === 'Hoàn thành' ? 'done' : (stStr === 'Đang làm' ? 'doing' : '');
-              val = `<div class="prog-cell" title="${esc(stStr)} · ${pNum}%">
-                <div class="prog-cell-top"><span class="prog-st-txt ${stCls}">${esc(stStr)}</span><span class="prog-pct-num tabular-nums">${pNum}%</span></div>
+              const chuaBC = !item.virtual && item.baoCaoTuan === (Core.BAO_CAO_CHUA || 'Chưa nhận được thông tin');
+              val = `<div class="prog-cell" title="${esc(stStr)} · ${pNum}%${chuaBC ? ' · Chưa nhận được thông tin báo cáo tuần' : ''}">
+                <div class="prog-cell-top">${chuaBC ? '<span class="prog-nobao">Chưa nhận TT</span>' : `<span class="prog-st-txt ${stCls}">${esc(stStr)}</span>`}<span class="prog-pct-num tabular-nums">${pNum}%</span></div>
                 <div class="prog-bar-mini"><span class="prog-bar-mini-fill ${pNum >= 100 ? 'done' : ''}" style="width:${pNum}%"></span></div>
               </div>`;
             } else if (c.key === 'range') {
@@ -1304,6 +1305,17 @@
             </div>
             <div class="dp-grid">
               <div>
+                <div class="dp-label">Báo cáo tuần</div>
+                <select id="edBaoCao" class="edit-field">
+                  <option value="" ${!item.baoCaoTuan ? 'selected' : ''}>— (chưa theo dõi)</option>
+                  ${(Core.BAO_CAO_TUAN_LIST || ['Đã nhận', 'Chưa nhận được thông tin']).map(function (b) {
+                    return `<option value="${esc(b)}" ${item.baoCaoTuan === b ? 'selected' : ''}>${esc(b)}</option>`;
+                  }).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="dp-grid">
+              <div>
                 <div class="dp-label">Ngày bắt đầu (T+x)</div>
                 <input id="edStart" type="number" min="1" max="120" class="edit-field tabular-nums" value="${item.effStart}" />
               </div>
@@ -1400,6 +1412,8 @@
           item.cauPhan = document.getElementById('edCauPhan').value;
           item.mode = modeFromBuoc(document.getElementById('edBuoc'), item.mode);
           item.maTB = document.getElementById('edMaTB').value.trim();
+          const edBaoCao = document.getElementById('edBaoCao');
+          if (edBaoCao) item.baoCaoTuan = edBaoCao.value;
           if (!isRolledParent) {
             const newSt = document.getElementById('edTrangThai').value;
             const newPct = Math.max(0, Math.min(100, Math.round(Number(document.getElementById('edPct').value) || 0)));

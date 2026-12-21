@@ -2066,3 +2066,16 @@ body[data-standalone="1"] #syncSheetModal {
 .gantt-task-row.is-view-group { background: #FBF8F3; }
 .vg-bar { position: absolute; top: 50%; height: 8px; margin-top: -4px; z-index: 5; border-radius: 3px; background: #D9CDB8; overflow: hidden; }
 .vg-bar-prog { height: 100%; background: #A8853F; }
+
+/* Đầu việc chưa nhận được thông tin báo cáo tuần (cột BaoCao_Tuan) */
+.prog-nobao {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #fbe3e1;
+  color: #a12a22;
+  font-size: calc(10.5px * var(--text-scale, 1));
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}

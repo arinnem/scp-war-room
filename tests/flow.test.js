@@ -851,3 +851,31 @@ test('AC-63 nạp lại Gantt khi dòng phase/task đổi chỗ: không vướng
   const taskRow = after.findIndex((r) => r.Row_Type === 'task') + 2;
   assert.equal(gd.getRange(taskRow, cp).getDataValidation().getCriteriaValues()[0].indexOf('Chung'), -1);
 });
+
+test('AC-64 BaoCao_Tuan: nạp "Chưa nhận được thông tin" ra Sheet + Public; thành viên cập nhật thì tự thành "Đã nhận"; % không bị đụng', () => {
+  const g = boot();
+  const gd = g.sheet('Gantt_Database');
+  const items = gd.table().map((r) => ({
+    wbs: String(r.WBS), parent: String(r.Parent || ''), type: r.Row_Type, name: r.Task_Name, pic: r.PIC,
+    start: Number(r.Start_Day) || 1, end: Number(r.End_Day) || 1, cauPhan: r.CauPhan, maTB: r.MaTB,
+    baoCaoTuan: String(r.WBS) === '1.1' ? 'Chưa nhận được thông tin' : '',
+  }));
+  g.ctx.importGanttPayload({ items, meetings: [] });
+  const r11 = gd.table().find((r) => r.WBS === '1.1');
+  assert.equal(r11.BaoCao_Tuan, 'Chưa nhận được thông tin');
+  const pub = g.ctx.SpreadsheetApp.openById(g.sheet('CauHinh').table().find((r) => r['Khóa'] === 'PUBLIC_SHEET_ID')['Giá trị']);
+  const p11 = pub.getSheetByName('P_Gantt_Database').table().find((r) => r.WBS === '1.1');
+  assert.equal(p11.BaoCao_Tuan, 'Chưa nhận được thông tin');
+  assert.equal(Number(p11.Pct_HoanThanh), 0, 'cờ báo cáo không ghi vào ô %');
+  // Nạp lại không kèm cờ → giữ cờ cũ theo WBS
+  g.ctx.importGanttPayload({ items: items.map((x) => Object.assign({}, x, { baoCaoTuan: '' })), meetings: [] });
+  assert.equal(gd.table().find((r) => r.WBS === '1.1').BaoCao_Tuan, 'Chưa nhận được thông tin');
+  g.submit('F_CapNhat', {
+    'Họ tên': 'TV07 – Thành viên mẫu 7',
+    'Đầu việc': '1.1 – Báo cáo hiện trạng & demo số hóa',
+    'Trạng thái': 'Đang làm',
+    '% hoàn thành': '30',
+    'Việc đã làm trong tuần': 'Gửi báo cáo tuần',
+  });
+  assert.equal(gd.table().find((r) => r.WBS === '1.1').BaoCao_Tuan, 'Đã nhận');
+});
