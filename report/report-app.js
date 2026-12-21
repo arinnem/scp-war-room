@@ -111,6 +111,14 @@
     el.classList.toggle('ok', !left);
   }
 
+  // ───────── nút + / − (chỉnh bố cục theo kỳ) ─────────
+  function delBtn(eid, label) {
+    return eid ? '<button type="button" class="ed-x" data-del="' + esc(eid) + '" data-label="' + esc(label || '') + '" title="Bỏ khỏi báo cáo kỳ này">−</button>' : '';
+  }
+  function addBtn(list, text) {
+    return '<button type="button" class="ed-plus" data-add="' + esc(list) + '" title="Thêm vào báo cáo kỳ này">+' + (text ? ' ' + esc(text) : '') + '</button>';
+  }
+
   // ───────── dựng báo cáo ─────────
   function pbar(p) {
     return '<div class="pbar"><div class="pbar-t"><div class="pbar-f" style="width:' + p + '%"></div></div><b>' + p + '%</b></div>';
@@ -118,10 +126,13 @@
   function ragBadge(r) {
     return '<span class="rag rag-' + r.code + '" title="Kỳ vọng theo thời gian: ' + r.expected + '%"><i></i>' + esc(r.label) + '</span>';
   }
-  function kiList(rows) {
+  function kiList(rows, list) {
     return '<ul class="ki">' + rows.map(function (r) {
-      return '<li class="' + (r.strong ? 'tot ' : '') + (r.flag ? 'flag' : '') + '">' + esc(r.label) + ' <b>' + esc(r.value) + '</b></li>';
-    }).join('') + '</ul>';
+      if (r.free) {
+        return '<li class="ed-host">' + ph(r.phKey, 'Chỉ tiêu (tự nhập)', 'span', true) + ' <b>' + ph(r.phKey + '-v', 'Số', 'span', true) + '</b>' + delBtn(r.eid, 'Dòng tự nhập') + '</li>';
+      }
+      return '<li class="ed-host ' + (r.strong ? 'tot ' : '') + (r.flag ? 'flag' : '') + '">' + esc(r.label) + ' <b>' + esc(r.value) + '</b>' + delBtn(r.eid, r.label) + '</li>';
+    }).join('') + (list ? '<li class="ed-row">' + addBtn(list) + '</li>' : '') + '</ul>';
   }
 
   function renderP1(m) {
@@ -134,29 +145,32 @@
 
     h += '<div class="kpis">' + m.kpis.map(function (k) {
       if (k.kind === 'flags') {
-        return '<div class="kpi amber"><div class="kl">' + esc(k.title) + '</div><div class="kv">' + esc(k.value) + '</div>' + kiList(k.rows) + '</div>';
+        return '<div class="kpi amber"><div class="kl">' + esc(k.title) + '</div><div class="kv">' + esc(k.value) + '</div>' + kiList(k.rows, k.list) + '</div>';
       }
       return '<div class="kpi" style="--kc:' + esc(k.color || '#0B4AA2') + '"><div class="kl">' + esc(k.title) + '</div>' +
         '<div class="kv">' + esc(k.value) + (k.sub ? ' <span style="font-size:16px;font-weight:600;color:var(--mute)">(' + esc(k.sub) + ')</span>' : '') + '</div>' +
-        kiList(k.rows) + '</div>';
+        kiList(k.rows, k.list) + '</div>';
     }).join('') + '</div>';
 
     h += '<div class="phd">Mức độ sẵn sàng các hạng mục báo cáo Ban Chỉ đạo <small>Mốc bàn giao ' + esc(m.bcd.deadline) + '</small></div>' +
       '<table class="bcd-tbl"><thead><tr><th style="width:43%">Hạng mục bàn giao ' + esc(m.bcd.deadline) + '</th><th style="width:20%">Tiểu ban chủ trì</th>' +
       '<th style="width:15%">Mốc trung gian</th><th style="width:12%">Tiến độ</th><th style="width:10%">Trạng thái</th></tr></thead><tbody>' +
       m.bcd.rows.map(function (r) {
+        if (r.free) {
+          return '<tr class="ed-host"><td colspan="5"><b class="hm">' + r.n + '.</b> ' + ph(r.phKey, 'Hạng mục / nội dung báo cáo BCĐ (tự nhập)', 'span', true) + delBtn(r.eid, 'Dòng tự nhập') + '</td></tr>';
+        }
         const chips = r.chips && r.parts.length
           ? '<span class="subi">' + r.parts.map(function (p) {
             return '<span class="' + (p.pct === 0 ? 'z' : '') + '">' + esc(p.label.replace(/^Thư viện\s+/i, '')) + ' <b>' + p.pct + '%</b></span>';
           }).join('') + '</span>'
           : '';
         const flag = r.flaggedCount ? '<span class="nobao">' + esc(r.flaggedTb.join(', ')) + ' chưa nhận TT</span>' : '';
-        return '<tr><td><b class="hm">' + r.n + '. ' + esc(r.label) + '</b>' + chips + flag +
-          '<span class="sub">' + ph('bcd-' + r.n, 'Nhận định ngắn: kết quả / vướng mắc chính', 'span', true) + '</span>' + '</td>' +
+        return '<tr class="ed-host"><td><b class="hm">' + r.n + '. ' + esc(r.label) + '</b>' + chips + flag +
+          '<span class="sub">' + ph(r.phKey, 'Nhận định ngắn: kết quả / vướng mắc chính', 'span', true) + '</span>' + delBtn(r.eid, r.label) + '</td>' +
           '<td>' + esc(r.lead || '—') + '</td>' +
           '<td>' + (r.next ? esc(r.next.name) + ' <b>' + esc(r.next.date) + '</b>' : 'Bàn giao <b>' + esc(r.end) + '</b>') + '</td>' +
           '<td>' + pbar(r.pct) + '</td><td>' + ragBadge(r.rag) + '</td></tr>';
-      }).join('') + '</tbody></table>';
+      }).join('') + '<tr class="ed-row"><td colspan="5">' + addBtn('bcd', 'hạng mục') + '</td></tr></tbody></table>';
 
     const tl = m.gantt.timeline;
     h += '<div class="phd">Lộ trình triển khai các hạng mục chính <small>' + esc(tl.start) + ' – ' + esc(tl.end) + ' (vạch đỏ: chốt kỳ ' + esc(per.endLabel.slice(0, 5)) + ')</small></div>' +
@@ -190,15 +204,20 @@
         return '<div class="ms go" style="left:' + P(d + 0.5) + '"></div><div class="msl ' + pos + '" style="left:' + P(d + 0.5) + '">' + esc(x.label) + '</div>';
       }).join('') + '</div>';
     m.gantt.rows.forEach(function (r) {
+      if (r.free) {
+        h += '<div class="nm ed-host"><span>' + ph(r.phKey, 'Hạng mục (tự nhập)', 'span', true) + '</span>' + delBtn(r.eid, 'Dòng tự nhập') + '</div><div class="pic"></div><div class="dt"></div><div class="tr">' + today + '</div>';
+        return;
+      }
       const s = dayOf(r.startMs);
       const end = Math.min(dayOf(r.endMs) + 1, N);
       const lbl = end > N - 12
         ? '<span class="pl" style="right:calc(100% - ' + P(end) + ' + 6px)">' + r.pct + '%</span>'
         : '<span class="pl" style="left:calc(' + P(end) + ' + 6px)">' + r.pct + '%</span>';
-      h += '<div class="nm"><span>' + esc(r.label) + (r.flaggedCount ? ' <span class="nobao">' + esc(r.flaggedTb.join(', ')) + ' chưa nhận TT</span>' : '') + '</span></div>' +
+      h += '<div class="nm ed-host"><span>' + esc(r.label) + (r.flaggedCount ? ' <span class="nobao">' + esc(r.flaggedTb.join(', ')) + ' chưa nhận TT</span>' : '') + '</span>' + delBtn(r.eid, r.label) + '</div>' +
         '<div class="pic">' + esc(r.lead || '—') + '</div><div class="dt">' + esc(r.start) + ' – ' + esc(r.end) + '</div>' +
         '<div class="tr" style="--cc:' + esc(r.color || '#0B4AA2') + '">' + today + '<div class="pb" style="left:' + P(s) + ';width:' + P(Math.max(0.6, end - s)) + ';--p:' + r.pct + '%"><i></i></div>' + lbl + '</div>';
     });
+    h += '<div class="ed-row ed-grid">' + addBtn('gantt', 'hạng mục') + '</div>';
     $('eg').innerHTML = h;
   }
 
@@ -206,36 +225,46 @@
     const per = m.period;
     let h = '<div class="phd" style="margin-top:0">Kết quả trong kỳ báo cáo &amp; Trọng tâm triển khai kỳ tới</div><div class="two-col">';
     h += '<div class="box"><div class="box-hd" style="--bc:var(--sh)">Kết quả trong kỳ báo cáo <small>' + esc(per.startLabel) + ' – ' + esc(per.endLabel) + '</small></div><div class="box-bd"><ul class="hl-list">' +
-      (m.results.length ? m.results.map(function (r) {
-        const facts = (r.done ? 'Xong ' + r.done + '/' + r.active + ' đầu việc trong kỳ' : r.active + ' đầu việc đang chạy') + ' · tiến độ ' + r.pct + '%' + (r.lead ? ' · ' + r.lead : '');
-        return '<li><span class="hl-tag' + (r.tag === 'Hoàn thành' ? ' go' : '') + '">' + esc(r.tag) + '</span><div><b>' + esc(r.name) + ':</b> <span class="auto-note">' + esc(facts) + '.</span> ' +
-          ph('res-' + r.wbs, 'Kết quả nổi bật trong kỳ', 'span', true) + '</div></li>';
-      }).join('') : '<li class="empty-li">Không có đầu việc nào chạy trong kỳ.</li>') +
-      '<li><span class="hl-tag">Khác</span><div>' + ph('res-extra', 'Bổ sung kết quả khác ngoài War Room (nếu có)') + '</div></li>' +
-      '</ul></div></div>';
+      (m.results.some(function (r) { return !r.free; }) ? '' : '<li class="empty-li">Không có đầu việc nào chạy trong kỳ.</li>') +
+      m.results.map(function (r) {
+        if (r.free) {
+          return '<li class="ed-host"><span class="hl-tag">Khác</span><div>' + ph(r.phKey, r.extra ? 'Bổ sung kết quả khác ngoài War Room (nếu có)' : 'Kết quả (tự nhập)') + '</div>' + delBtn(r.eid, r.extra ? 'Dòng "Khác"' : 'Dòng tự nhập') + '</li>';
+        }
+        const facts = (r.active ? (r.done ? 'Xong ' + r.done + '/' + r.active + ' đầu việc trong kỳ' : r.active + ' đầu việc đang chạy') + ' · ' : '') + 'tiến độ ' + r.pct + '%' + (r.lead ? ' · ' + r.lead : '');
+        return '<li class="ed-host"><span class="hl-tag' + (r.tag === 'Hoàn thành' ? ' go' : '') + '">' + esc(r.tag) + '</span><div><b>' + esc(r.name) + ':</b> <span class="auto-note">' + esc(facts) + '.</span> ' +
+          ph(r.phKey, 'Kết quả nổi bật trong kỳ', 'span', true) + '</div>' + delBtn(r.eid, r.name) + '</li>';
+      }).join('') +
+      '<li class="ed-row">' + addBtn('res') + '</li></ul></div></div>';
     h += '<div class="box"><div class="box-hd" style="--bc:var(--navy)">Trọng tâm triển khai kỳ tới <small>đến ' + esc(per.nextEndLabel) + '</small></div><div class="box-bd"><ul class="hl-list">' +
-      (m.next.length ? m.next.map(function (x) {
-        const body = x.gate ? '<b>' + esc(x.title) + '</b>' : '<b>' + esc(x.title) + ':</b> ' + esc(x.texts.join('; ')) + (x.lead ? ' <span class="auto-note">(' + esc(x.lead) + ')</span>' : '');
-        return '<li><span class="hl-tag' + (x.gate ? ' go' : '') + '">' + esc(x.date) + '</span><div>' + body + '</div></li>';
-      }).join('') : '<li class="empty-li">Không có đầu việc đến hạn trong kỳ tới.</li>') +
-      '<li><span class="hl-tag">Khác</span><div>' + ph('next-extra', 'Trọng tâm / chỉ đạo khác cho kỳ tới') + '</div></li>' +
-      '</ul></div></div></div>';
+      (m.next.some(function (x) { return !x.free; }) ? '' : '<li class="empty-li">Không có đầu việc đến hạn trong kỳ tới.</li>') +
+      m.next.map(function (x) {
+        if (x.free) {
+          return '<li class="ed-host"><span class="hl-tag">Khác</span><div>' + ph(x.phKey, x.extra ? 'Trọng tâm / chỉ đạo khác cho kỳ tới' : 'Trọng tâm kỳ tới (tự nhập)') + '</div>' + delBtn(x.eid, x.extra ? 'Dòng "Khác"' : 'Dòng tự nhập') + '</li>';
+        }
+        const body = x.gate ? '<b>' + esc(x.title) + '</b>' : '<b>' + esc(x.title) + (x.texts.length ? ':</b> ' + esc(x.texts.join('; ')) : '</b>') + (x.lead ? ' <span class="auto-note">(' + esc(x.lead) + ')</span>' : '');
+        return '<li class="ed-host"><span class="hl-tag' + (x.gate ? ' go' : '') + '">' + esc(x.date) + '</span><div>' + body + '</div>' + delBtn(x.eid, x.date + ' ' + x.title) + '</li>';
+      }).join('') +
+      '<li class="ed-row">' + addBtn('next') + '</li></ul></div></div></div>';
 
     // Tình hình cập nhật của các Tiểu ban (cột Báo cáo tuần)
     h += '<div class="phd">Tình hình cập nhật thông tin của các Tiểu ban <small>Tuần ' + per.week + ' · theo cột Báo cáo tuần</small></div><div class="tbs">' +
-      m.tieuBan.map(function (t) {
+      m.tbCards.map(function (t) {
+        if (t.free) {
+          return '<div class="tb ed-host"><h4>' + ph(t.phKey + '-name', 'Đơn vị (tự nhập)', 'span', true) + '</h4><p>' + ph(t.phKey, 'Ghi chú tuần', 'span', true) + '</p>' + delBtn(t.eid, 'Thẻ tự nhập') + '</div>';
+        }
         const cls = t.status === 'r' ? 'r' : (t.status === 'g' ? '' : 'a');
         const st = t.status === 'r' ? 'r' : (t.status === 'g' ? 'g' : 'a');
         const facts = t.taskCount + ' đầu việc · ' + t.pct + '% · ' + t.done + ' xong' +
           (t.flagged ? ' · <b>' + t.flagged + ' gắn cờ</b> → TB Thanh tra, tuân thủ' : '');
-        return '<div class="tb ' + cls + '"><h4>' + esc(t.short) + ' <span class="st ' + st + '">' + esc(t.statusLabel) + '</span></h4><p>' + facts + '. ' +
-          ph('tb-' + (t.ma || t.short), 'Ghi chú tuần', 'span', true) + '</p></div>';
-      }).join('') + '</div>';
+        return '<div class="tb ed-host ' + cls + '"><h4>' + esc(t.short) + ' <span class="st ' + st + '">' + esc(t.statusLabel) + '</span></h4><p>' + facts + '. ' +
+          ph(t.phKey, 'Ghi chú tuần', 'span', true) + '</p>' + delBtn(t.eid, t.short) + '</div>';
+      }).join('') + '<div class="ed-row ed-card">' + addBtn('tb', 'thẻ') + '</div></div>';
 
     // Nội dung cần lưu ý: phát hiện từ bộ quy tắc (chọn tối đa 3) + thẻ nhận định thủ công cho đủ 3
-    const sel = selectedFindings(m);
-    const cards = sel.map(function (f) {
+    const cards = m.riskCards.filter(function (c) { return c.finding; }).map(function (c) {
+      const f = c.finding;
       return {
+        eid: c.eid, delLabel: f.title,
         cls: f.level === 'r' ? 'red' : '', rag: f.level,
         title: f.title,
         body: '<ul>' + f.facts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
@@ -246,22 +275,22 @@
         rule: f.ruleName,
       };
     });
-    let k = 1;
-    while (cards.length < 3) {
+    m.riskCards.filter(function (c) { return c.manual; }).forEach(function (c) {
+      const k = c.id;
       cards.push({
+        eid: c.eid, delLabel: 'Thẻ tự nhập',
         cls: '', rag: 'a', titlePh: ph('risk-' + k + '-title', 'Nội dung cần lưu ý (nhận định)', 'span'),
         body: ph('risk-' + k + '-body', 'Mô tả, tác động tới mốc'),
         lb: 'Giải pháp / Biện pháp kiểm soát',
         measures: ph('risk-' + k + '-measure', 'Giải pháp, đơn vị thực hiện, thời hạn'),
       });
-      k += 1;
-    }
+    });
     h += '<div class="phd">Nội dung cần lưu ý và biện pháp kiểm soát <small>' + m.findings.length + ' phát hiện từ ' + m.rules.length + ' quy tắc War Room</small></div><div class="risks">' + cards.map(function (c, i) {
-      return '<div class="risk-card ' + c.cls + '"><div class="risk-n">' + (i + 1) + '</div><div class="risk-l"><span class="rag rag-' + c.rag + '"><i></i>' +
+      return '<div class="risk-card ed-host ' + c.cls + '">' + delBtn(c.eid, c.delLabel) + '<div class="risk-n">' + (i + 1) + '</div><div class="risk-l"><span class="rag rag-' + c.rag + '"><i></i>' +
         (c.rule ? 'Quy tắc: ' + esc(c.rule) : 'Nội dung cần lưu ý') + '</span>' +
         '<h3>' + (c.titlePh || esc(c.title)) + '</h3>' + c.body + '</div><div class="risk-r"><span class="lb">' + esc(c.lb) + '</span>' + c.measures + '</div></div>';
-    }).join('') + '</div>';
-    const others = m.findings.filter(function (f) { return sel.indexOf(f) < 0; });
+    }).join('') + (cards.length < 3 ? '<div class="ed-row ed-card">' + addBtn('risk', 'nội dung cần lưu ý') + '</div>' : '') + '</div>';
+    const others = m.findings.filter(function (f) { return m.riskSelected.indexOf(f.key) < 0; });
     if (others.length) {
       h += '<p class="risk-more"><b>Nội dung khác War Room phát hiện:</b> ' + others.map(function (f) { return esc(f.title); }).join(' · ') + '</p>';
     }
@@ -271,19 +300,13 @@
 
   // Chọn phát hiện đưa lên thẻ: mặc định 3 mục điểm cao nhất; người lập chọn lại trong bảng "Quy tắc lưu ý"
   function selKey(m) { return STORE + m.period.end + ':__risk_sel'; }
-  function selectedFindings(m) {
-    let keys = null;
-    try { keys = JSON.parse(localStorage.getItem(selKey(m)) || 'null'); } catch (e) { keys = null; }
-    if (!Array.isArray(keys)) return m.findings.slice(0, 3);
-    return keys.map(function (k) { return m.findings.find(function (f) { return f.key === k; }); }).filter(Boolean).slice(0, 3);
-  }
   function renderRulesPanel(m) {
-    const sel = selectedFindings(m);
+    const sel = m.riskSelected;
     const box = $('rulesPanel');
     $('rulesCount').textContent = String(m.findings.length);
     box.innerHTML = '<div class="rp-sec">Phát hiện kỳ này <small>(chọn tối đa 3 đưa lên báo cáo; xếp theo điểm)</small></div>' +
       (m.findings.length ? m.findings.map(function (f) {
-        return '<label class="rp-item"><input type="checkbox" data-fkey="' + esc(f.key) + '"' + (sel.indexOf(f) >= 0 ? ' checked' : '') + '>' +
+        return '<label class="rp-item"><input type="checkbox" data-fkey="' + esc(f.key) + '"' + (sel.indexOf(f.key) >= 0 ? ' checked' : '') + '>' +
           '<span class="rp-score ' + f.level + '">' + f.score + '</span><span><b>' + esc(f.title) + '</b><br><small>' + esc(f.ruleName) + '</small></span></label>';
       }).join('') : '<p class="rp-empty">Không có phát hiện nào.</p>') +
       '<div class="rp-sec">Quy tắc đang áp dụng</div><ul class="rp-rules">' + m.rules.map(function (r) {
@@ -388,11 +411,125 @@
       (warns.length ? '<ul>' + warns.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>' : ''));
   }
 
+  // ───────── chỉnh bố cục + / − (lưu theo kỳ) ─────────
+  function editKey() { return STORE + $('inEnd').value + ':__edits'; }
+  function getEdits() {
+    const e = readJson(editKey()) || {};
+    e.hide = e.hide || {};
+    e.add = e.add || {};
+    return e;
+  }
+  function hasEdits() {
+    const e = readJson(editKey());
+    return !!(e && ((e.hide && Object.keys(e.hide).length) || (e.add && Object.keys(e.add).length)));
+  }
+  function saveEdits(e) { writeJson(editKey(), e); }
+  function newId() { return Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); }
+  function explicitRisk(e) {
+    if (!Array.isArray(e.add.risk)) e.add.risk = model.riskManualIds.map(function (id) { return { id }; });
+  }
+  function doDelete(eid, label) {
+    const e = getEdits();
+    const m = /^([a-z0-9]+):\+(.+)$/.exec(eid);
+    if (/^risk:f:/.test(eid)) {
+      explicitRisk(e);
+      writeJson(selKey(model), model.riskSelected.filter(function (k) { return 'risk:f:' + k !== eid; }));
+    } else if (/^risk:m:/.test(eid)) {
+      explicitRisk(e);
+      const id = eid.slice(7);
+      e.add.risk = e.add.risk.filter(function (a) { return String(a.id) !== id; });
+    } else if (m) {
+      e.add[m[1]] = (e.add[m[1]] || []).filter(function (a) { return String(a.id) !== m[2]; });
+    } else {
+      e.hide[eid] = label || eid;
+    }
+    saveEdits(e);
+    render();
+  }
+  function doAdd(list, what) {
+    const e = getEdits();
+    if (what.restore) delete e.hide[what.restore];
+    else if (list === 'risk' && what.finding) {
+      explicitRisk(e);
+      writeJson(selKey(model), model.riskSelected.concat([what.finding]).slice(0, 3));
+    } else if (list === 'risk') {
+      explicitRisk(e);
+      e.add.risk.push({ id: newId() });
+    } else {
+      e.add[list] = (e.add[list] || []).concat([what.wbs ? { id: newId(), wbs: what.wbs } : { id: newId() }]);
+    }
+    saveEdits(e);
+    render();
+  }
+  function closeMenu() { const mm = document.querySelector('.ed-menu'); if (mm) mm.remove(); }
+  function openMenu(btn) {
+    closeMenu();
+    const list = btn.dataset.add;
+    const e = getEdits();
+    const hiddenHere = Object.keys(e.hide).filter(function (k) { return k.indexOf(list + ':') === 0; });
+    const menu = document.createElement('div');
+    menu.className = 'ed-menu';
+    let h = '';
+    if (hiddenHere.length) {
+      h += '<div class="em-sec">Hiện lại</div>' + hiddenHere.map(function (k) {
+        return '<button type="button" class="em-it" data-restore="' + esc(k) + '">↺ ' + esc(e.hide[k] === true ? k : e.hide[k]) + '</button>';
+      }).join('');
+    }
+    if (list === 'risk') {
+      const pick = model.findings.filter(function (f) { return model.riskSelected.indexOf(f.key) < 0; });
+      if (pick.length) {
+        h += '<div class="em-sec">Phát hiện của War Room</div>' + pick.map(function (f) {
+          return '<button type="button" class="em-it" data-finding="' + esc(f.key) + '"><span class="rp-score ' + f.level + '">' + f.score + '</span> ' + esc(f.title) + '</button>';
+        }).join('');
+      }
+      h += '<button type="button" class="em-it em-free" data-free="1">✎ Thẻ tự nhập</button>';
+    } else {
+      if (list !== 'tb') {
+        h += '<div class="em-sec">Hạng mục War Room (số liệu tự tính)</div><input type="search" class="em-q" placeholder="Tìm WBS hoặc tên…" autocomplete="off"><div class="em-res"></div>';
+      }
+      h += '<button type="button" class="em-it em-free" data-free="1">✎ ' + (list === 'tb' ? 'Thẻ tự nhập' : 'Dòng tự nhập') + '</button>';
+    }
+    menu.innerHTML = h;
+    document.body.appendChild(menu);
+    const r = btn.getBoundingClientRect();
+    menu.style.top = (window.scrollY + r.bottom + 4) + 'px';
+    menu.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - menu.offsetWidth - 8)) + 'px';
+    const q = menu.querySelector('.em-q');
+    const res = menu.querySelector('.em-res');
+    const cur = new Map((model._items || []).map(function (x) { return [String(x.wbs), x]; }));
+    function search() {
+      const t = (q.value || '').trim().toLowerCase();
+      const hits = data.items.filter(function (it) {
+        return !t || String(it.wbs).toLowerCase().indexOf(t) === 0 || String(it.name || '').toLowerCase().indexOf(t) >= 0;
+      }).slice(0, 40);
+      res.innerHTML = hits.map(function (it) {
+        const c = cur.get(String(it.wbs)) || it;
+        return '<button type="button" class="em-it" data-wbs="' + esc(it.wbs) + '"><b>' + esc(it.wbs) + '</b> ' + esc(it.name || '') + ' <small>' + Math.round(c.effPct || 0) + '%</small></button>';
+      }).join('') || '<p class="rp-empty">Không tìm thấy.</p>';
+    }
+    if (q) { q.addEventListener('input', search); search(); setTimeout(function () { q.focus(); }, 0); }
+    menu.addEventListener('click', function (ev) {
+      const b = ev.target.closest('button');
+      if (!b) return;
+      ev.stopPropagation();
+      if (b.dataset.restore) doAdd(list, { restore: b.dataset.restore });
+      else if (b.dataset.finding) doAdd(list, { finding: b.dataset.finding });
+      else if (b.dataset.wbs) doAdd(list, { wbs: b.dataset.wbs });
+      else if (b.dataset.free) doAdd(list, { free: true });
+      closeMenu();
+    });
+  }
+
   function render() {
     if (!data) return;
     const rd = reportData();
     showUpdState();
-    model = RC.computeReport(rd, Core, { periodStart: $('inStart').value, periodEnd: $('inEnd').value, today: $('inToday').value });
+    model = RC.computeReport(rd, Core, {
+      periodStart: $('inStart').value, periodEnd: $('inEnd').value, today: $('inToday').value,
+      edits: readJson(editKey()) || {}, riskSelection: readJson(STORE + $('inEnd').value + ':__risk_sel'),
+    });
+    $('btnResetLayout').hidden = !hasEdits();
+    model._items = rd.items;
     $('pbSub').textContent = 'Kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ' · Tuần ' + model.period.week;
     document.title = 'Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP (Kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ')';
     renderP1(model);
@@ -413,7 +550,7 @@
     let css = '';
     try { css = await (await fetch('report.css')).text(); } catch (e) { /* bỏ qua */ }
     const doc = document.documentElement.cloneNode(true);
-    doc.querySelectorAll('script, #gen-bar, .tpl-toast, link[rel=stylesheet][href="report.css"], #btnSaveHtml').forEach(function (n) { n.remove(); });
+    doc.querySelectorAll('script, #gen-bar, .tpl-toast, .ed-x, .ed-row, .ed-menu, link[rel=stylesheet][href="report.css"], #btnSaveHtml').forEach(function (n) { n.remove(); });
     doc.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable'); });
     doc.querySelectorAll('.ph').forEach(function (n) { if (!n.textContent.trim()) n.remove(); else n.classList.add('filled'); });
     doc.querySelector('body').classList.remove('has-gen', 'free-edit', 'slide-mode');
@@ -497,6 +634,20 @@
     $('btnClearUpd').addEventListener('click', function () {
       if (!confirm('Bỏ các cập nhật đầu việc từ Excel của kỳ này và quay về số liệu War Room?')) return;
       writeJson(updKey(), null);
+      render();
+    });
+    document.addEventListener('click', function (e) {
+      const del = e.target.closest('[data-del]');
+      const add = e.target.closest('[data-add]');
+      if (del) { e.preventDefault(); closeMenu(); doDelete(del.dataset.del, del.dataset.label); return; }
+      if (add) { e.preventDefault(); e.stopPropagation(); openMenu(add); return; }
+      if (!e.target.closest('.ed-menu')) closeMenu();
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(); });
+    $('btnResetLayout').addEventListener('click', function () {
+      if (!model || !confirm('Khôi phục bố cục mặc định cho kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + '? (Nhận định đã điền vẫn giữ.)')) return;
+      writeJson(editKey(), null);
+      writeJson(selKey(model), null);
       render();
     });
     document.addEventListener('click', function (e) {

@@ -58,19 +58,39 @@
   function templateBoxes(m) {
     const out = [];
     const add = function (key, section, context, hint, extra) { out.push(Object.assign({ key, section, context, hint }, extra || {})); };
+    m.kpis.forEach(function (k) {
+      (k.rows || []).filter(function (r) { return r.free; }).forEach(function (r) {
+        add(r.phKey, 'Thẻ chỉ số', k.title + ' — dòng tự nhập: tên chỉ tiêu', 'Chỉ tiêu (tự nhập)');
+        add(r.phKey + '-v', 'Thẻ chỉ số', k.title + ' — dòng tự nhập: số', 'Số');
+      });
+    });
     m.bcd.rows.forEach(function (r) {
+      if (r.free) { add(r.phKey, 'Hạng mục BCĐ', r.n + '. (dòng tự nhập)', 'Hạng mục / nội dung báo cáo BCĐ (tự nhập)'); return; }
       const parts = r.parts && r.parts.length ? ' · ' + r.parts.map(function (p) { return p.label + ' ' + p.pct + '%'; }).join(' · ') : '';
-      add('bcd-' + r.n, 'Hạng mục BCĐ', r.n + '. ' + r.label + ' — ' + (r.lead || '—') + ' · ' + r.pct + '% · ' + r.rag.label + parts +
+      add(r.phKey, 'Hạng mục BCĐ', r.n + '. ' + r.label + ' — ' + (r.lead || '—') + ' · ' + r.pct + '% · ' + r.rag.label + parts +
         (r.flaggedCount ? ' · ' + r.flaggedTb.join(', ') + ' chưa nhận TT' : ''), 'Nhận định ngắn: kết quả / vướng mắc chính');
     });
-    m.results.forEach(function (r) {
-      const facts = (r.done ? 'Xong ' + r.done + '/' + r.active + ' đầu việc trong kỳ' : r.active + ' đầu việc đang chạy') + ' · tiến độ ' + r.pct + '%' + (r.lead ? ' · ' + r.lead : '');
-      add('res-' + r.wbs, 'Kết quả trong kỳ', '[' + r.tag + '] ' + r.name + ': ' + facts, 'Kết quả nổi bật trong kỳ');
+    m.gantt.rows.filter(function (r) { return r.free; }).forEach(function (r) {
+      add(r.phKey, 'Lộ trình', '(dòng tự nhập)', 'Hạng mục (tự nhập)');
     });
-    add('res-extra', 'Kết quả trong kỳ', 'Khác (ngoài War Room)', 'Bổ sung kết quả khác ngoài War Room (nếu có)');
-    add('next-extra', 'Trọng tâm kỳ tới', 'Khác', 'Trọng tâm / chỉ đạo khác cho kỳ tới');
-    m.tieuBan.forEach(function (t) {
-      add('tb-' + (t.ma || t.short), 'Tiểu ban', t.short + ' — ' + t.statusLabel + ' · ' + t.taskCount + ' đầu việc · ' + t.pct + '% · ' + t.done + ' xong' +
+    m.results.forEach(function (r) {
+      if (r.free) {
+        add(r.phKey, 'Kết quả trong kỳ', r.extra ? 'Khác (ngoài War Room)' : 'Khác (dòng tự nhập)', r.extra ? 'Bổ sung kết quả khác ngoài War Room (nếu có)' : 'Kết quả (tự nhập)');
+        return;
+      }
+      const facts = (r.active ? (r.done ? 'Xong ' + r.done + '/' + r.active + ' đầu việc trong kỳ' : r.active + ' đầu việc đang chạy') + ' · ' : '') + 'tiến độ ' + r.pct + '%' + (r.lead ? ' · ' + r.lead : '');
+      add(r.phKey, 'Kết quả trong kỳ', '[' + r.tag + '] ' + r.name + ': ' + facts, 'Kết quả nổi bật trong kỳ');
+    });
+    m.next.filter(function (x) { return x.free; }).forEach(function (x) {
+      add(x.phKey, 'Trọng tâm kỳ tới', x.extra ? 'Khác' : 'Khác (dòng tự nhập)', x.extra ? 'Trọng tâm / chỉ đạo khác cho kỳ tới' : 'Trọng tâm kỳ tới (tự nhập)');
+    });
+    (m.tbCards || m.tieuBan).forEach(function (t) {
+      if (t.free) {
+        add(t.phKey + '-name', 'Tiểu ban', 'Thẻ tự nhập — tên đơn vị', 'Đơn vị (tự nhập)');
+        add(t.phKey, 'Tiểu ban', 'Thẻ tự nhập — ghi chú', 'Ghi chú tuần');
+        return;
+      }
+      add(t.phKey || ('tb-' + (t.ma || t.short)), 'Tiểu ban', t.short + ' — ' + t.statusLabel + ' · ' + t.taskCount + ' đầu việc · ' + t.pct + '% · ' + t.done + ' xong' +
         (t.flagged ? ' · ' + t.flagged + ' gắn cờ' : ''), 'Ghi chú tuần');
     });
     m.findings.forEach(function (f) {
@@ -78,12 +98,12 @@
       add('risk-' + f.key + '-note', 'Nội dung cần lưu ý', ctx, 'Nhận định: ảnh hưởng tới mốc / đường găng', { findingKey: f.key });
       add('risk-' + f.key + '-measure', 'Nội dung cần lưu ý', '↳ Biện pháp mặc định: ' + f.measures.join(' '), 'Biện pháp bổ sung (nếu có)');
     });
-    for (let k = 1; k <= 3; k++) {
-      const note = 'Thẻ tự nhập ' + k + ' (chỉ hiện khi chọn ít hơn ' + (4 - k) + ' nội dung War Room)';
-      add('risk-' + k + '-title', 'Nội dung cần lưu ý', note + ' — tiêu đề', 'Nội dung cần lưu ý (nhận định)');
-      add('risk-' + k + '-body', 'Nội dung cần lưu ý', note + ' — mô tả', 'Mô tả, tác động tới mốc');
-      add('risk-' + k + '-measure', 'Nội dung cần lưu ý', note + ' — giải pháp', 'Giải pháp, đơn vị thực hiện, thời hạn');
-    }
+    (m.riskCards || []).filter(function (c) { return c.manual; }).forEach(function (c, i) {
+      const note = 'Thẻ tự nhập ' + (i + 1);
+      add('risk-' + c.id + '-title', 'Nội dung cần lưu ý', note + ' — tiêu đề', 'Nội dung cần lưu ý (nhận định)');
+      add('risk-' + c.id + '-body', 'Nội dung cần lưu ý', note + ' — mô tả', 'Mô tả, tác động tới mốc');
+      add('risk-' + c.id + '-measure', 'Nội dung cần lưu ý', note + ' — giải pháp', 'Giải pháp, đơn vị thực hiện, thời hạn');
+    });
     return out;
   }
 
@@ -243,7 +263,7 @@
     const st = state || {};
     const notes = st.notes || {};
     const upd = st.taskUpdates || {};
-    const sel = Array.isArray(st.selection) ? st.selection : m.findings.slice(0, 3).map(function (f) { return f.key; });
+    const sel = m.riskSelected || (Array.isArray(st.selection) ? st.selection : m.findings.slice(0, 3).map(function (f) { return f.key; }));
     const per = m.period;
 
     // Huong_dan
@@ -264,7 +284,7 @@
         null,
         [{ v: 'Cách dùng', s: S.sec }, { v: '', s: S.sec }, { v: '', s: S.sec }],
         [{ v: '1', s: S.cell }, { v: 'Sheet Nhap_lieu', s: S.cell }, { v: 'Điền cột "Nhận định" (ô vàng) cho từng ô của báo cáo. Đã có sẵn những gì bạn điền trên web. Xóa trắng ô = bỏ nhận định đó. Xuống dòng bằng Alt+Enter.', s: S.cell }],
-        [{ v: '2', s: S.cell }, { v: 'Nội dung cần lưu ý', s: S.cell }, { v: 'Ở các dòng phát hiện của War Room, ghi "Có" vào cột "Đưa lên báo cáo" cho tối đa 3 nội dung. Để trống cả cột = lấy 3 nội dung điểm cao nhất. Thẻ tự nhập chỉ hiện khi chọn ít hơn 3.', s: S.cell }],
+        [{ v: '2', s: S.cell }, { v: 'Nội dung cần lưu ý', s: S.cell }, { v: 'Ở các dòng phát hiện của War Room, ghi "Có" vào cột "Đưa lên báo cáo" cho tối đa 3 nội dung. Để trống cả cột = lấy 3 nội dung điểm cao nhất. Thêm / bớt mục và thẻ tự nhập bằng nút + / − trên trang báo cáo; mẫu này theo đúng bố cục lúc xuất.', s: S.cell }],
         [{ v: '3', s: S.cell }, { v: 'Sheet Cap_nhat_dau_viec', s: S.cell }, { v: 'Chỉ gồm các hạng mục / đầu việc báo cáo đang dùng (cột "Dùng ở phần"). Muốn sửa số liệu thì điền 3 cột "mới" (ô vàng): tiến độ %, trạng thái, báo cáo tuần. Để trống = giữ số liệu War Room. Hoàn thành luôn đi với 100%. Với dòng Hạng mục: % mới thay cho % gộp trên báo cáo; Hoàn thành / Báo cáo tuần áp cho mọi đầu việc bên trong.', s: S.cell }],
         [{ v: '4', s: S.cell }, { v: 'Nạp lại', s: S.cell }, { v: 'Lưu file, mở trang Báo cáo BCĐ → "Nạp Excel". Báo cáo được dựng lại ngay. Cập nhật đầu việc chỉ áp vào báo cáo trên máy này, không ghi về War Room — nhớ cập nhật War Room/Gantt sau.', s: S.cell }],
         [{ v: '5', s: S.cell }, { v: 'Sheet Du_lieu', s: S.cell }, { v: 'Số liệu tính tự động để đối chiếu (chỉ đọc, không được nạp lại).', s: S.cell }],

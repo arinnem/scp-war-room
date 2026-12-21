@@ -125,3 +125,34 @@ test('RP-7 quy tắc mốc nguy cơ trễ và hạng mục 0% gần hạn', () =
   const zero = m.findings.find((f) => f.rule === 'ZERO_GAN_HAN');
   assert.ok(zero && zero.facts.some((x) => /Nền tảng ECM/.test(x)));
 });
+
+test('RP-8 chỉnh bố cục + / −: ẩn, thêm hạng mục War Room, thêm dòng tự nhập; mẫu dùng đúng các mục còn lại', () => {
+  const data = makeData();
+  const base = RC.computeReport(data, Core, { today: '2026-12-21', layout: LAYOUT });
+  const edits = {
+    hide: { 'bcd:1': 'x', 'kpi1:1': 'x', 'res:extra': 'x', ['tb:' + (base.tieuBan[0].ma || base.tieuBan[0].short)]: 'x' },
+    add: { bcd: [{ id: 'a', wbs: '2.3' }, { id: 'b' }], kpi1: [{ id: 'c', wbs: '2.1' }], tb: [{ id: 'd' }], next: [{ id: 'e', wbs: '2.1' }], risk: [] },
+  };
+  const m = RC.computeReport(data, Core, { today: '2026-12-21', layout: LAYOUT, edits, riskSelection: [base.findings[0].key] });
+  const bcdLabels = m.bcd.rows.map((r) => (r.free ? '(tự nhập)' : r.label));
+  assert.equal(m.bcd.rows.length, base.bcd.rows.length - 1 + 2);
+  assert.ok(!m.bcd.rows.some((r) => r.eid === 'bcd:1'), 'đã ẩn');
+  assert.deepEqual(m.bcd.rows.map((r) => r.n), m.bcd.rows.map((_r, i) => i + 1), 'đánh số lại liên tục');
+  assert.equal(bcdLabels[bcdLabels.length - 1], '(tự nhập)');
+  const added = m.bcd.rows.find((r) => r.eid === 'bcd:+a');
+  assert.equal(added.label, 'LCNT');
+  assert.equal(added.phKey, 'bcd-add-a');
+  assert.equal(m.bcd.rows[0].phKey, 'bcd-1', 'khóa nhận định của dòng gốc không đổi khi ẩn dòng khác');
+  const kpi = m.kpis[1];
+  assert.ok(!kpi.rows.some((r) => r.label === 'Thư viện'));
+  assert.equal(kpi.rows[kpi.rows.length - 1].label, 'AI bóc tách');
+  assert.ok(!m.results.some((r) => r.eid === 'res:extra'));
+  assert.equal(m.tbCards.length, base.tieuBan.length);
+  assert.equal(m.tbCards[m.tbCards.length - 1].free, true);
+  assert.ok(m.next.some((x) => x.eid === 'next:+e' && x.title === 'AI bóc tách'));
+  assert.equal(m.riskCards.length, 1, 'đã bỏ thẻ tự nhập (risk = [])');
+  // mẫu Excel: hạng mục bị ẩn không còn lý do xuất hiện từ BCĐ
+  const u12 = m.usedItems.find((u) => u.wbs === '1.2');
+  assert.ok(!u12 || u12.sections.indexOf('Hạng mục BCĐ') < 0);
+  assert.ok(m.usedItems.find((u) => u.wbs === '2.3').sections.includes('Hạng mục BCĐ'));
+});

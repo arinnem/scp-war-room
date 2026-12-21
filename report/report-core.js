@@ -182,6 +182,13 @@
 
     const byWbs = new Map();
     items.forEach(function (it) { byWbs.set(String(it.wbs), it); });
+
+    // Chỉnh sửa bố cục của người lập (nút + / − trên trang, lưu theo kỳ):
+    // edits = { hide: { '<eid>': true }, add: { '<listId>': [{ id, wbs? }] } } — wbs: hạng mục War Room (số liệu tự tính), không có wbs: dòng tự nhập
+    const edits = opts.edits || {};
+    const hidden = edits.hide || {};
+    const isHidden = function (eid) { return !!hidden[eid]; };
+    const addsOf = function (list) { return Array.isArray((edits.add || {})[list]) ? edits.add[list] : []; };
     const childrenOf = new Map();
     items.forEach(function (it) {
       const p = String(it.parent || '');
@@ -277,10 +284,19 @@
     const flaggedUnits = tieuBan.filter(function (t) { return t.status === 'r'; });
 
     // ── KPI ──
-    const kpis = layout.kpis.map(function (k) {
+    function addedKpiRows(list) {
+      return addsOf(list).map(function (a) {
+        const eid = list + ':+' + a.id;
+        if (!a.wbs) return { free: true, id: a.id, eid, phKey: 'free-' + list + '-' + a.id };
+        const g = group([a.wbs]);
+        return g ? { label: g.label, value: g.pct + '%', flag: g.flaggedCount > 0, wbs: g.wbs, eid, added: true } : null;
+      }).filter(Boolean);
+    }
+    const kpis = layout.kpis.map(function (k, ki) {
+      const list = 'kpi' + ki;
       if (k.kind === 'flags') {
         return {
-          kind: 'flags', title: k.title,
+          kind: 'flags', title: k.title, list,
           value: flaggedUnits.length ? (flaggedUnits.length + ' Tiểu ban') : 'Đủ thông tin',
           rows: flaggedUnits.map(function (t) { return { label: t.short + ' · đầu việc gắn cờ', value: String(t.flagged), flag: true }; })
             .concat([{ label: 'Tổng đầu việc "' + BAO_CAO_CHUA + '"', value: String(flaggedTotal), strong: true, flag: flaggedTotal > 0 }]),
@@ -288,14 +304,15 @@
       }
       const ph = byWbs.get(String(k.phase));
       const rows = [];
-      if (k.total && ph) rows.push({ label: k.total, value: Math.round(ph.effPct || 0) + '%', strong: true });
-      k.items.forEach(function (x) {
+      if (k.total && ph && !isHidden(list + ':total')) rows.push({ label: k.total, value: Math.round(ph.effPct || 0) + '%', strong: true, eid: list + ':total' });
+      k.items.forEach(function (x, j) {
         const g = group(x.wbs, x.label);
-        if (g) rows.push({ label: x.label, value: g.pct + '%', strong: !!x.strong, flag: g.flaggedCount > 0 });
+        if (g && !isHidden(list + ':' + j)) rows.push({ label: x.label, value: g.pct + '%', strong: !!x.strong, flag: g.flaggedCount > 0, wbs: g.wbs, eid: list + ':' + j });
       });
+      addedKpiRows(list).forEach(function (r) { rows.push(r); });
       const endMs = ph ? dateMs(ph.effEnd) : NaN;
       return {
-        kind: 'phase', title: k.title, color: k.color,
+        kind: 'phase', title: k.title, color: k.color, list,
         value: ph ? ddmmyyyy(endMs) : '—',
         sub: (ph && k.countdown) ? ('còn ' + Math.max(0, Math.round((endMs - pEnd) / MS_DAY)) + ' ngày') : '',
         rows,
@@ -307,20 +324,33 @@
     const bcd = {
       deadline: bcdPhaseItem ? ddmmyyyy(dateMs(bcdPhaseItem.effEnd)) : '',
       rows: layout.bcdRows.map(function (r, i) {
-        const g = group(r.wbs, r.title, { n: i + 1 });
+        if (isHidden('bcd:' + i)) return null;
+        const g = group(r.wbs, r.title, { phKey: 'bcd-' + (i + 1), eid: 'bcd:' + i });
         if (!g) return null;
         if (r.lead) g.lead = r.lead;
         g.chips = !!r.chips;
         return g;
-      }).filter(Boolean),
+      }).filter(Boolean).concat(addsOf('bcd').map(function (a) {
+        const eid = 'bcd:+' + a.id;
+        if (!a.wbs) return { free: true, id: a.id, eid, phKey: 'bcd-free-' + a.id };
+        const g = group([a.wbs], null, { phKey: 'bcd-add-' + a.id, eid, added: true });
+        if (g) g.chips = false;
+        return g;
+      }).filter(Boolean)),
     };
+    bcd.rows.forEach(function (r, i) { r.n = i + 1; });
 
     // ── Gantt điều hành ──
-    const gRows = layout.ganttRows.map(function (r) {
-      const g = group(r.wbs, r.label, { color: r.color });
+    const gRows = layout.ganttRows.map(function (r, i) {
+      if (isHidden('gantt:' + i)) return null;
+      const g = group(r.wbs, r.label, { color: r.color, eid: 'gantt:' + i });
       if (g && r.lead) g.lead = r.lead;
       return g;
-    }).filter(Boolean);
+    }).filter(Boolean).concat(addsOf('gantt').map(function (a) {
+      const eid = 'gantt:+' + a.id;
+      if (!a.wbs) return { free: true, id: a.id, eid, phKey: 'gantt-free-' + a.id };
+      return group([a.wbs], null, { color: '#5B6678', eid, added: true });
+    }).filter(Boolean));
     const milestones = (layout.milestonePhases || []).map(function (w) {
       const ph = byWbs.get(String(w));
       if (!ph) return null;
@@ -360,23 +390,28 @@
     items.filter(function (it) {
       return (it.type === 'task' && String(it.parent || '') && byWbs.get(String(it.parent)) && byWbs.get(String(it.parent)).type === 'phase');
     }).forEach(function (sec) {
+      const r = resultFor(sec, false);
+      if (r) results.push(r);
+    });
+    function resultFor(sec, force) {
       const lv = isLeaf(sec) ? [sec] : leavesUnder(sec.wbs);
       const active = lv.filter(function (x) {
         const s = dateMs(x.effStart);
         const e = dateMs(x.effEnd);
         return s <= pEnd && e >= pStart;
       });
-      if (!active.length) return;
+      if (!active.length && !force) return null;
       const doneIn = active.filter(function (x) { return (x.effPct || 0) >= 100; });
-      const allDone = lv.every(function (x) { return (x.effPct || 0) >= 100; });
-      results.push({
+      const allDone = lv.length ? lv.every(function (x) { return (x.effPct || 0) >= 100; }) : (sec.effPct || 0) >= 100;
+      return {
         wbs: sec.wbs, name: sec.name, lead: shortTb(sec.pic), pct: Math.round(sec.effPct || 0),
         tag: allDone ? 'Hoàn thành' : 'Đang chạy',
         done: doneIn.length, active: active.length,
         doneNames: doneIn.map(function (x) { return x.name; }).slice(0, 3),
         activeNames: active.filter(function (x) { return (x.effPct || 0) < 100; }).map(function (x) { return x.name; }).slice(0, 3),
-      });
-    });
+        eid: 'res:' + sec.wbs, phKey: 'res-' + sec.wbs,
+      };
+    }
     results.sort(function (a, b) { return (a.tag === b.tag ? 0 : (a.tag === 'Hoàn thành' ? -1 : 1)) || (b.done - a.done) || (b.pct - a.pct); });
 
     // ── Trọng tâm kỳ tới: đầu việc lá đến hạn trong N ngày sau kỳ + lịch họp + mốc ──
@@ -549,14 +584,17 @@
     // Thẻ KPI "Lưu ý trọng tâm": tóm tắt các phát hiện của bộ quy tắc (không viết tay)
     kpis.forEach(function (k, i) {
       if (k.kind !== 'flags') return;
-      const top = findings.slice(0, 4);
+      const list = k.list;
+      const vis = findings.filter(function (f) { return !isHidden(list + ':' + f.key); });
+      const top = vis.slice(0, 4);
       kpis[i] = {
-        kind: 'flags', title: k.title,
-        value: findings.length ? (findings.length + ' nội dung') : 'Không có',
+        kind: 'flags', title: k.title, list,
+        value: vis.length ? (vis.length + ' nội dung') : 'Không có',
         rows: top.map(function (f) {
           const label = f.rule === 'MOC_NGUY_CO' ? f.title.replace(/^Nguy cơ trễ mốc\s*/, 'Mốc nguy cơ trễ: ') : f.ruleName;
-          return { label: label, value: f.rule === 'MOC_NGUY_CO' ? '!' : String(f.count), flag: f.level === 'r' };
-        }).concat(findings.length > top.length ? [{ label: '… và ' + (findings.length - top.length) + ' nội dung khác', value: '' }] : []),
+          return { label: label, value: f.rule === 'MOC_NGUY_CO' ? '!' : String(f.count), flag: f.level === 'r', eid: list + ':' + f.key };
+        }).concat(vis.length > top.length ? [{ label: '… và ' + (vis.length - top.length) + ' nội dung khác', value: '' }] : [])
+          .concat(addedKpiRows(list)),
       };
     });
     const ruleSummary = rules.map(function (r) {
@@ -565,8 +603,49 @@
     });
 
     const all = leaves.length;
-    const resultsShown = results.slice(0, layout.maxResults || 7);
-    const nextShown = gates.concat(nextGroups.slice(0, Math.max(0, (layout.maxNext || 7) - gates.length))).sort(function (a, b) { return a.ms - b.ms; });
+    const resultsShown = results.filter(function (r) { return !isHidden(r.eid); }).slice(0, layout.maxResults || 7);
+    addsOf('res').forEach(function (a) {
+      const eid = 'res:+' + a.id;
+      if (!a.wbs) { resultsShown.push({ free: true, id: a.id, eid, phKey: 'res-free-' + a.id }); return; }
+      const sec = byWbs.get(String(a.wbs));
+      const r = sec ? resultFor(sec, true) : null;
+      if (r) resultsShown.push(Object.assign(r, { eid, phKey: 'res-add-' + a.id, added: true }));
+    });
+    if (!isHidden('res:extra')) resultsShown.push({ free: true, id: 'extra', eid: 'res:extra', phKey: 'res-extra', extra: true });
+
+    gates.forEach(function (g) { g.eid = 'next:' + g.date + '|' + g.title; });
+    nextGroups.forEach(function (g) { g.eid = 'next:' + g.date + '|' + g.title; });
+    const nextShown = gates.filter(function (g) { return !isHidden(g.eid); });
+    nextGroups.filter(function (g) { return !isHidden(g.eid); }).slice(0, Math.max(0, (layout.maxNext || 7) - nextShown.length)).forEach(function (g) { nextShown.push(g); });
+    addsOf('next').forEach(function (a) {
+      const eid = 'next:+' + a.id;
+      if (!a.wbs) return;
+      const it = byWbs.get(String(a.wbs));
+      if (!it) return;
+      const e = dateMs(it.effEnd);
+      nextShown.push({ ms: e, date: ddmm(e), title: it.name, texts: [], lead: shortTb(it.pic), kind: 'task', wbs: [it.wbs], eid, added: true });
+    });
+    nextShown.sort(function (a, b) { return a.ms - b.ms; });
+    addsOf('next').forEach(function (a) { if (!a.wbs) nextShown.push({ free: true, id: a.id, eid: 'next:+' + a.id, phKey: 'next-free-' + a.id }); });
+    if (!isHidden('next:extra')) nextShown.push({ free: true, id: 'extra', eid: 'next:extra', phKey: 'next-extra', extra: true });
+
+    // Thẻ Tiểu ban hiển thị (ẩn được; thêm thẻ tự nhập)
+    tieuBan.forEach(function (t) { t.eid = 'tb:' + (t.ma || t.short); t.phKey = 'tb-' + (t.ma || t.short); });
+    const tbCards = tieuBan.filter(function (t) { return !isHidden(t.eid); })
+      .concat(addsOf('tb').map(function (a) { return { free: true, id: a.id, eid: 'tb:+' + a.id, phKey: 'tb-free-' + a.id }; }));
+
+    // Thẻ "Nội dung cần lưu ý": phát hiện được chọn (mặc định 3 điểm cao nhất) + thẻ tự nhập
+    const selKeys = Array.isArray(opts.riskSelection) ? opts.riskSelection : null;
+    const selFindings = selKeys
+      ? selKeys.map(function (k) { return findings.find(function (f) { return f.key === k; }); }).filter(Boolean).slice(0, 3)
+      : findings.slice(0, 3);
+    let manualIds = addsOf('risk').map(function (a) { return String(a.id); });
+    if (!Array.isArray((edits.add || {}).risk)) {
+      manualIds = [];
+      for (let k = 1; selFindings.length + manualIds.length < 3; k++) manualIds.push(String(k));
+    }
+    const riskCards = selFindings.map(function (f) { return { finding: f, eid: 'risk:f:' + f.key }; })
+      .concat(manualIds.slice(0, Math.max(0, 3 - selFindings.length)).map(function (id) { return { manual: true, id, eid: 'risk:m:' + id }; }));
 
     // Các WBS báo cáo thực sự dùng (theo thứ tự xuất hiện) — dùng cho mẫu Excel cập nhật số liệu
     const usedMap = new Map();
@@ -577,10 +656,10 @@
       const u = usedMap.get(it.wbs);
       if (u.sections.indexOf(section) < 0) u.sections.push(section);
     }
-    layout.bcdRows.forEach(function (r) { r.wbs.forEach(function (w) { use(w, 'Hạng mục BCĐ'); }); });
-    layout.kpis.forEach(function (k) { (k.items || []).forEach(function (r) { r.wbs.forEach(function (w) { use(w, 'Thẻ chỉ số'); }); }); });
-    layout.ganttRows.forEach(function (r) { r.wbs.forEach(function (w) { use(w, 'Lộ trình'); }); });
-    resultsShown.forEach(function (r) { use(r.wbs, 'Kết quả trong kỳ'); });
+    bcd.rows.forEach(function (r) { (r.wbs || []).forEach(function (w) { use(w, 'Hạng mục BCĐ'); }); });
+    kpis.forEach(function (k) { (k.rows || []).forEach(function (r) { (r.wbs || []).forEach(function (w) { use(w, 'Thẻ chỉ số'); }); }); });
+    gRows.forEach(function (r) { (r.wbs || []).forEach(function (w) { use(w, 'Lộ trình'); }); });
+    resultsShown.forEach(function (r) { if (r.wbs) use(r.wbs, 'Kết quả trong kỳ'); });
     nextShown.forEach(function (x) { (x.wbs || []).forEach(function (w) { use(w, 'Trọng tâm kỳ tới'); }); });
     findings.forEach(function (f) { (f.wbs || []).forEach(function (w) { use(w, 'Lưu ý: ' + f.ruleName); }); });
 
@@ -597,7 +676,8 @@
       kpis, bcd, gantt: { rows: gRows, milestones: msMerged, timeline },
       results: resultsShown,
       next: nextShown,
-      tieuBan, flaggedUnits, findings, rules: ruleSummary,
+      tieuBan, tbCards, flaggedUnits, findings, rules: ruleSummary,
+      riskCards, riskSelected: selFindings.map(function (f) { return f.key; }), riskManualIds: manualIds,
       usedItems: Array.from(usedMap.values()),
     };
   }

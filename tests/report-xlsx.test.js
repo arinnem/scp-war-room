@@ -41,13 +41,16 @@ test('RX-1 xuất mẫu rồi nạp lại giữ nguyên nhận định, lựa ch
   assert.ok(boxes.some((b) => b.key === 'bcd-1'));
   m.findings.forEach((f) => assert.ok(boxes.some((b) => b.key === 'risk-' + f.key + '-note' && b.findingKey === f.key)));
   const sel = [m.findings[1].key];
+  const mSel = RC.computeReport(data, Core, Object.assign({ riskSelection: sel }, opts));
+  assert.deepEqual(mSel.riskSelected, sel);
+  assert.equal(mSel.riskCards.length, 3, '1 phát hiện + 2 thẻ tự nhập');
   const state = {
     notes: { 'bcd-1': 'Dòng 1<br>Dòng <b>2</b> & "trích"', 'res-extra': '' },
     selection: sel,
     taskUpdates: { '1.2': { pct: 55, baoCaoTuan: 'Đã nhận' } },
     source: 'test', exportedAt: 'now',
   };
-  const buf = await RX.buildTemplateBuffer(m, data, Core, Xlsx, state);
+  const buf = await RX.buildTemplateBuffer(mSel, data, Core, Xlsx, state);
   const wb = await Xlsx.readXlsxBuffer(buf);
   assert.deepEqual(wb.sheetNames, ['Huong_dan', 'Nhap_lieu', 'Cap_nhat_dau_viec', 'Du_lieu']);
   const got = await RX.parseTemplateBuffer(buf, Xlsx);
