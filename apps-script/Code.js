@@ -412,6 +412,9 @@ function writeGanttSheets_(payload) {
   // 4. Gantt_Database (giá trị tính toán + công thức Google Sheets động)
   var shG = sheet_(SH.GANTT_DB);
   shG.clear();
+  // clear() GIỮ ô chọn theo vị trí ô: dòng phase/task đổi chỗ sẽ vướng ô chọn Cấu phần cũ (vd. "Chung" rơi vào ô chỉ nhận
+  // Quy trình/Dữ liệu/Số hóa) → gỡ hết ô chọn vùng dữ liệu trước khi ghi; formats_() bên dưới cài lại đúng theo từng dòng.
+  if (shG.getMaxRows() > 1) shG.getRange(2, 1, shG.getMaxRows() - 1, shG.getMaxColumns()).clearDataValidations();
   shG.getRange(1, 1, 1, SH.GANTT_DB.head.length).setValues([SH.GANTT_DB.head]).setFontWeight('bold').setBackground('#f5efe0').setWrap(true);
 
   var tbMap = tbCauPhanMap_();

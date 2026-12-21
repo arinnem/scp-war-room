@@ -826,3 +826,28 @@ test('AC-39 CauPhan enforcement on tasks, 3-level progress rollup, no double-cou
 
 
 
+
+test('AC-63 nạp lại Gantt khi dòng phase/task đổi chỗ: không vướng ô chọn Cấu phần cũ theo vị trí (lỗi "X22 violates the data validation")', () => {
+  const g = boot();
+  const gd = g.sheet('Gantt_Database');
+  const head = gd.table();
+  // Đặt 1 nhóm phase mới lên đầu để mọi dòng dịch xuống 1: phase ("Chung") rơi vào ô từng chỉ nhận Quy trình/Dữ liệu/Số hóa
+  const items = [{ wbs: '0', type: 'phase', name: 'Quickwin', start: 1, end: 3, cauPhan: 'Chung' }]
+    .concat(head.map((r) => ({
+      wbs: String(r.WBS), parent: String(r.Parent || ''), type: r.Row_Type, name: r.Task_Name, pic: r.PIC,
+      start: Number(r.Start_Day) || 1, end: Number(r.End_Day) || 1, cauPhan: r.CauPhan, maTB: r.MaTB,
+    })));
+  items.push({ wbs: '0.1', parent: '0', type: 'task', name: 'Việc nhanh', start: 1, end: 3, cauPhan: 'Số hóa', trangThai: 'Đang làm', pct: 100 });
+  const res = g.ctx.importGanttPayload({ items, meetings: [], overwriteStatus: true });
+  assert.equal(res.items, head.length + 2);
+  const after = gd.table();
+  assert.equal(after[0].WBS, '0');
+  assert.equal(after[0].CauPhan, 'Chung');
+  const q = after.find((r) => r.WBS === '0.1');
+  assert.deepEqual([q.TrangThai, Number(q.Pct_HoanThanh)], ['Hoàn thành', 100], '100% ⇒ Hoàn thành khi nạp');
+  // Ô chọn được cài lại đúng theo dòng: dòng phase nhận "Chung", dòng task thì không
+  const cp = 24;
+  assert.ok(gd.getRange(2, cp).getDataValidation().getCriteriaValues()[0].indexOf('Chung') >= 0);
+  const taskRow = after.findIndex((r) => r.Row_Type === 'task') + 2;
+  assert.equal(gd.getRange(taskRow, cp).getDataValidation().getCriteriaValues()[0].indexOf('Chung'), -1);
+});
