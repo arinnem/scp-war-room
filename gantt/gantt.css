@@ -759,8 +759,9 @@ html, body {
 }
 
 .resizer {
-  width: 5px;
+  width: 6px;
   cursor: col-resize;
+  touch-action: none;
   background: var(--border-hairline);
   flex-shrink: 0;
   transition: background-color 0.15s ease;
@@ -2056,3 +2057,12 @@ body[data-standalone="1"] #syncSheetModal {
   text-overflow: ellipsis;
 }
 
+
+/* Dòng nhóm ảo: gom theo 3 cấu phần / 5 bước (chỉ hiển thị) */
+.left-task-row.is-view-group { background: #F7F3EC; cursor: pointer; }
+.left-task-row.is-view-group .td-cell { display: flex; align-items: center; gap: 6px; }
+.left-task-row.is-view-group .vg-name { font-weight: 600; color: var(--espresso-amber); font-size: calc(13px * var(--text-scale)); }
+.left-task-row.is-view-group .vg-meta { margin-left: auto; color: #7A7772; font-size: calc(12px * var(--text-scale)); }
+.gantt-task-row.is-view-group { background: #FBF8F3; }
+.vg-bar { position: absolute; top: 50%; height: 8px; margin-top: -4px; z-index: 5; border-radius: 3px; background: #D9CDB8; overflow: hidden; }
+.vg-bar-prog { height: 100%; background: #A8853F; }

@@ -80,9 +80,33 @@
 
     const capturedBookmarkKey = captureAdminHashKey();
 
+    // Chế độ xem gom nhóm (wbs / cauphan / buoc) – nhớ lựa chọn trong localStorage, mặc định 3 cấu phần
+    function readViewGroupPref() {
+      try {
+        const v = typeof localStorage !== 'undefined' ? localStorage.getItem('gantt.viewGroup') : '';
+        if (Core.VIEW_GROUP_MODES.indexOf(v) >= 0) return v;
+      } catch (err) { /* bỏ qua */ }
+      return 'cauphan';
+    }
+
+    // Ô chọn "Bước" (ghi vào cột Mode dạng "B1 · Đầu bài"); giữ nguyên Mode tự do nếu không phải bước
+    function buocSelectHtml(id, mode) {
+      const cur = Core.taskBuoc({ mode: mode });
+      const opts = ['<option value="0"' + (cur === 0 ? ' selected' : '') + '>Điều phối / khác</option>'];
+      for (let b = 1; b <= 5; b++) {
+        opts.push(`<option value="${b}" ${cur === b ? 'selected' : ''}>${esc(Core.BUOC_LABELS[b])}</option>`);
+      }
+      return `<div><div class="dp-label">Bước (5 bước)</div><select id="${id}" class="edit-field">${opts.join('')}</select></div>`;
+    }
+    function modeFromBuoc(sel, prevMode) {
+      const b = Number(sel && sel.value) || 0;
+      if (b) return Core.BUOC_LABELS[b];
+      return Core.taskBuoc({ mode: prevMode }) ? 'Điều phối' : (prevMode || 'Điều phối');
+    }
+
     const DEFAULT_TB_CODES = [
       'TB-BTK', 'TB-CHDT', 'TB-CBDT', 'TB-PDDT', 'TB-KHTDDA', 'TB-DTMS',
-      'TB-KSTCTT', 'TB-QTNT', 'TB-BGVH', 'TB-TT', 'TB-TK', 'TB-QT', 'TB-CNXDTK', 'TB-CNSH'
+      'TB-KSTCTT', 'TB-QLTC', 'TB-TTQT', 'TB-QTNT', 'TB-BGVH', 'TB-TT', 'TB-TK', 'TB-QT', 'TB-CNXDTK', 'TB-CNSH'
     ];
 
     const state = {
@@ -94,6 +118,7 @@
       statusFilter: 'all',
       activeBlock: '',
       tableMode: 'compact',
+      viewGroup: readViewGroupPref(),
       zoom: 'fit',
       timeScale: 'calendar',
       depMode: 'crit',
@@ -451,7 +476,8 @@
       renderPicFilter();
       renderMeetingsAccordion();
 
-      const rows = Core.getVisibleRows(data.items, state);
+      clampLeftPane();
+      const rows = Core.applyViewGrouping(Core.getVisibleRows(data.items, state), state.viewGroup, state.collapsed);
       const cols = getActiveCols();
       const totalTableW = cols.reduce(function (s, c) { return s + c.width; }, 0);
       const range = Core.getPeriodRange(data.items, state.period);
@@ -493,6 +519,18 @@
                   <span class="phase-badge tabular-nums">${esc(fmtRange(item.effStart, item.effEnd))}</span>
                 </div>
               </div>`;
+          }
+          if (item.virtual) {
+            const vPct = Math.max(0, Math.min(100, Math.round(Number(item.effPct) || 0)));
+            const vIndent = 14 * Math.max(0, (item.depth || 1) - 1);
+            return `<div class="left-task-row is-view-group" data-wbs="${esc(item.wbs)}" data-type="group" style="width:${totalTableW}px">
+              <div class="td-cell" style="width:${totalTableW}px;padding-left:${10 + vIndent}px">
+                <button type="button" class="sub-toggle" data-toggle-sub="${esc(item.wbs)}" title="Mở / thu gọn nhóm">${state.collapsed.has(item.wbs) ? '▶' : '▼'}</button>
+                ${item.viewGroup === 'cauphan' ? renderCauPhanPill(item.cauPhan, true) : ''}
+                <span class="vg-name">${esc(item.name)}</span>
+                <span class="vg-meta tabular-nums">${esc(fmtRange(item.effStart, item.effEnd))} · ${vPct}%</span>
+              </div>
+            </div>`;
           }
           const isSummaryTask = Boolean(item.hasChildren);
           const isSubtask = (item.depth || 0) >= 2;
@@ -639,6 +677,12 @@
               <div class="ms-diamond" data-wbs="${esc(item.wbs)}" style="left:${msX}px;" title="${esc(item.milestone)}"></div>
               ${lblLeft + 95 < totalGanttW ? `<span class="ms-inline-label tabular-nums" style="left:${lblLeft}px;">${esc(shortMs)}</span>` : ''}
             </div>`;
+        }
+        if (item.virtual) {
+          return `
+          <div class="gantt-task-row is-view-group" data-wbs="${esc(item.wbs)}" data-type="group">
+            <div class="vg-bar tabular-nums" style="left:${left}px;width:${width}px;">${pctVal > 0 ? `<div class="vg-bar-prog" style="width:${pctVal}%"></div>` : ''}</div>
+          </div>`;
         }
         let barCls = 'med';
         if (isDraft) barCls = 'draft';
@@ -818,6 +862,12 @@
         el.addEventListener('click', function (e) {
           if (e.target && e.target.closest && e.target.closest('[data-toggle-sub]')) {
             e.stopPropagation();
+            if (state.collapsed.has(wbs)) state.collapsed.delete(wbs);
+            else state.collapsed.add(wbs);
+            renderAll();
+            return;
+          }
+          if (el.dataset.type === 'group') {
             if (state.collapsed.has(wbs)) state.collapsed.delete(wbs);
             else state.collapsed.add(wbs);
             renderAll();
@@ -1026,6 +1076,7 @@
                   <option value="Số hóa">Số hóa</option>
                 </select>
               </div>
+              ${buocSelectHtml('ntBuoc', '')}
               <div>
                 <div class="dp-label">Mã Tiểu ban (MaTB)</div>
                 <input id="ntMaTB" type="text" list="tbDatalistAdd" class="edit-field" placeholder="VD: TB-SH, TB-QT..." />
@@ -1099,7 +1150,7 @@
             startDateOverride: '',
             endDateOverride: '',
             autoRollup: false,
-            mode: 'Song song',
+            mode: modeFromBuoc(document.getElementById('ntBuoc'), 'Song song'),
             priority: pri,
             styleType: pri === 'Dự kiến' ? 'Dự kiến' : 'Chính thức',
             showGateLine: false,
@@ -1227,6 +1278,7 @@
                   }).join('')}
                 </select>
               </div>
+              ${buocSelectHtml('edBuoc', item.mode)}
               <div>
                 <div class="dp-label">Mã Tiểu ban (MaTB)</div>
                 <input id="edMaTB" type="text" list="tbDatalistEdit" class="edit-field" value="${esc(item.maTB || '')}" placeholder="VD: TB-SH, TB-QT..." />
@@ -1345,6 +1397,7 @@
 
           item.name = document.getElementById('edName').value.trim() || item.name;
           item.cauPhan = document.getElementById('edCauPhan').value;
+          item.mode = modeFromBuoc(document.getElementById('edBuoc'), item.mode);
           item.maTB = document.getElementById('edMaTB').value.trim();
           if (!isRolledParent) {
             const newSt = document.getElementById('edTrangThai').value;
@@ -1453,10 +1506,27 @@
       requestAnimationFrame(function () { syncing = false; });
     });
 
-    // Draggable Resizer
+    // Draggable Resizer (pointer capture: không "dính" chuột khi nhả ngoài cửa sổ; vẽ lại tối đa 1 lần/khung hình)
     let isResizing = false;
-    function startResize() {
+    let resizeRaf = 0;
+    function maxLeftWidth() {
+      const rect = splitContainer.getBoundingClientRect();
+      const tableW = getActiveCols().reduce(function (s, c) { return s + c.width; }, 0) + 16;
+      return Math.max(340, Math.min(rect.width - 320, tableW));
+    }
+    // Không để khung bảng rộng hơn bảng (tránh vùng trắng) và luôn chừa ≥320px cho timeline
+    function clampLeftPane() {
+      if (getComputedStyle(resizer).display === 'none') return;
+      const w = leftPane.getBoundingClientRect().width;
+      const maxW = maxLeftWidth();
+      if (w > maxW + 1) leftPane.style.width = `${maxW}px`;
+    }
+    function startResize(e) {
       isResizing = true;
+      if (e && e.cancelable) e.preventDefault();
+      if (e && e.pointerId != null && resizer.setPointerCapture) {
+        try { resizer.setPointerCapture(e.pointerId); } catch (err) { /* bỏ qua */ }
+      }
       resizer.classList.add('active');
       document.body.style.cursor = 'col-resize';
       document.body.style.userSelect = 'none';
@@ -1464,9 +1534,11 @@
     function doResize(clientX) {
       if (!isResizing) return;
       const rect = splitContainer.getBoundingClientRect();
-      const newW = Math.max(340, Math.min(rect.width - 320, clientX - rect.left));
+      const newW = Math.max(340, Math.min(maxLeftWidth(), clientX - rect.left));
       leftPane.style.width = `${newW}px`;
-      if (state.zoom === 'fit') renderAll();
+      if (state.zoom === 'fit' && !resizeRaf) {
+        resizeRaf = requestAnimationFrame(function () { resizeRaf = 0; renderAll(); });
+      }
     }
     function stopResize() {
       if (!isResizing) return;
@@ -1474,13 +1546,21 @@
       resizer.classList.remove('active');
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
+      if (state.zoom === 'fit') renderAll();
     }
-    resizer.addEventListener('mousedown', startResize);
-    window.addEventListener('mousemove', function (e) { doResize(e.clientX); });
-    window.addEventListener('mouseup', stopResize);
-    resizer.addEventListener('touchstart', startResize, { passive: true });
-    window.addEventListener('touchmove', function (e) { if (isResizing && e.touches[0]) doResize(e.touches[0].clientX); }, { passive: true });
-    window.addEventListener('touchend', stopResize);
+    if (window.PointerEvent) {
+      resizer.addEventListener('pointerdown', startResize);
+      resizer.addEventListener('pointermove', function (e) { doResize(e.clientX); });
+      resizer.addEventListener('pointerup', stopResize);
+      resizer.addEventListener('pointercancel', stopResize);
+      resizer.addEventListener('lostpointercapture', stopResize);
+    } else {
+      resizer.addEventListener('mousedown', startResize);
+      window.addEventListener('mousemove', function (e) { doResize(e.clientX); });
+      window.addEventListener('mouseup', stopResize);
+    }
+    window.addEventListener('blur', stopResize);
+    window.addEventListener('resize', function () { clampLeftPane(); });
 
     // ==================== 5. TOOLBAR, TEXT ZOOM & DYNAMIC FILTERS ====================
 
@@ -1516,12 +1596,26 @@
         renderAll();
       });
     }
+    const viewGroupSeg = document.getElementById('viewGroupSeg');
+    if (viewGroupSeg) {
+      viewGroupSeg.querySelectorAll('.seg-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.group === state.viewGroup); });
+      viewGroupSeg.addEventListener('click', function (e) {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn || !btn.dataset.group) return;
+        state.viewGroup = btn.dataset.group;
+        try { localStorage.setItem('gantt.viewGroup', state.viewGroup); } catch (err) { /* bỏ qua */ }
+        viewGroupSeg.querySelectorAll('.seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
+        renderAll();
+      });
+    }
+
     document.getElementById('tableModeSeg').addEventListener('click', function (e) {
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;
       state.tableMode = btn.dataset.mode;
       document.querySelectorAll('#tableModeSeg .seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
       leftPane.style.width = state.tableMode === 'full' ? '64%' : '58%';
+      clampLeftPane();
       renderAll();
     });
     document.getElementById('zoomSeg').addEventListener('click', function (e) {

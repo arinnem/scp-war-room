@@ -37,22 +37,22 @@
   const COMPACT_COLS = [
     { key: 'wbs', label: 'WBS', width: 52, align: 'center' },
     { key: 'name', label: 'Hạng mục', width: 225, align: 'left' },
+    { key: 'progress', label: 'Tiến độ', width: 112, align: 'center' },
     { key: 'cauPhan', label: 'Cấu phần', width: 96, align: 'center' },
     { key: 'pic', label: 'PIC', width: 135, align: 'left' },
-    { key: 'progress', label: 'Tiến độ', width: 112, align: 'center' },
     { key: 'range', label: 'Thời gian', width: 92, align: 'center' },
   ];
 
   const FULL_COLS = [
     { key: 'wbs', label: 'WBS', width: 52, align: 'center' },
     { key: 'name', label: 'Hạng mục', width: 220, align: 'left' },
+    { key: 'progress', label: 'Tiến độ', width: 116, align: 'center' },
     { key: 'cauPhan', label: 'Cấu phần', width: 96, align: 'center' },
     { key: 'maTB', label: 'Mã TB', width: 90, align: 'center' },
     { key: 'pic', label: 'PIC', width: 135, align: 'left' },
     { key: 'support', label: 'Phối hợp', width: 165, align: 'left' },
     { key: 'deliverable', label: 'Sản phẩm đầu ra', width: 220, align: 'left' },
     { key: 'priority', label: 'Ưu tiên', width: 98, align: 'center' },
-    { key: 'progress', label: 'Tiến độ', width: 116, align: 'center' },
     { key: 'range', label: 'Thời gian', width: 92, align: 'center' },
     { key: 'deps', label: 'Phụ thuộc', width: 80, align: 'center' },
   ];
@@ -1012,6 +1012,78 @@
     return { warnings, rowWarningsMap };
   }
 
+  // ───────── Chế độ xem gom nhóm: 3 cấu phần / 5 bước (chỉ hiển thị, không đổi dữ liệu) ─────────
+  const VIEW_GROUP_MODES = ['wbs', 'cauphan', 'buoc'];
+  const BUOC_LABELS = { 1: 'B1 · Đầu bài', 2: 'B2 · Thiết kế / Prototype', 3: 'B3 · Phát triển', 4: 'B4 · Kiểm thử SIT/UAT', 5: 'B5 · Bàn giao / Golive' };
+
+  // Bước của một đầu việc đọc từ cột Mode ("B1 · Đầu bài" … "B5 · Golive"); 0 = điều phối / khác
+  function taskBuoc(t) {
+    const m = /^\s*B\s*([1-5])\b/i.exec(String((t && t.mode) || ''));
+    return m ? Number(m[1]) : 0;
+  }
+
+  function viewGroupKey(t, mode) {
+    if (mode === 'buoc') {
+      const b = taskBuoc(t);
+      return { key: 'B' + b, order: b === 0 ? 9 : b, label: b === 0 ? 'Điều phối / khác' : BUOC_LABELS[b] };
+    }
+    const cp = normalizeCauPhanToken(t && t.cauPhan) || 'Chung';
+    const order = CANONICAL_CAU_PHAN.indexOf(cp);
+    return { key: cp, order: order < 0 ? 9 : order, label: cp === 'Chung' ? 'Chưa gán cấu phần' : cp };
+  }
+
+  /**
+   * Chèn dòng nhóm ảo dưới mỗi hạng mục có việc con là lá, gom việc con theo cấu phần hoặc theo bước.
+   * Không sửa items gốc: việc con được sao chép nông (tăng depth hiển thị). Dòng ảo có virtual=true,
+   * wbs dạng "<cha>~<khóa>" để thu gọn/mở; không bao giờ được ghi về Sheet hay tính vào KPI.
+   */
+  function applyViewGrouping(rows, mode, collapsed) {
+    if (mode !== 'cauphan' && mode !== 'buoc') return rows;
+    const coll = collapsed || new Set();
+    const out = [];
+    let i = 0;
+    while (i < rows.length) {
+      const r = rows[i];
+      out.push(r);
+      i++;
+      if (r.type === 'phase' || !r.hasChildren) continue;
+      const kids = [];
+      while (i < rows.length && rows[i].parent === r.wbs && !rows[i].hasChildren && rows[i].type !== 'phase') {
+        kids.push(rows[i]);
+        i++;
+      }
+      if (!kids.length) continue;
+      const groups = new Map();
+      kids.forEach(function (k) {
+        const g = viewGroupKey(k, mode);
+        if (!groups.has(g.key)) groups.set(g.key, { g: g, list: [] });
+        groups.get(g.key).list.push(k);
+      });
+      Array.from(groups.values())
+        .sort(function (a, b) { return a.g.order - b.g.order; })
+        .forEach(function (grp) {
+          const list = grp.list;
+          const vw = r.wbs + '~' + grp.g.key;
+          const avg = Math.round(list.reduce(function (s, k) { return s + (Number(k.effPct) || 0); }, 0) / list.length);
+          let st = 'Chưa bắt đầu';
+          if (list.every(function (k) { return k.effTrangThai === 'Hoàn thành'; })) st = 'Hoàn thành';
+          else if (avg > 0 || list.some(function (k) { return ['Đang làm', 'Chờ nghiệm thu', 'Hoàn thành'].indexOf(k.effTrangThai) >= 0; })) st = 'Đang làm';
+          out.push({
+            virtual: true, viewGroup: mode, wbs: vw, parent: r.wbs, type: 'task', hasChildren: true,
+            depth: (r.depth || 0) + 1, name: grp.g.label + ' (' + list.length + ')',
+            cauPhan: mode === 'cauphan' ? grp.g.key : '', maTB: '', pic: '', support: '', deliverable: '', compartment: '',
+            priority: 'Trung bình', styleType: 'Chính thức', validDeps: [], deps: [],
+            effStart: Math.min.apply(null, list.map(function (k) { return k.effStart; })),
+            effEnd: Math.max.apply(null, list.map(function (k) { return k.effEnd; })),
+            effPct: avg, effTrangThai: st,
+          });
+          if (coll.has(vw)) return;
+          list.forEach(function (k) { out.push(Object.assign({}, k, { depth: (k.depth || 0) + 1, viewGroupKey: vw })); });
+        });
+    }
+    return out;
+  }
+
   function getMaxDay(items) {
     let maxItem = 1;
     for (let i = 0; i < items.length; i++) {
@@ -1198,6 +1270,10 @@
     isWorkingDay,
     getWorkingDate,
     calendarDateToWorkingDay,
+    VIEW_GROUP_MODES,
+    BUOC_LABELS,
+    taskBuoc,
+    applyViewGrouping,
     fmtDDMM,
     fmtDDMMYYYY,
     fmtDowDate,
