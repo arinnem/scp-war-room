@@ -98,6 +98,12 @@
       }
       return `<div><div class="dp-label">Bước (5 bước)</div><select id="${id}" class="edit-field">${opts.join('')}</select></div>`;
     }
+    // Lịch họp tuần: mặc định ẩn để dành chỗ cho Gantt; nhớ lựa chọn trong localStorage
+    function readWeeklyBarPref() {
+      try {
+        return typeof localStorage !== 'undefined' && localStorage.getItem('gantt.showWeekly') === '1';
+      } catch (err) { return false; }
+    }
     function modeFromBuoc(sel, prevMode) {
       const b = Number(sel && sel.value) || 0;
       if (b) return Core.BUOC_LABELS[b];
@@ -123,7 +129,7 @@
       timeScale: 'calendar',
       depMode: 'crit',
       textScale: 100,
-      showWeeklyBar: true,
+      showWeeklyBar: readWeeklyBarPref(),
       openMeetingIds: new Set(),
       warnListOpen: false,
       collapsed: new Set(),
@@ -500,7 +506,8 @@
         const emptyMsg = data.items.length === 0
           ? 'Chưa có dữ liệu kế hoạch. Bấm "Nạp .xlsx" hoặc kéo-thả file Excel (.xlsx) vào trang để nạp dữ liệu mới.'
           : 'Không có hạng mục nào khớp bộ lọc hiện tại.';
-        leftBody.innerHTML = `<div style="padding:32px;text-align:center;color:#5A5854;">${esc(emptyMsg)}</div>`;
+        const resetBtn = data.items.length ? ' <button type="button" class="ghost-btn" data-reset-filters="1">Xóa bộ lọc</button>' : '';
+        leftBody.innerHTML = `<div style="padding:32px;text-align:center;color:#5A5854;">${esc(emptyMsg)}${resetBtn}</div>`;
       } else {
         leftBody.innerHTML = `<div style="width:${totalTableW}px">` + rows.map(function (item) {
           const selCls = state.selectedWbs === item.wbs ? 'is-selected' : '';
@@ -1480,6 +1487,7 @@
 
     document.getElementById('btnToggleWeeklyBar').addEventListener('click', function () {
       state.showWeeklyBar = !state.showWeeklyBar;
+      try { localStorage.setItem('gantt.showWeekly', state.showWeeklyBar ? '1' : '0'); } catch (err) { /* bỏ qua */ }
       document.getElementById('weeklyBarToggleText').textContent = state.showWeeklyBar ? 'Ẩn lịch họp' : 'Hiện lịch họp';
       document.getElementById('weeklyBarToggleIcon').textContent = state.showWeeklyBar ? '▴' : '▾';
       renderMeetingsAccordion();
@@ -1579,9 +1587,56 @@
 
     // ==================== 5. TOOLBAR, TEXT ZOOM & DYNAMIC FILTERS ====================
 
-    document.getElementById('searchInput').addEventListener('input', function (e) {
-      state.search = e.target.value;
+    // Ô tìm kiếm: trình duyệt có thể tự điền URL/tài khoản đã lưu vào ô này khi người dùng bấm vào trang,
+    // làm bảng rỗng. Bỏ qua giá trị có dạng URL (không ai tìm WBS bằng URL) và luôn có nút xóa nhanh.
+    const searchEl = document.getElementById('searchInput');
+    const searchClearBtn = document.getElementById('btnClearSearch');
+    function looksAutofilled(v) { return /^\s*https?:\/\//i.test(v || ''); }
+    function applySearch(v) {
+      if (looksAutofilled(v)) { searchEl.value = ''; v = ''; }
+      state.search = v || '';
+      if (searchClearBtn) searchClearBtn.hidden = !state.search;
       renderAll();
+    }
+    searchEl.value = '';
+    searchEl.addEventListener('input', function (e) { applySearch(e.target.value); });
+    searchEl.addEventListener('change', function (e) { if (e.target.value !== state.search) applySearch(e.target.value); });
+    if (searchClearBtn) searchClearBtn.addEventListener('click', function () { searchEl.value = ''; applySearch(''); searchEl.focus(); });
+
+    // Bộ lọc gom trong popover: đếm số bộ lọc đang bật, nút xóa tất cả
+    function updateFilterCount() {
+      const el = document.getElementById('filterCount');
+      if (!el) return;
+      const n = ['picFilter', 'priority', 'cauPhanFilter', 'statusFilter'].filter(function (k) { return state[k] !== 'all'; }).length;
+      el.textContent = String(n);
+      el.hidden = !n;
+    }
+    function resetFilters() {
+      state.search = ''; searchEl.value = ''; if (searchClearBtn) searchClearBtn.hidden = true;
+      state.period = 'all'; state.picFilter = 'all'; state.priority = 'all'; state.cauPhanFilter = 'all'; state.statusFilter = 'all'; state.activeBlock = '';
+      ['picFilterSelect', 'prioritySelect', 'cauPhanSelect', 'statusSelect'].forEach(function (id) { const el = document.getElementById(id); if (el) el.value = 'all'; });
+      updateFilterCount();
+      renderAll();
+    }
+    const resetBtnEl = document.getElementById('btnResetFilters');
+    if (resetBtnEl) resetBtnEl.addEventListener('click', resetFilters);
+    document.getElementById('leftBody').addEventListener('click', function (e) {
+      if (e.target.closest('[data-reset-filters]')) { e.stopPropagation(); resetFilters(); }
+    });
+    ['picFilterSelect', 'prioritySelect', 'cauPhanSelect', 'statusSelect'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', function () { setTimeout(updateFilterCount, 0); });
+    });
+    // Đóng popover khi bấm ra ngoài hoặc nhấn Esc
+    const pops = Array.prototype.slice.call(document.querySelectorAll('details.tb-pop'));
+    document.addEventListener('click', function (e) {
+      pops.forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') pops.forEach(function (d) { d.open = false; });
+    });
+    pops.forEach(function (d) {
+      d.addEventListener('toggle', function () { if (d.open) pops.forEach(function (o) { if (o !== d) o.open = false; }); });
     });
     document.getElementById('periodSeg').addEventListener('click', function (e) {
       const btn = e.target.closest('.seg-btn');
@@ -1629,7 +1684,7 @@
       if (!btn) return;
       state.tableMode = btn.dataset.mode;
       document.querySelectorAll('#tableModeSeg .seg-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
-      leftPane.style.width = state.tableMode === 'full' ? '64%' : '58%';
+      leftPane.style.width = state.tableMode === 'full' ? '55%' : '38%';
       clampLeftPane();
       renderAll();
     });

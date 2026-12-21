@@ -47,8 +47,8 @@
         <button type="button" class="ghost-btn" id="btnBackToSheet" style="display:none;" title="Tải lại dữ liệu mới nhất từ Google Sheet">↺ Quay lại Google Sheet</button>
         <a class="home-link" id="homeLink" href="../dashboard/" title="Quay lại trang Tổng quan SCP War Room">← Tổng quan</a>
         <button type="button" class="ghost-btn" id="btnToggleWeeklyBar">
-          <span id="weeklyBarToggleText">Ẩn lịch họp</span>
-          <span id="weeklyBarToggleIcon">▴</span>
+          <span id="weeklyBarToggleText">Hiện lịch họp</span>
+          <span id="weeklyBarToggleIcon">▾</span>
         </button>
       </div>
     </div>
@@ -69,47 +69,59 @@
     </div>
   </header>
 
-  <!-- 2. TOOLBAR -->
+  <!-- 2. TOOLBAR (1 dòng: tìm kiếm · giai đoạn · bộ lọc · chế độ xem · công cụ) -->
   <section class="toolbar no-print">
     <div class="toolbar-left">
       <div class="search-wrap">
         <svg class="search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"/>
         </svg>
-        <input id="searchInput" type="text" class="search-input" placeholder="Tìm WBS, hạng mục, PIC, đầu ra..." />
+        <!-- type=search + name riêng + autocomplete off: tránh trình duyệt tự điền tài khoản/URL đã lưu vào ô tìm kiếm -->
+        <input id="searchInput" name="gantt-search-q" type="search" class="search-input" placeholder="Tìm WBS, hạng mục, PIC..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" />
+        <button type="button" class="search-clear" id="btnClearSearch" title="Xóa ô tìm kiếm" aria-label="Xóa ô tìm kiếm" hidden>✕</button>
       </div>
 
       <!-- Dynamic Period Segmented Filter -->
       <div class="segmented" id="periodSeg"></div>
 
-      <!-- Dynamic PIC / Đơn vị Filter -->
-      <select id="picFilterSelect" class="ctrl-select" aria-label="Lọc theo PIC hoặc Đơn vị phối hợp">
-        <option value="all">PIC / Đơn vị: Tất cả</option>
-      </select>
-
-      <select id="prioritySelect" class="ctrl-select" aria-label="Lọc mức ưu tiên">
-        <option value="all">Ưu tiên: Tất cả</option>
-        <option value="Đường găng">Chỉ Đường găng ★</option>
-        <option value="Cao">Ưu tiên Cao</option>
-        <option value="Trung bình">Trung bình</option>
-        <option value="Dự kiến">Dự kiến</option>
-      </select>
-
-      <select id="cauPhanSelect" class="ctrl-select" aria-label="Lọc theo Cấu phần">
-        <option value="all">Cấu phần: Tất cả</option>
-        <option value="Quy trình">Quy trình</option>
-        <option value="Dữ liệu">Dữ liệu</option>
-        <option value="Số hóa">Số hóa</option>
-      </select>
-
-      <select id="statusSelect" class="ctrl-select" aria-label="Lọc theo Trạng thái tiến độ">
-        <option value="all">Trạng thái: Tất cả</option>
-        <option value="Chưa bắt đầu">Chưa bắt đầu</option>
-        <option value="Đang làm">Đang làm</option>
-        <option value="Chờ nghiệm thu">Chờ nghiệm thu</option>
-        <option value="Hoàn thành">Hoàn thành</option>
-        <option value="Tạm dừng">Tạm dừng</option>
-      </select>
+      <!-- BỘ LỌC (popover) -->
+      <details class="tb-pop" id="filterPop">
+        <summary class="action-btn tb-pop-btn" title="Lọc theo PIC, ưu tiên, cấu phần, trạng thái">Bộ lọc<span class="tb-pop-count" id="filterCount" hidden>0</span> ▾</summary>
+        <div class="tb-pop-panel">
+          <label class="tb-pop-lbl">PIC / Đơn vị
+            <select id="picFilterSelect" class="ctrl-select" aria-label="Lọc theo PIC hoặc Đơn vị phối hợp">
+              <option value="all">PIC / Đơn vị: Tất cả</option>
+            </select>
+          </label>
+          <label class="tb-pop-lbl">Ưu tiên
+            <select id="prioritySelect" class="ctrl-select" aria-label="Lọc mức ưu tiên">
+              <option value="all">Ưu tiên: Tất cả</option>
+              <option value="Đường găng">Chỉ Đường găng ★</option>
+              <option value="Cao">Ưu tiên Cao</option>
+              <option value="Trung bình">Trung bình</option>
+              <option value="Dự kiến">Dự kiến</option>
+            </select>
+          </label>
+          <label class="tb-pop-lbl">Cấu phần
+            <select id="cauPhanSelect" class="ctrl-select" aria-label="Lọc theo Cấu phần">
+              <option value="all">Cấu phần: Tất cả</option>
+              <option value="Quy trình">Quy trình</option>
+              <option value="Dữ liệu">Dữ liệu</option>
+              <option value="Số hóa">Số hóa</option>
+            </select>
+          </label>
+          <label class="tb-pop-lbl">Trạng thái
+            <select id="statusSelect" class="ctrl-select" aria-label="Lọc theo Trạng thái tiến độ">
+              <option value="all">Trạng thái: Tất cả</option>
+              <option value="Chưa bắt đầu">Chưa bắt đầu</option>
+              <option value="Đang làm">Đang làm</option>
+              <option value="Hoàn thành">Hoàn thành</option>
+              <option value="Tạm dừng">Tạm dừng</option>
+            </select>
+          </label>
+          <button type="button" class="ghost-btn" id="btnResetFilters">Xóa tất cả bộ lọc</button>
+        </div>
+      </details>
     </div>
 
     <div class="toolbar-right">
@@ -119,45 +131,59 @@
         <button type="button" class="seg-btn" data-group="wbs">WBS</button>
       </div>
 
-      <div class="segmented" id="tableModeSeg">
-        <button type="button" class="seg-btn active" data-mode="compact" title="Chế độ gọn: PIC & Phối hợp">Gọn (PIC)</button>
-        <button type="button" class="seg-btn" data-mode="full">Đầy đủ (+ Đầu ra)</button>
-      </div>
-
       <div class="segmented" id="zoomSeg">
         <button type="button" class="seg-btn active" data-zoom="fit">Vừa khung</button>
         <button type="button" class="seg-btn" data-zoom="day">Ngày</button>
       </div>
 
-      <div class="segmented" id="timeScaleSeg">
-        <button type="button" class="seg-btn active" data-scale="calendar">Ngày &amp; Thứ</button>
-        <button type="button" class="seg-btn" data-scale="relative">T+x</button>
-      </div>
-
-      <input id="startDateInput" type="date" class="ctrl-date tabular-nums" value="2026-12-07" title="Ngày bắt đầu T+1" />
-
-      <select id="weekendSelect" class="ctrl-select" aria-label="Chế độ ngày nghỉ tuần">
-        <option value="11" selected>Nghỉ CN · 6n/tuần</option>
-        <option value="1">Nghỉ T7–CN · 5n/tuần</option>
-      </select>
-
-      <select id="depSelect" class="ctrl-select" aria-label="Đường phụ thuộc">
-        <option value="crit">Mũi tên: Đường găng</option>
-        <option value="all">Mũi tên: Tất cả</option>
-        <option value="none">Mũi tên: Ẩn</option>
-      </select>
-
-      <div class="text-zoom-group" title="Tăng / giảm cỡ chữ">
-        <button type="button" class="tz-btn" id="btnTextMinus">A−</button>
-        <span class="tz-val tabular-nums" id="textScaleVal">100%</span>
-        <button type="button" class="tz-btn" id="btnTextPlus">A+</button>
-      </div>
-
       <button type="button" class="action-btn" id="btnAddTask">+ Việc</button>
-      <input id="excelFileInput" type="file" accept=".xlsx,.csv" style="display:none;" />
-      <button type="button" class="action-btn" id="btnImportExcel" title="Nạp file Excel 5 sheet (.xlsx) hoặc CSV">Nạp .xlsx</button>
-      <button type="button" class="action-btn" id="btnExportExcel" title="Xuất file Excel 5 sheet (.xlsx) kèm công thức">Xuất .xlsx</button>
-      <button type="button" class="action-btn primary" id="btnExportOfflineZip" title="Tải về file .zip gồm cả trang HTML chạy offline độc lập và file Excel 5 sheet đồng bộ">Xuất Offline (HTML + .xlsx)</button>
+
+      <!-- CÔNG CỤ (popover): hiển thị, lịch, dữ liệu -->
+      <details class="tb-pop tb-pop-right" id="toolsPop">
+        <summary class="action-btn tb-pop-btn" title="Hiển thị, lịch làm việc, nạp/xuất dữ liệu">⋯ Công cụ ▾</summary>
+        <div class="tb-pop-panel tb-pop-wide">
+          <div class="tb-pop-sec">Hiển thị</div>
+          <div class="tb-pop-row">
+            <div class="segmented" id="tableModeSeg">
+              <button type="button" class="seg-btn active" data-mode="compact" title="Chế độ gọn: PIC & Phối hợp">Bảng gọn</button>
+              <button type="button" class="seg-btn" data-mode="full">Bảng đầy đủ (+ Đầu ra)</button>
+            </div>
+            <div class="segmented" id="timeScaleSeg">
+              <button type="button" class="seg-btn active" data-scale="calendar">Ngày &amp; Thứ</button>
+              <button type="button" class="seg-btn" data-scale="relative">T+x</button>
+            </div>
+          </div>
+          <div class="tb-pop-row">
+            <select id="depSelect" class="ctrl-select" aria-label="Đường phụ thuộc">
+              <option value="crit">Mũi tên: Đường găng</option>
+              <option value="all">Mũi tên: Tất cả</option>
+              <option value="none">Mũi tên: Ẩn</option>
+            </select>
+            <div class="text-zoom-group" title="Tăng / giảm cỡ chữ">
+              <button type="button" class="tz-btn" id="btnTextMinus">A−</button>
+              <span class="tz-val tabular-nums" id="textScaleVal">100%</span>
+              <button type="button" class="tz-btn" id="btnTextPlus">A+</button>
+            </div>
+          </div>
+          <div class="tb-pop-sec">Lịch làm việc</div>
+          <div class="tb-pop-row">
+            <label class="tb-pop-lbl inline">Ngày T+1
+              <input id="startDateInput" type="date" class="ctrl-date tabular-nums" value="2026-12-07" title="Ngày bắt đầu T+1" autocomplete="off" />
+            </label>
+            <select id="weekendSelect" class="ctrl-select" aria-label="Chế độ ngày nghỉ tuần">
+              <option value="11" selected>Nghỉ CN · 6n/tuần</option>
+              <option value="1">Nghỉ T7–CN · 5n/tuần</option>
+            </select>
+          </div>
+          <div class="tb-pop-sec">Dữ liệu</div>
+          <div class="tb-pop-row">
+            <input id="excelFileInput" type="file" accept=".xlsx,.csv" style="display:none;" />
+            <button type="button" class="action-btn" id="btnImportExcel" title="Nạp file Excel 5 sheet (.xlsx) hoặc CSV">Nạp .xlsx</button>
+            <button type="button" class="action-btn" id="btnExportExcel" title="Xuất file Excel 5 sheet (.xlsx) kèm công thức">Xuất .xlsx</button>
+            <button type="button" class="action-btn primary" id="btnExportOfflineZip" title="Tải về file .zip gồm cả trang HTML chạy offline độc lập và file Excel 5 sheet đồng bộ">Xuất Offline (HTML + .xlsx)</button>
+          </div>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -237,11 +263,11 @@
         <div id="syncSummaryBox" class="sync-summary-box"></div>
         <div id="syncWebAppWrap" style="display:none;">
           <label class="sync-field-lbl" for="syncWebAppInput">Apps Script Web App URL (chưa có trong P_TongQuan)</label>
-          <input id="syncWebAppInput" type="url" class="edit-field" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+          <input id="syncWebAppInput" name="gantt-sync-url" type="url" class="edit-field" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" />
         </div>
         <div>
           <label class="sync-field-lbl" for="syncKeyInput">Mã đồng bộ (<code>GANTT_SYNC_KEY</code> trong tab <code>CauHinh</code> của Google Sheet)</label>
-          <input id="syncKeyInput" type="password" class="edit-field" placeholder="Nhập mã đồng bộ nội bộ..." autocomplete="off" />
+          <input id="syncKeyInput" name="gantt-sync-code" type="text" class="edit-field masked-field" placeholder="Nhập mã đồng bộ nội bộ..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" />
           <div class="sync-bookmark-row">
             <button type="button" id="btnCopyAdminBookmark" class="sync-bookmark-btn">Chép link Bookmark tự đồng bộ</button>
             <span class="sync-bookmark-hint">Lưu thành dấu trang riêng — từ sau thả file <code>.xlsx</code> sẽ tự đồng bộ không cần nhập mã (không chia sẻ công khai).</span>
