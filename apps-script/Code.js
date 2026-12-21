@@ -599,6 +599,8 @@ function writeGanttSheets_(payload) {
   }
 
   if (gRows.length) {
+    // WBS/Parent là mã chữ: để dạng văn bản, nếu không Google Sheets đổi "4.10" thành số 4.1 (trùng với việc 4.1)
+    shG.getRange(2, 2, gRows.length, 2).setNumberFormat('@');
     shG.getRange(2, 1, gRows.length, SH.GANTT_DB.head.length).setValues(gRows);
     formulaOps.forEach(function (op) { shG.getRange(op[0], op[1]).setFormula(op[2]); });
     shG.getRange(2, 15, gRows.length, 2).setNumberFormat('yyyy-MM-dd');
