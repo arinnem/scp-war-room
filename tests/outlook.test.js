@@ -199,6 +199,18 @@ test('AC-59 email tổng hợp "Việc cần làm": bảng theo người (quá h
   const soXN = d.nguoi.reduce((s, n) => s + n.choXN.length, 0);
   assert.ok(soXN > 0);
   assert.match(text, new RegExp('4\\. Yêu cầu xác nhận đang chờ \\(' + soXN + '\\)'));
+  // Mỗi dòng có link phiếu cá nhân của đúng người đó + link Form; đầu email có hướng dẫn cập nhật
+  const cfgMap = Object.fromEntries(g.sheet('CauHinh').table().map((x) => [x['Khóa'], x['Giá trị']]));
+  assert.match(cfgMap.FORM_CAP_NHAT_URL, /^https:\/\//);
+  assert.match(text, /Cách cập nhật \(chọn một\): Phiếu Excel: bấm Phiếu Excel/);
+  assert.ok(m.html.includes('<a href="' + cfgMap.FORM_CAP_NHAT_URL + '">Form cập nhật tuần</a>'));
+  for (const n of d.nguoi.filter((n) => n.viec.length)) {
+    assert.match(n.link, /^https:\/\/script\.google\.com\/macros\/s\/TEST\/exec\?u=[0-9a-f]{32}$/);
+    assert.equal(g.ctx.phieuMember_(n.link.split('u=')[1]).ma, n.ma);
+    const row = m.html.split('<tr>').find((r) => r.includes('>' + n.hoTen + '<'));
+    assert.ok(row.includes('<a href="' + n.link + '">Phiếu Excel</a>'));
+    assert.ok(row.includes('<a href="' + cfgMap.FORM_CAP_NHAT_URL + '">Form</a>'));
+  }
   // Cập nhật một đầu việc → không còn "chưa cập nhật tuần này" cho đầu việc đó
   const n0 = d.nguoi.find((n) => n.viec.length);
   g.ctx.ghiCapNhat_({ maTV: n0.ma, maDV: n0.viec[0].wbs, tt: 'Đang làm', pct: 10 });
@@ -224,6 +236,9 @@ test('AC-60 email riêng từng người có danh sách đầu việc quá hạn
   const coQH = r.list.find((x) => x.soQuaHan > 0);
   assert.ok(coQH);
   assert.match(coQH.body, new RegExp('Đầu việc QUÁ HẠN, đề nghị ưu tiên xử lý \\(' + coQH.soQuaHan + '\\):\\n- \\S+ .+ – hạn \\d{2}/\\d{2}/\\d{4}, đã xong \\d+%'));
+  const form = Object.fromEntries(g.sheet('CauHinh').table().map((x) => [x['Khóa'], x['Giá trị']])).FORM_CAP_NHAT_URL;
+  assert.ok(coQH.body.includes('Hoặc nhập trực tiếp trên Form cập nhật tuần: ' + form));
+  assert.ok(coQH.body.includes(coQH.link));
   const coSD = r.list.find((x) => x.soSapDen > 0);
   assert.ok(coSD);
   assert.match(coSD.body, /Đầu việc ĐẾN HẠN trong 7 ngày tới \(\d+\):\n- /);

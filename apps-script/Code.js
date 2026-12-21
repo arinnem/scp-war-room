@@ -1902,11 +1902,14 @@ function viecCanLamData_() {
   var han = phieuHan_(), cfg = cfg_(), tbTen = {};
   read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
   var nguoiCapNhat = nguoiCapNhatFn_(), daCN = daCapNhatTuan_(), xn = choXacNhanTheoTV_();
+  var url = webUrl_(), tok = url ? phieuTokens_() : {};
   var nguoi = members_().filter(phaiNhapLieu_).map(function (m) {
     return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', choXN: xn[m.ma] || [],
+      link: url && tok[m.ma] ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma] : '',
       viec: phieuDauViec_(m, nguoiCapNhat).map(function (v) { return { wbs: v.wbs, ten: v.ten, han: v.han, pct: v.pct, daCapNhat: !!daCN[v.wbs] }; }) };
   });
-  return { cfg: { hopThuChung: cfg['HOP_THU_CHUNG'], dashboardUrl: warRoomLinks_(cfg).dashboard }, hanTxt: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'), hanYmd: han.ymd, nguoi: nguoi };
+  var form = String(cfg['FORM_CAP_NHAT_URL'] || '').trim();
+  return { cfg: { hopThuChung: cfg['HOP_THU_CHUNG'], dashboardUrl: warRoomLinks_(cfg).dashboard }, formUrl: /^https:\/\/\S+$/.test(form) ? form : '', hanTxt: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'), hanYmd: han.ymd, nguoi: nguoi };
 }
 /** Menu: email tổng hợp việc cần làm của mọi người (bảng theo người), xem rồi tải bản nháp .eml. */
 function menuViecCanLam() { showReport_('Việc cần làm – tổng hợp mọi người', Reports.viecCanLam(viecCanLamData_(), new Date())); }
@@ -1935,7 +1938,9 @@ function emailPhieuTuan_(url) {
   var tok = phieuTokens_(), han = phieuHan_(), hanTxt = han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/');
   var tbTen = {};
   read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
-  var nguoiCapNhat = nguoiCapNhatFn_(), wr = warRoomLinks_(), cc = String(cfg_()['HOP_THU_CHUNG'] || '').trim();
+  var cfg = cfg_(), nguoiCapNhat = nguoiCapNhatFn_(), wr = warRoomLinks_(cfg), cc = String(cfg['HOP_THU_CHUNG'] || '').trim();
+  var formUrl = String(cfg['FORM_CAP_NHAT_URL'] || '').trim();
+  if (!/^https:\/\/\S+$/.test(formUrl)) formUrl = '';
   var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (War Room – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
   var now = new Date();
   var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
@@ -1946,7 +1951,7 @@ function emailPhieuTuan_(url) {
       subject: '[SCP] Cập nhật tiến độ tuần – hạn ' + hanTxt,
       body: 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị anh/chị cập nhật tiến độ các đầu việc được giao trước ' + hanTxt + '.' + nhacHan_(pl) + '\n\n' +
         'Mở link cá nhân dưới đây → "Tải phiếu Excel" → điền các cột nền trắng → lưu → "Nộp phiếu" tại chính link này:\n' + link +
-        '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)' + xemWarRoom + '\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
+        (formUrl ? '\n\nHoặc nhập trực tiếp trên Form cập nhật tuần: ' + formUrl : '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)') + xemWarRoom + '\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
     var ngan = 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị cập nhật tiến độ trước ' + hanTxt + ' tại link cá nhân:\n' + link +
       (wr.dashboard ? '\n\nWar Room: ' + wr.dashboard : '') + '\n\nTổ Thư ký dự án SCP';
     x.mailto = m.email ? mailtoUrl_(m.email, cc, x.subject, x.body, ngan) : '';

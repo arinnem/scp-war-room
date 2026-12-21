@@ -18,10 +18,11 @@ var Reports = (function () {
   function dow(ymd) { return new Date(msOf(ymd)).getUTCDay(); }
   function dayLabel(ymd) { return THU[dow(ymd)] + ' ' + dmy(ymd); }
   function tbName(d, ma) { var t = (d.tieuBan || []).filter(function (x) { return x.ma === ma; })[0]; return t ? t.ten : (ma || ''); }
+  /** Bảng HTML; ô dạng { html: '…' } là HTML đã an toàn (link do hệ thống tạo), ô khác được escape. */
   function table(head, rows) {
     if (!rows.length) return '<p style="margin:4px 0;color:#52606d">Không có.</p>';
     return '<table style="border-collapse:collapse;' + F + '"><tr>' + head.map(function (h) { return '<th style="' + TH + '">' + esc(h) + '</th>'; }).join('') + '</tr>' +
-      rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td style="' + TD + '">' + (c == null || c === '' ? '—' : esc(c)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+      rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td style="' + TD + '">' + (c && typeof c === 'object' && c.html != null ? c.html : (c == null || c === '' ? '—' : esc(c))) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
   }
   function wrap(parts, d) {
     var link = d.cfg && d.cfg.dashboardUrl ? '<p style="margin-top:16px">Xem chi tiết trên dashboard War room: <a href="' + esc(d.cfg.dashboardUrl) + '">' + esc(d.cfg.dashboardUrl) + '</a></p>' : '';
@@ -151,7 +152,7 @@ var Reports = (function () {
   /**
    * Email tổng hợp "Việc cần làm" gửi mọi người phải nhập liệu: một bảng theo người (quá hạn, đến hạn 7 ngày,
    * chưa cập nhật tuần này, chờ xác nhận) + chi tiết. Tổ Thư ký xem bảng rồi gửi thêm email riêng khi cần.
-   * d.nguoi: [{ ma, hoTen, email, tb, viec: [{ wbs, ten, han, pct, daCapNhat }], choXN: [{ ma, tieuDe, han: Date }] }].
+   * d.nguoi: [{ ma, hoTen, email, tb, link (phiếu cá nhân), viec: [{ wbs, ten, han, pct, daCapNhat }], choXN: [{ ma, tieuDe, han: Date }] }]; d.formUrl: Form cập nhật tuần.
    */
   function viecCanLam(d, now) {
     var mon = mondayOf(C.ymdOf(now)), fri = ymdAdd(mon, 4);
@@ -174,10 +175,18 @@ var Reports = (function () {
     var parts = [
       '<p>Kính gửi các anh/chị thành viên dự án SCP,</p>',
       '<p>Tổ Thư ký tổng hợp việc cần làm tuần ' + dmy(mon) + ' – ' + dmy(fri) + '. Đề nghị các anh/chị cập nhật tiến độ đầu việc được giao trước <b>' + esc(d.hanTxt || '') +
-        '</b> (phiếu Excel theo link cá nhân trong email riêng, hoặc Form cập nhật tuần), và ưu tiên các đầu việc quá hạn, sắp đến hạn.</p>',
+        '</b>, ưu tiên các đầu việc quá hạn, sắp đến hạn.</p>',
+      '<p style="margin:6px 0"><b>Cách cập nhật</b> (chọn một):</p><ul style="margin:4px 0 8px 18px;padding:0">' +
+        '<li><b>Phiếu Excel:</b> bấm <b>Phiếu Excel</b> ở dòng của anh/chị trong bảng dưới → <b>Tải phiếu Excel</b> → điền các cột nền trắng → lưu → <b>Nộp phiếu</b> tại chính trang đó.</li>' +
+        (d.formUrl ? '<li><b>Nhập trực tiếp:</b> <a href="' + esc(d.formUrl) + '">Form cập nhật tuần</a> (chọn tên, chọn đầu việc, điền tiến độ).</li>' : '') + '</ul>',
       '<p style="' + H + '">1. Tổng hợp theo thành viên (' + coViec.length + ' người)</p>',
-      table(['Thành viên', 'Tiểu ban', 'Đầu việc đang phụ trách', 'Quá hạn', 'Đến hạn trong 7 ngày', 'Chưa cập nhật tuần này', 'Chờ xác nhận'],
-        coViec.map(function (x) { return [x.n.hoTen, x.n.tb, x.n.viec.length, x.qh.length, x.sd.length, x.chua.length, x.xn.length]; })),
+      table(['Thành viên', 'Tiểu ban', 'Đầu việc đang phụ trách', 'Quá hạn', 'Đến hạn trong 7 ngày', 'Chưa cập nhật tuần này', 'Chờ xác nhận', 'Cập nhật'],
+        coViec.map(function (x) {
+          var cn = [];
+          if (x.n.link) cn.push('<a href="' + esc(x.n.link) + '">Phiếu Excel</a>');
+          if (d.formUrl) cn.push('<a href="' + esc(d.formUrl) + '">Form</a>');
+          return [x.n.hoTen, x.n.tb, x.n.viec.length, x.qh.length, x.sd.length, x.chua.length, x.xn.length, cn.length ? { html: cn.join(' · ') } : ''];
+        })),
       '<p style="' + H + '">2. Đầu việc quá hạn (' + tong('qh') + ')</p>', chiTiet('qh'),
       '<p style="' + H + '">3. Đầu việc đến hạn trong 7 ngày tới (' + tong('sd') + ')</p>', chiTiet('sd'),
       '<p style="' + H + '">4. Yêu cầu xác nhận đang chờ (' + xnRows.length + ')</p>', table(['Người xác nhận', 'Mã XN', 'Nội dung', 'Hạn'], xnRows),
