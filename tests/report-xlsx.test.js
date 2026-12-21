@@ -58,11 +58,13 @@ test('RX-1 xuất mẫu rồi nạp lại giữ nguyên nhận định, lựa ch
   assert.deepEqual(got.taskUpdates, { '1.2': { pct: 55, baoCaoTuan: 'Đã nhận' } });
   assert.deepEqual(got.warnings, []);
   // sheet cập nhật chỉ có đầu việc lá, kèm số liệu War Room
+  // sheet cập nhật chỉ gồm đúng các WBS báo cáo đang dùng
   const tRows = wb.sheets.Cap_nhat_dau_viec.rows;
-  assert.equal(tRows.length - 1, data.items.filter((it) => it.type === 'task').length);
+  assert.deepEqual(tRows.slice(1).map((r) => r[0].v), m.usedItems.map((u) => u.wbs));
   const r12 = tRows.find((r) => r[0] && r[0].v === '1.2');
-  assert.equal(r12[5].v, 40);
-  assert.equal(r12[7].v, 'Chưa nhận được thông tin');
+  assert.equal(r12[7].v, 40);
+  assert.equal(r12[9].v, 'Chưa nhận được thông tin');
+  assert.match(r12[3].v, /Hạng mục BCĐ/);
 });
 
 test('RX-2 đọc ô người dùng điền: %, chữ thường, giá trị sai, chọn quá 3', async () => {
@@ -109,6 +111,31 @@ test('RX-3 áp cập nhật đầu việc: ghép Hoàn thành ⇔ 100%, số li�
   assert.equal(before.totals.flagged, 2);
   assert.equal(after.totals.flagged, 1);
   assert.ok(after.bcd.rows.length === before.bcd.rows.length);
+});
+
+test('RX-5 báo cáo dùng đúng tập WBS; cập nhật cấp hạng mục ghi đè % gộp và tính lại cấp cha', () => {
+  const data = makeData();
+  // thêm hạng mục 2.2 có 2 đầu việc con
+  const T = (wbs, parent, pct, bc) => ({ wbs, parent, type: 'task', name: 'Việc ' + wbs, pic: 'Tiểu ban G2', maTB: 'TB-PDDT', startDateOverride: '2026-12-08', endDateOverride: '2027-01-30', trangThai: pct ? 'Đang làm' : 'Chưa bắt đầu', pct, baoCaoTuan: bc || '', autoRollup: true, deps: [], priority: 'Cao' });
+  data.items.push({ wbs: '2.2', parent: '2', type: 'task', name: 'Khung BMI', pic: 'Tiểu ban G2', autoRollup: true, deps: [] }, T('2.2.1', '2.2', 20, 'Chưa nhận được thông tin'), T('2.2.2', '2.2', 0));
+  Core.recomputeScheduleAndValidate(data);
+  const m = RC.computeReport(data, Core, opts);
+  const used = m.usedItems.map((u) => u.wbs);
+  ['1.1', '1.2', '1.3', '1.8', '2.1', '2.2', '2.3'].forEach((w) => assert.ok(used.includes(w), w + ' dùng trong báo cáo'));
+  m.usedItems.forEach((u) => assert.ok(u.sections.length, u.wbs + ' có phần sử dụng'));
+  assert.ok(!used.includes('2'), 'phase gộp không đưa vào mẫu khi báo cáo không dùng trực tiếp');
+  assert.equal(m.usedItems.find((u) => u.wbs === '2.2').leafCount, 2);
+  const ph2Before = data.items.find((it) => it.wbs === '2').effPct;
+  const built = RX.buildReportData(data, { '2.2': { pct: 80, baoCaoTuan: 'Đã nhận' } }, Core);
+  const by = (w) => built.data.items.find((it) => it.wbs === w);
+  assert.equal(by('2.2').effPct, 80);
+  assert.equal(by('2.2').effTrangThai, 'Đang làm');
+  assert.equal(by('2.2.1').baoCaoTuan, 'Đã nhận', 'báo cáo tuần áp cho mọi đầu việc bên trong');
+  assert.ok(by('2').effPct > ph2Before, 'cấp phase tính lại theo % ghi đè');
+  const m2 = RC.computeReport(built.data, Core, opts);
+  assert.equal([].concat(...m2.kpis.map((k) => k.rows || [])).find((r) => r.label === 'Khung BMI & TMĐT 3 tầng').value, '80%');
+  const done = RX.buildReportData(data, { '2.2': { trangThai: 'Hoàn thành' } }, Core);
+  assert.deepEqual(done.data.items.filter((it) => it.parent === '2.2').map((it) => [it.effPct, it.effTrangThai]), [[100, 'Hoàn thành'], [100, 'Hoàn thành']]);
 });
 
 test('RX-4 chuyển đổi chữ ⇄ HTML ô nhận định', () => {

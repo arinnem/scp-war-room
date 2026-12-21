@@ -317,11 +317,9 @@
     const upd = readJson(updKey());
     updCount = 0;
     if (!upd || !Object.keys(upd).length) return data;
-    const applied = RX.applyTaskUpdates(data.items, upd, Core);
-    updCount = Object.keys(upd).length - applied.missing.length;
-    const d = { items: applied.items, meetings: data.meetings, config: data.config, holidays: data.holidays };
-    Core.recomputeScheduleAndValidate(d);
-    return d;
+    const built = RX.buildReportData(data, upd, Core);
+    updCount = built.applied;
+    return built.data;
   }
   function showUpdState() {
     $('updState').hidden = !updCount;

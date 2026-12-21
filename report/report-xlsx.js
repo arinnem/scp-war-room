@@ -265,7 +265,7 @@
         [{ v: 'Cách dùng', s: S.sec }, { v: '', s: S.sec }, { v: '', s: S.sec }],
         [{ v: '1', s: S.cell }, { v: 'Sheet Nhap_lieu', s: S.cell }, { v: 'Điền cột "Nhận định" (ô vàng) cho từng ô của báo cáo. Đã có sẵn những gì bạn điền trên web. Xóa trắng ô = bỏ nhận định đó. Xuống dòng bằng Alt+Enter.', s: S.cell }],
         [{ v: '2', s: S.cell }, { v: 'Nội dung cần lưu ý', s: S.cell }, { v: 'Ở các dòng phát hiện của War Room, ghi "Có" vào cột "Đưa lên báo cáo" cho tối đa 3 nội dung. Để trống cả cột = lấy 3 nội dung điểm cao nhất. Thẻ tự nhập chỉ hiện khi chọn ít hơn 3.', s: S.cell }],
-        [{ v: '3', s: S.cell }, { v: 'Sheet Cap_nhat_dau_viec', s: S.cell }, { v: 'Muốn sửa số liệu một đầu việc thì điền 3 cột "mới" (ô vàng): tiến độ %, trạng thái, báo cáo tuần. Để trống = giữ số liệu War Room. Hoàn thành luôn đi với 100%.', s: S.cell }],
+        [{ v: '3', s: S.cell }, { v: 'Sheet Cap_nhat_dau_viec', s: S.cell }, { v: 'Chỉ gồm các hạng mục / đầu việc báo cáo đang dùng (cột "Dùng ở phần"). Muốn sửa số liệu thì điền 3 cột "mới" (ô vàng): tiến độ %, trạng thái, báo cáo tuần. Để trống = giữ số liệu War Room. Hoàn thành luôn đi với 100%. Với dòng Hạng mục: % mới thay cho % gộp trên báo cáo; Hoàn thành / Báo cáo tuần áp cho mọi đầu việc bên trong.', s: S.cell }],
         [{ v: '4', s: S.cell }, { v: 'Nạp lại', s: S.cell }, { v: 'Lưu file, mở trang Báo cáo BCĐ → "Nạp Excel". Báo cáo được dựng lại ngay. Cập nhật đầu việc chỉ áp vào báo cáo trên máy này, không ghi về War Room — nhớ cập nhật War Room/Gantt sau.', s: S.cell }],
         [{ v: '5', s: S.cell }, { v: 'Sheet Du_lieu', s: S.cell }, { v: 'Số liệu tính tự động để đối chiếu (chỉ đọc, không được nạp lại).', s: S.cell }],
       ],
@@ -294,39 +294,50 @@
       validations: [{ type: 'list', values: ['Có'], sqref: 'F2:F' + inputRows.length }],
     };
 
-    // Cap_nhat_dau_viec — chỉ đầu việc lá
+    // Cap_nhat_dau_viec — đúng các hạng mục / đầu việc báo cáo đang dùng (model.usedItems)
     const items = data.items || [];
-    const hasKids = new Set(items.map(function (it) { return String(it.parent || ''); }));
+    const byWbs = new Map(items.map(function (it) { return [String(it.wbs), it]; }));
     const dayMs = function (day) {
       const d = Core.getWorkingDate(day, data.config, data.holidays);
       return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
     };
-    const leaves = items.filter(function (it) { return it.type === 'task' && !hasKids.has(String(it.wbs)); });
+    const leavesOf = leafIndex(items);
     const taskRows = [[
-      { v: 'WBS', s: S.head }, { v: 'Đầu việc', s: S.head }, { v: 'Tiểu ban', s: S.head }, { v: 'Bắt đầu', s: S.head }, { v: 'Kết thúc', s: S.head },
+      { v: 'WBS', s: S.head }, { v: 'Hạng mục / đầu việc', s: S.head }, { v: 'Loại', s: S.head }, { v: 'Dùng ở phần', s: S.head }, { v: 'Tiểu ban', s: S.head },
+      { v: 'Bắt đầu', s: S.head }, { v: 'Kết thúc', s: S.head },
       { v: 'Tiến độ War Room (%)', s: S.head }, { v: 'Trạng thái War Room', s: S.head }, { v: 'Báo cáo tuần War Room', s: S.head },
       { v: 'Tiến độ mới (%)', s: S.head }, { v: 'Trạng thái mới', s: S.head }, { v: 'Báo cáo tuần mới', s: S.head },
     ]];
-    leaves.forEach(function (it) {
+    (m.usedItems || []).forEach(function (ui) {
+      const it = byWbs.get(String(ui.wbs));
+      if (!it) return;
       const u = upd[String(it.wbs)] || {};
       const pct = typeof it.effPct === 'number' ? it.effPct : (Number(it.pct) || 0);
-      const s = typeof it.effStart === 'number' ? it.effStart : it.start;
-      const e = typeof it.effEnd === 'number' ? it.effEnd : it.end;
+      const s0 = typeof it.effStart === 'number' ? it.effStart : it.start;
+      const e0 = typeof it.effEnd === 'number' ? it.effEnd : it.end;
+      let bc = it.baoCaoTuan || '';
+      if (!ui.leaf) {
+        const lv = leavesOf(it.wbs);
+        const fl = lv.filter(function (x) { return String(x.baoCaoTuan || '').trim() === BAO_CAO[1]; }).length;
+        bc = fl ? fl + '/' + lv.length + ' đầu việc chưa nhận TT' : '';
+      }
       taskRows.push([
-        { v: String(it.wbs), s: S.ro }, { v: it.name || '', s: S.ro }, { v: it.pic || '', s: S.ro },
-        { v: isFinite(s) ? ddmmyyyyFromMs(dayMs(s)) : '', s: S.pctRo }, { v: isFinite(e) ? ddmmyyyyFromMs(dayMs(e)) : '', s: S.pctRo },
-        { v: Math.round(pct), s: S.pctRo }, { v: it.effTrangThai || it.trangThai || '', s: S.ro }, { v: it.baoCaoTuan || '', s: S.ro },
+        { v: String(it.wbs), s: S.ro }, { v: it.name || '', s: S.ro },
+        { v: ui.leaf ? 'Đầu việc' : 'Hạng mục (' + ui.leafCount + ' đầu việc)', s: S.ro }, { v: ui.sections.join('\n'), s: S.ro },
+        { v: it.pic || '', s: S.ro },
+        { v: isFinite(s0) ? ddmmyyyyFromMs(dayMs(s0)) : '', s: S.pctRo }, { v: isFinite(e0) ? ddmmyyyyFromMs(dayMs(e0)) : '', s: S.pctRo },
+        { v: Math.round(pct), s: S.pctRo }, { v: it.effTrangThai || it.trangThai || '', s: S.ro }, { v: bc, s: S.ro },
         { v: u.pct != null ? u.pct : '', s: S.input }, { v: u.trangThai || '', s: S.input }, { v: u.baoCaoTuan || '', s: S.input },
       ]);
     });
     const n = taskRows.length;
     const tasks = {
-      name: SHEET_TASKS, widths: [8, 50, 22, 11, 11, 11, 14, 18, 11, 14, 18], freeze: 1, protect: true,
-      autoFilter: 'A1:K' + n, rows: taskRows,
+      name: SHEET_TASKS, widths: [8, 44, 16, 22, 20, 11, 11, 11, 14, 18, 11, 14, 18], freeze: 1, protect: true,
+      autoFilter: 'A1:M' + n, rows: taskRows,
       validations: [
-        { type: 'whole', min: 0, max: 100, sqref: 'I2:I' + n },
-        { type: 'list', values: TRANG_THAI, sqref: 'J2:J' + n },
-        { type: 'list', values: BAO_CAO, sqref: 'K2:K' + n },
+        { type: 'whole', min: 0, max: 100, sqref: 'K2:K' + n },
+        { type: 'list', values: TRANG_THAI, sqref: 'L2:L' + n },
+        { type: 'list', values: BAO_CAO, sqref: 'M2:M' + n },
       ],
     };
 
@@ -467,35 +478,131 @@
     return out;
   }
 
-  // ───────── áp cập nhật đầu việc lên dữ liệu (bản sao) ─────────
+  // ───────── áp cập nhật lên dữ liệu (bản sao) ─────────
+  function leafIndex(items) {
+    const kids = new Map();
+    items.forEach(function (it) {
+      const p = String(it.parent || '');
+      if (!kids.has(p)) kids.set(p, []);
+      kids.get(p).push(it);
+    });
+    return function leavesOf(wbs) {
+      const out = [];
+      const stack = (kids.get(String(wbs)) || []).slice();
+      const seen = new Set();
+      while (stack.length) {
+        const n = stack.pop();
+        if (seen.has(n.wbs)) continue;
+        seen.add(n.wbs);
+        const k = kids.get(String(n.wbs)) || [];
+        if (!k.length) { if (n.type === 'task') out.push(n); } else k.forEach(function (x) { stack.push(x); });
+      }
+      return out;
+    };
+  }
+  function derive(u, curStatus, curPct) {
+    let stv = u.trangThai || curStatus || 'Chưa bắt đầu';
+    const pct = u.pct != null ? u.pct : (Number(curPct) || 0);
+    if (u.pct != null && !u.trangThai) {
+      if (pct >= 100) stv = 'Hoàn thành';
+      else if (pct > 0 && (stv === 'Chưa bắt đầu' || stv === 'Hoàn thành')) stv = 'Đang làm';
+      else if (pct === 0 && stv === 'Hoàn thành') stv = 'Chưa bắt đầu';
+    }
+    return { trangThai: stv, pct };
+  }
+
   /**
-   * Trả về bản sao items đã áp cập nhật; trạng thái và % luôn ghép đôi (Hoàn thành ⇔ 100%).
-   * Chỉ % → trạng thái suy ra (0 → giữ/Chưa bắt đầu, 1–99 → Đang làm nếu đang "Chưa bắt đầu"/"Hoàn thành").
+   * Bước 1 (trước recompute): áp cập nhật lên bản sao items.
+   *  - Đầu việc lá: đổi trạng thái/%, báo cáo tuần (ghép đôi Hoàn thành ⇔ 100%).
+   *  - Hạng mục (có việc con): Báo cáo tuần và "Hoàn thành/100%" áp cho mọi đầu việc lá bên trong;
+   *    % khác 100 được giữ lại thành nodeOverrides để áp sau recompute.
    */
   function applyTaskUpdates(items, updates, Core) {
     const upd = updates || {};
+    const hasKids = new Set(items.map(function (it) { return String(it.parent || ''); }));
+    const clones = items.map(function (it) { return Object.assign({}, it); });
+    const byWbs = new Map(clones.map(function (it) { return [String(it.wbs), it]; }));
+    const leavesOf = leafIndex(clones);
     const missing = [];
-    const seen = new Set();
-    const out = items.map(function (it) {
-      const u = upd[String(it.wbs)];
-      if (!u) return it;
-      seen.add(String(it.wbs));
-      const c = Object.assign({}, it);
-      let stv = u.trangThai || c.trangThai || 'Chưa bắt đầu';
-      let pct = u.pct != null ? u.pct : (Number(c.pct) || 0);
-      if (u.pct != null && !u.trangThai) {
-        if (pct >= 100) stv = 'Hoàn thành';
-        else if (pct > 0 && (stv === 'Chưa bắt đầu' || stv === 'Hoàn thành')) stv = 'Đang làm';
-        else if (pct === 0 && stv === 'Hoàn thành') stv = 'Chưa bắt đầu';
-      }
-      const paired = Core.pairStatusPct(stv, pct);
-      c.trangThai = paired.trangThai;
-      c.pct = paired.pct;
-      if (u.baoCaoTuan) c.baoCaoTuan = u.baoCaoTuan;
-      return c;
+    const nodeOverrides = {};
+    // hạng mục trước (cấp nông → sâu), đầu việc lá sau để lá được ưu tiên
+    const keys = Object.keys(upd).sort(function (a, b) {
+      const la = hasKids.has(a) ? 0 : 1;
+      const lb = hasKids.has(b) ? 0 : 1;
+      return (la - lb) || (a.split('.').length - b.split('.').length);
     });
-    Object.keys(upd).forEach(function (w) { if (!seen.has(w)) missing.push(w); });
-    return { items: out, missing };
+    keys.forEach(function (w) {
+      const u = upd[w];
+      const it = byWbs.get(w);
+      if (!it) { missing.push(w); return; }
+      if (!hasKids.has(w)) {
+        const d = derive(u, it.trangThai, it.pct);
+        const paired = Core.pairStatusPct(d.trangThai, d.pct);
+        it.trangThai = paired.trangThai;
+        it.pct = paired.pct;
+        if (u.baoCaoTuan) it.baoCaoTuan = u.baoCaoTuan;
+        return;
+      }
+      const lv = leavesOf(w);
+      if (u.baoCaoTuan) lv.forEach(function (x) { x.baoCaoTuan = u.baoCaoTuan; });
+      const done = u.trangThai === 'Hoàn thành' || u.pct === 100;
+      if (done) lv.forEach(function (x) { x.trangThai = 'Hoàn thành'; x.pct = 100; });
+      else if (u.pct != null || u.trangThai) nodeOverrides[w] = { pct: u.pct, trangThai: u.trangThai };
+    });
+    return { items: clones, missing, nodeOverrides };
+  }
+
+  /**
+   * Bước 2 (sau recompute): ghi đè % / trạng thái của hạng mục và tính lại các cấp cha.
+   * Cấp phase lấy trung bình đầu việc lá; lá nằm dưới hạng mục bị ghi đè được tính bằng % ghi đè.
+   */
+  function applyNodeOverrides(items, overrides, Core) {
+    const keys = Object.keys(overrides || {});
+    if (!keys.length) return;
+    const byWbs = new Map(items.map(function (it) { return [String(it.wbs), it]; }));
+    const leavesOf = leafIndex(items);
+    const depth = function (w) { return String(w).split('.').length; };
+    keys.forEach(function (w) {
+      const it = byWbs.get(w);
+      if (!it) return;
+      const d = derive(overrides[w], it.effTrangThai, it.effPct);
+      const paired = Core.pairStatusPct(d.trangThai, d.pct);
+      it.effPct = paired.pct;
+      it.effTrangThai = paired.trangThai;
+    });
+    const coveredPct = function (leaf) {
+      let p = byWbs.get(String(leaf.parent || ''));
+      let val = leaf.effPct || 0;
+      while (p) {
+        if (overrides[String(p.wbs)]) val = p.effPct || 0;
+        p = byWbs.get(String(p.parent || ''));
+      }
+      return val;
+    };
+    const anc = new Set();
+    keys.forEach(function (w) {
+      let p = byWbs.get(String((byWbs.get(w) || {}).parent || ''));
+      while (p) { if (!overrides[String(p.wbs)]) anc.add(String(p.wbs)); p = byWbs.get(String(p.parent || '')); }
+    });
+    Array.from(anc).sort(function (a, b) { return depth(b) - depth(a); }).forEach(function (w) {
+      const it = byWbs.get(w);
+      const kids = items.filter(function (x) { return String(x.parent || '') === w; });
+      const vals = it.type === 'phase' ? leavesOf(w).map(coveredPct) : kids.map(function (x) { return x.effPct || 0; });
+      if (!vals.length) return;
+      const avg = Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length);
+      it.effPct = avg;
+      if (vals.every(function (v) { return v >= 100; })) it.effTrangThai = 'Hoàn thành';
+      else if (avg > 0) it.effTrangThai = 'Đang làm';
+    });
+  }
+
+  /** Dữ liệu cho báo cáo: bản sao War Room + cập nhật từ mẫu Excel, đã recompute. */
+  function buildReportData(data, updates, Core) {
+    const a = applyTaskUpdates(data.items, updates, Core);
+    const d = { items: a.items, meetings: data.meetings, config: data.config, holidays: data.holidays };
+    Core.recomputeScheduleAndValidate(d);
+    applyNodeOverrides(d.items, a.nodeOverrides, Core);
+    return { data: d, missing: a.missing, applied: Object.keys(updates || {}).length - a.missing.length };
   }
 
   return {
@@ -503,6 +610,6 @@
     SHEET_GUIDE, SHEET_INPUT, SHEET_TASKS, SHEET_DATA,
     htmlToText, textToHtml,
     templateBoxes, buildTemplateSheets, buildTemplateBuffer,
-    parseTemplateBuffer, applyTaskUpdates,
+    parseTemplateBuffer, applyTaskUpdates, applyNodeOverrides, buildReportData,
   };
 });
