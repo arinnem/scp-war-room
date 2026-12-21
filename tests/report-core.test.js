@@ -60,8 +60,8 @@ test('RP-3 KPI được tách dòng, % gộp đúng; đếm cờ "Chưa nhận �
   assert.equal(m.period.start, '2026-12-14');
   assert.equal(m.period.week, 51);
   const flags = m.kpis[0];
-  assert.equal(flags.value, '1 Tiểu ban');
-  assert.deepEqual(flags.rows.map((r) => r.value), ['2', '2']);
+  assert.equal(flags.value, m.findings.length + ' nội dung');
+  assert.equal(flags.rows[0].label, m.findings[0].ruleName);
   const bcd = m.kpis[1];
   assert.equal(bcd.value, '11/01/2027');
   assert.equal(bcd.sub, 'còn 23 ngày');
@@ -75,7 +75,6 @@ test('RP-3 KPI được tách dòng, % gộp đúng; đếm cờ "Chưa nhận �
 
 test('RP-4 quá hạn, trọng tâm kỳ tới và kết quả trong kỳ lấy từ dữ liệu', () => {
   const m = RC.computeReport(makeData(), Core, { periodStart: '2026-12-14', periodEnd: '2026-12-19', today: '2026-12-21', layout: LAYOUT });
-  assert.deepEqual(m.overdue.map((x) => [x.wbs, x.critical]), [['2.4', true]]);
   const dates = m.next.map((x) => x.date);
   assert.ok(dates.includes('22/12'), 'lịch họp kỳ tới');
   assert.ok(dates.includes('24/12'), 'đầu việc đến hạn kỳ tới');
@@ -90,4 +89,39 @@ test('RP-5 thiếu WBS trong bố cục thì bỏ qua, không lỗi', () => {
   const m = RC.computeReport(makeData(), Core, { today: '2026-12-21', layout: lay });
   assert.equal(m.bcd.rows.length, 0);
   assert.equal(m.gantt.rows.length, 0);
+});
+
+test('RP-6 bộ quy tắc: phát hiện sinh từ dữ liệu, xếp theo điểm, tắt được quy tắc', () => {
+  const data = makeData();
+  const m = RC.computeReport(data, Core, { today: '2026-12-21', layout: LAYOUT });
+  const byRule = (id) => m.findings.filter((f) => f.rule === id);
+  assert.equal(byRule('BAO_CAO').length, 1);
+  assert.match(byRule('BAO_CAO')[0].title, /từ 1 Tiểu ban \(2 đầu việc\)/);
+  assert.match(byRule('BAO_CAO')[0].measures[0], /Tiểu ban Thanh tra, tuân thủ/);
+  assert.equal(byRule('QUA_HAN').length, 1);
+  assert.match(byRule('QUA_HAN')[0].title, /1 đầu việc đã quá hạn.*1 thuộc đường găng/);
+  assert.match(byRule('CHUA_KHOI_DONG')[0].facts[0], /2\.3 LCNT/);
+  for (let i = 1; i < m.findings.length; i++) assert.ok(m.findings[i - 1].score >= m.findings[i].score, 'giảm dần theo điểm');
+  assert.ok(m.findings.every((f) => f.level === (f.score >= 70 ? 'r' : 'a')));
+  assert.ok(m.rules.length === RC.DEFAULT_RULES.length);
+  // tắt quy tắc
+  const rules = RC.DEFAULT_RULES.map((r) => Object.assign({}, r, { enabled: r.id !== 'BAO_CAO' }));
+  const m2 = RC.computeReport(data, Core, { today: '2026-12-21', layout: LAYOUT, rules });
+  assert.equal(m2.findings.filter((f) => f.rule === 'BAO_CAO').length, 0);
+});
+
+test('RP-7 quy tắc mốc nguy cơ trễ và hạng mục 0% gần hạn', () => {
+  const data = makeData();
+  // dồn hạn giai đoạn 2 vào 05/01 để mốc rơi vào cửa sổ 45 ngày và tụt sau kỳ vọng
+  data.items.filter((x) => x.parent === '2').forEach((x) => { x.endDateOverride = '2027-01-05'; });
+  data.items.find((x) => x.wbs === '1.8').pct = 0;
+  data.items.find((x) => x.wbs === '1.8').trangThai = 'Chưa bắt đầu';
+  data.items.find((x) => x.wbs === '1.8').endDateOverride = '2027-01-10';
+  Core.recomputeScheduleAndValidate(data);
+  const m = RC.computeReport(data, Core, { today: '2026-12-21', layout: LAYOUT });
+  const gate = m.findings.find((f) => f.rule === 'MOC_NGUY_CO');
+  assert.ok(gate, 'có phát hiện mốc nguy cơ');
+  assert.match(gate.title, /Nguy cơ trễ mốc MVP1A/);
+  const zero = m.findings.find((f) => f.rule === 'ZERO_GAN_HAN');
+  assert.ok(zero && zero.facts.some((x) => /Nền tảng ECM/.test(x)));
 });
