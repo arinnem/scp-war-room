@@ -879,3 +879,16 @@ test('AC-64 BaoCao_Tuan: nạp "Chưa nhận được thông tin" ra Sheet + Pub
   });
   assert.equal(gd.table().find((r) => r.WBS === '1.1').BaoCao_Tuan, 'Đã nhận');
 });
+
+test('AC-65 WBS/Parent ghi dạng văn bản (@) để Google Sheets không đổi "4.10" thành 4.1', () => {
+  const g = boot();
+  const gd = g.sheet('Gantt_Database');
+  const items = gd.table().map((r) => ({ wbs: String(r.WBS), parent: String(r.Parent || ''), type: r.Row_Type, name: r.Task_Name,
+    start: Number(r.Start_Day) || 1, end: Number(r.End_Day) || 1, cauPhan: r.CauPhan, maTB: r.MaTB }));
+  items.push({ wbs: '4.10', parent: '4', type: 'task', name: 'Việc số 10', start: 1, end: 2, cauPhan: 'Số hóa' });
+  g.ctx.importGanttPayload({ items, meetings: [] });
+  const row = gd.table().findIndex((r) => r.WBS === '4.10') + 2;
+  assert.ok(row >= 2);
+  assert.equal(gd.getRange(row, 2).getNumberFormat(), '@');
+  assert.equal(gd.getRange(row, 3).getNumberFormat(), '@');
+});
