@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP</title>
+<link rel="icon" href="../dashboard/assets/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="report.css">
+<script defer src="../gantt/gantt-core.js"></script>
+<script defer src="../gantt/gantt-xlsx.js"></script>
+<script defer src="report-core.js"></script>
+<script defer src="report-app.js"></script>
+</head>
+<body class="has-gen">
+
+<nav id="pres-bar" aria-label="Điều khiển trình chiếu">
+  <div class="pb-brand">
+    <span class="pb-logo">SCP</span>
+    <span class="pb-title">Báo cáo Ban Chỉ đạo<small id="pbSub">Đang tải dữ liệu War Room…</small></span>
+  </div>
+  <div class="pb-tabs" role="tablist">
+    <button class="pb-tab on" type="button" data-slide="0"><i>1</i><span>Tổng quan &amp; Lộ trình</span></button>
+    <button class="pb-tab" type="button" data-slide="1"><i>2</i><span>Kết quả &amp; Nội dung cần lưu ý</span></button>
+  </div>
+  <div class="pb-ctl">
+    <div class="pb-nav">
+      <button class="pb-btn" id="btnPrev" type="button">‹</button>
+      <button class="pb-btn" id="btnNext" type="button">›</button>
+    </div>
+    <button class="pb-btn" id="btnMode" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M2 4h20v14H2V4zm2 2v10h16V6H4zm4 14h8v2H8v-2z"/></svg>
+      <span>Chế độ Slide</span>
+    </button>
+    <button class="pb-btn" id="btnSaveHtml" type="button" title="Tải về bản HTML tĩnh đã điền nhận định">
+      <svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zm7-18l-6 6h4v6h4V8h4l-6-6z" transform="rotate(180 12 12)"/></svg>
+      <span>Tải HTML</span>
+    </button>
+    <button class="pb-btn pri" type="button" id="btnPrint">
+      <svg viewBox="0 0 24 24"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>
+      <span>In / PDF</span>
+    </button>
+  </div>
+</nav>
+
+<div id="gen-bar" class="no-print">
+  <label>Kỳ báo cáo từ <input type="date" id="inStart" autocomplete="off"></label>
+  <label>đến <input type="date" id="inEnd" autocomplete="off"></label>
+  <label>Ngày lập <input type="date" id="inToday" autocomplete="off"></label>
+  <span title="Ô nền vàng là nhận định do người lập điền; tự lưu trên máy này theo kỳ. Ô trống không được in.">ⓘ Ô vàng = nhận định</span>
+  <span class="ph-count" id="phCount"></span>
+  <button class="pb-btn" type="button" id="btnFreeEdit" title="Cho phép sửa trực tiếp mọi chữ trên báo cáo trước khi in">Sửa tự do</button>
+  <button class="pb-btn" type="button" id="btnClearNotes" title="Xóa các nhận định đã điền của kỳ này">Xóa nhận định kỳ này</button>
+  <span class="src" id="srcState"><i></i><span id="srcText">Đang tải…</span></span>
+</div>
+
+<section class="w pg" id="p1"></section>
+<section class="w pg" id="p2"></section>
+
+</body>
+</html>

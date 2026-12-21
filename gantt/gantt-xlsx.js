@@ -1365,7 +1365,7 @@
         it.mode, it.priority, (it.deps || []).join(', '), it.milestone,
         it.showGateLine ? 'Có' : 'Không', it.notes, warns,
         it.cauPhan || '', it.maTB || '', it.trangThai || 'Chưa bắt đầu',
-        typeof it.pct === 'number' && isFinite(it.pct) ? it.pct : 0, it.maXN || '',
+        typeof it.pct === 'number' && isFinite(it.pct) ? it.pct : 0, it.maXN || '', it.baoCaoTuan || '',
       ].map(csvQuote).join(','));
     }
     return '\uFEFF' + lines.join('\r\n');

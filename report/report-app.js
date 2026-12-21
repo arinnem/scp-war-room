@@ -1,0 +1,377 @@
+/**
+ * SCP War Room — trang tạo Báo cáo định kỳ Ban Chỉ đạo.
+ * Số liệu tất định lấy từ Google Sheet công khai (như trang Gantt) qua ReportCore.computeReport;
+ * phần nhận định bằng lời là các ô vàng (contenteditable) người lập điền, tự lưu localStorage theo kỳ.
+ */
+(function () {
+  'use strict';
+  const Core = window.GanttCore;
+  const Xlsx = window.GanttXlsx;
+  const RC = window.ReportCore;
+  const $ = function (id) { return document.getElementById(id); };
+  const esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+
+  const params = new URLSearchParams(location.search || '');
+  const sheetId = (params.get('sheet') || '').trim();
+  const isLocal = !sheetId;
+  const STORE = 'scp-report:';
+
+  let data = null;
+  let model = null;
+
+  // ───────── nạp dữ liệu (cùng nguồn với Gantt/Dashboard) ─────────
+  function csvUrl(tab) {
+    if (isLocal) return '../dashboard/data/' + tab + '.csv?v=' + Date.now();
+    return 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(sheetId) +
+      '/gviz/tq?tqx=out:csv&sheet=' + encodeURIComponent(tab) + '&t=' + Date.now();
+  }
+  async function fetchTab(tab) {
+    const res = await fetch(csvUrl(tab), { cache: 'no-store' });
+    if (!res.ok) throw new Error(tab + ': HTTP ' + res.status);
+    return res.text();
+  }
+  async function load() {
+    setSrc('', 'Đang tải ' + (isLocal ? 'dữ liệu cục bộ' : 'Google Sheet') + '…');
+    try {
+      const got = await Promise.all([
+        fetchTab('P_TongQuan'), fetchTab('P_Gantt_Database'), fetchTab('P_Weekly_Meetings'),
+        fetchTab('P_Prioritized_Blocks_Ref').catch(function () { return ''; }), fetchTab('P_Config_Metadata'),
+      ]);
+      const imported = Xlsx.importPublicSheetCsvs(
+        { tongQuanCsv: got[0], ganttCsv: got[1], meetingsCsv: got[2], blocksCsv: got[3], configCsv: got[4] },
+        Core, { allowEmpty: true }
+      );
+      data = { items: imported.items, meetings: imported.meetings || [], config: imported.config, holidays: imported.holidays || [] };
+      Core.recomputeScheduleAndValidate(data);
+      setSrc('ok', (isLocal ? 'Dữ liệu cục bộ' : 'Google Sheet') + ' · ' + (imported.updatedAt || 'đã tải') + ' · ' + data.items.length + ' dòng');
+      render();
+    } catch (err) {
+      setSrc('err', 'Không tải được dữ liệu: ' + (err && err.message ? err.message : err));
+      $('p1').innerHTML = '<p style="padding:30px">Không tải được dữ liệu War Room. Mở trang từ Dashboard (có tham số <code>?sheet=</code>) và kiểm tra chia sẻ Google Sheet công khai.</p>';
+    }
+  }
+  function setSrc(cls, text) {
+    $('srcState').className = 'src ' + cls;
+    $('srcText').textContent = text;
+  }
+
+  // ───────── ô nhận định ─────────
+  function storeKey(key) { return STORE + (model ? model.period.end : '') + ':' + key; }
+  function ph(key, hint, tag, inline) {
+    let v = '';
+    try { v = localStorage.getItem(storeKey(key)) || ''; } catch (e) { /* bỏ qua */ }
+    const t = tag || 'div';
+    return '<' + t + ' class="ph' + (inline ? ' inline' : '') + (v ? ' filled' : '') + '" contenteditable="true" data-key="' + esc(key) +
+      '" data-hint="' + esc(hint) + '">' + v + '</' + t + '>';
+  }
+  function cleanHtml(html) {
+    // chỉ giữ chữ + định dạng đậm/nghiêng/xuống dòng
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    box.querySelectorAll('*').forEach(function (n) {
+      if (!/^(B|STRONG|I|EM|BR|U)$/.test(n.tagName)) n.replaceWith.apply(n, Array.from(n.childNodes));
+      else Array.from(n.attributes).forEach(function (a) { n.removeAttribute(a.name); });
+    });
+    const out = box.innerHTML.trim();
+    return /^(<br\s*\/?>|\s|&nbsp;)*$/i.test(out) ? '' : out;
+  }
+  function bindPh() {
+    document.querySelectorAll('.ph').forEach(function (el) {
+      el.addEventListener('input', function () {
+        const v = cleanHtml(el.innerHTML);
+        try { v ? localStorage.setItem(storeKey(el.dataset.key), v) : localStorage.removeItem(storeKey(el.dataset.key)); } catch (e) { /* bỏ qua */ }
+        el.classList.toggle('filled', !!v);
+        countPh();
+      });
+      el.addEventListener('blur', function () {
+        const v = cleanHtml(el.innerHTML);
+        if (!v) el.innerHTML = '';
+      });
+      el.addEventListener('paste', function (e) {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData('text/plain');
+        document.execCommand('insertText', false, text);
+      });
+    });
+    countPh();
+  }
+  function countPh() {
+    const all = document.querySelectorAll('.ph');
+    const left = Array.from(all).filter(function (x) { return !x.classList.contains('filled'); }).length;
+    const el = $('phCount');
+    el.textContent = left ? ('Còn ' + left + '/' + all.length + ' ô nhận định chưa điền') : 'Đã điền đủ nhận định';
+    el.classList.toggle('ok', !left);
+  }
+
+  // ───────── dựng báo cáo ─────────
+  function pbar(p) {
+    return '<div class="pbar"><div class="pbar-t"><div class="pbar-f" style="width:' + p + '%"></div></div><b>' + p + '%</b></div>';
+  }
+  function ragBadge(r) {
+    return '<span class="rag rag-' + r.code + '" title="Kỳ vọng theo thời gian: ' + r.expected + '%"><i></i>' + esc(r.label) + '</span>';
+  }
+  function kiList(rows) {
+    return '<ul class="ki">' + rows.map(function (r) {
+      return '<li class="' + (r.strong ? 'tot ' : '') + (r.flag ? 'flag' : '') + '">' + esc(r.label) + ' <b>' + esc(r.value) + '</b></li>';
+    }).join('') + '</ul>';
+  }
+
+  function renderP1(m) {
+    const per = m.period;
+    let h = '<header id="hdr"><div>' +
+      '<span class="pill">Báo cáo định kỳ Dự án Sun Construction Platform (SCP) · Kỳ ' + esc(per.startLabel) + ' – ' + esc(per.endLabel) + ' (Tuần ' + per.week + ')</span>' +
+      '<h1>Báo cáo Tổng quan Tiến độ Dự án SCP</h1>' +
+      '<h2>Kính gửi Ban Chỉ đạo Dự án SCP · <i>Số liệu chốt đến ' + esc(per.endLabel) + '</i></h2>' +
+      '</div><p class="meta">Đơn vị lập: <b>Tiểu ban Thư ký Dự án SCP</b></p></header>';
+
+    h += '<div class="kpis">' + m.kpis.map(function (k) {
+      if (k.kind === 'flags') {
+        return '<div class="kpi amber"><div class="kl">' + esc(k.title) + '</div><div class="kv">' + esc(k.value) + '</div>' + kiList(k.rows) + '</div>';
+      }
+      return '<div class="kpi" style="--kc:' + esc(k.color || '#0B4AA2') + '"><div class="kl">' + esc(k.title) + '</div>' +
+        '<div class="kv">' + esc(k.value) + (k.sub ? ' <span style="font-size:16px;font-weight:600;color:var(--mute)">(' + esc(k.sub) + ')</span>' : '') + '</div>' +
+        kiList(k.rows) + '</div>';
+    }).join('') + '</div>';
+
+    h += '<div class="phd">Mức độ sẵn sàng các hạng mục báo cáo Ban Chỉ đạo <small>Mốc bàn giao ' + esc(m.bcd.deadline) + '</small></div>' +
+      '<table class="bcd-tbl"><thead><tr><th style="width:43%">Hạng mục bàn giao ' + esc(m.bcd.deadline) + '</th><th style="width:20%">Tiểu ban chủ trì</th>' +
+      '<th style="width:15%">Mốc trung gian</th><th style="width:12%">Tiến độ</th><th style="width:10%">Trạng thái</th></tr></thead><tbody>' +
+      m.bcd.rows.map(function (r) {
+        const chips = r.chips && r.parts.length
+          ? '<span class="subi">' + r.parts.map(function (p) {
+            return '<span class="' + (p.pct === 0 ? 'z' : '') + '">' + esc(p.label.replace(/^Thư viện\s+/i, '')) + ' <b>' + p.pct + '%</b></span>';
+          }).join('') + '</span>'
+          : '';
+        const flag = r.flaggedCount ? '<span class="nobao">' + esc(r.flaggedTb.join(', ')) + ' chưa nhận TT</span>' : '';
+        return '<tr><td><b class="hm">' + r.n + '. ' + esc(r.label) + '</b>' + chips + flag +
+          '<span class="sub">' + ph('bcd-' + r.n, 'Nhận định ngắn: kết quả / vướng mắc chính', 'span', true) + '</span>' + '</td>' +
+          '<td>' + esc(r.lead || '—') + '</td>' +
+          '<td>' + (r.next ? esc(r.next.name) + ' <b>' + esc(r.next.date) + '</b>' : 'Bàn giao <b>' + esc(r.end) + '</b>') + '</td>' +
+          '<td>' + pbar(r.pct) + '</td><td>' + ragBadge(r.rag) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+
+    const tl = m.gantt.timeline;
+    h += '<div class="phd">Lộ trình triển khai các hạng mục chính <small>' + esc(tl.start) + ' – ' + esc(tl.end) + ' (vạch đỏ: chốt kỳ ' + esc(per.endLabel.slice(0, 5)) + ')</small></div>' +
+      '<div class="card"><div class="eg" id="eg"></div></div>';
+    h += '<div class="pf"><span><b>Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP</b> · Kỳ ' + esc(per.startLabel) + ' – ' + esc(per.endLabel) +
+      ' · Số liệu tự động từ War Room SCP</span><span>Trang 1/2</span></div>';
+    $('p1').innerHTML = h;
+    renderGantt(m);
+  }
+
+  function renderGantt(m) {
+    const tl = m.gantt.timeline;
+    const N = tl.days;
+    const P = function (d) { return (d / N * 100).toFixed(3) + '%'; };
+    const dayOf = function (ms) { return Math.round((ms - tl.startMs) / 86400000); };
+    let acc = 0;
+    const mgl = tl.months.slice(1).map(function (mo) { return '<div class="mgl" style="left:' + P(mo.startDay) + '"></div>'; }).join('');
+    const today = mgl + '<div class="today" style="left:' + P(tl.cutDay + 0.5) + '"></div>';
+    const cols = tl.months.map(function (mo) { return mo.days + 'fr'; }).join(' ');
+    let h = '<div class="h">Hạng mục trọng tâm</div><div class="h">Tiểu ban chủ trì</div><div class="h c">Thời gian</div>' +
+      '<div class="h tm" style="grid-template-columns:' + cols + '">' + tl.months.map(function (mo) { acc += mo.days; return '<span class="mo">' + esc(mo.label) + '</span>'; }).join('') +
+      '<span class="tf" style="left:' + P(tl.cutDay + 0.5) + '">' + esc(m.period.endLabel.slice(0, 5)) + '</span></div>';
+    const ms = m.gantt.milestones;
+    const first = ms[0];
+    const last = ms[ms.length - 1];
+    h += '<div class="nm" style="color:var(--sh)">◆ Mốc triển khai chính</div><div class="pic">Ban Chỉ đạo &amp; BQL Dự án</div>' +
+      '<div class="dt">' + (first ? esc(first.date) + ' – ' + esc(last.date) : '—') + '</div>' +
+      '<div class="tr" style="min-height:52px">' + today + ms.map(function (x, i) {
+        const d = dayOf(x.ms);
+        const pos = (i % 2 ? 'dn' : 'up') + (d > N - 12 ? ' lf' : '');
+        return '<div class="ms go" style="left:' + P(d + 0.5) + '"></div><div class="msl ' + pos + '" style="left:' + P(d + 0.5) + '">' + esc(x.label) + '</div>';
+      }).join('') + '</div>';
+    m.gantt.rows.forEach(function (r) {
+      const s = dayOf(r.startMs);
+      const end = Math.min(dayOf(r.endMs) + 1, N);
+      const lbl = end > N - 12
+        ? '<span class="pl" style="right:calc(100% - ' + P(end) + ' + 6px)">' + r.pct + '%</span>'
+        : '<span class="pl" style="left:calc(' + P(end) + ' + 6px)">' + r.pct + '%</span>';
+      h += '<div class="nm"><span>' + esc(r.label) + (r.flaggedCount ? ' <span class="nobao">' + esc(r.flaggedTb.join(', ')) + ' chưa nhận TT</span>' : '') + '</span></div>' +
+        '<div class="pic">' + esc(r.lead || '—') + '</div><div class="dt">' + esc(r.start) + ' – ' + esc(r.end) + '</div>' +
+        '<div class="tr" style="--cc:' + esc(r.color || '#0B4AA2') + '">' + today + '<div class="pb" style="left:' + P(s) + ';width:' + P(Math.max(0.6, end - s)) + ';--p:' + r.pct + '%"><i></i></div>' + lbl + '</div>';
+    });
+    $('eg').innerHTML = h;
+  }
+
+  function renderP2(m) {
+    const per = m.period;
+    let h = '<div class="phd" style="margin-top:0">Kết quả trong kỳ báo cáo &amp; Trọng tâm triển khai kỳ tới</div><div class="two-col">';
+    h += '<div class="box"><div class="box-hd" style="--bc:var(--sh)">Kết quả trong kỳ báo cáo <small>' + esc(per.startLabel) + ' – ' + esc(per.endLabel) + '</small></div><div class="box-bd"><ul class="hl-list">' +
+      (m.results.length ? m.results.map(function (r) {
+        const facts = (r.done ? 'Xong ' + r.done + '/' + r.active + ' đầu việc trong kỳ' : r.active + ' đầu việc đang chạy') + ' · tiến độ ' + r.pct + '%' + (r.lead ? ' · ' + r.lead : '');
+        return '<li><span class="hl-tag' + (r.tag === 'Hoàn thành' ? ' go' : '') + '">' + esc(r.tag) + '</span><div><b>' + esc(r.name) + ':</b> <span class="auto-note">' + esc(facts) + '.</span> ' +
+          ph('res-' + r.wbs, 'Kết quả nổi bật trong kỳ', 'span', true) + '</div></li>';
+      }).join('') : '<li class="empty-li">Không có đầu việc nào chạy trong kỳ.</li>') +
+      '<li><span class="hl-tag">Khác</span><div>' + ph('res-extra', 'Bổ sung kết quả khác ngoài War Room (nếu có)') + '</div></li>' +
+      '</ul></div></div>';
+    h += '<div class="box"><div class="box-hd" style="--bc:var(--navy)">Trọng tâm triển khai kỳ tới <small>đến ' + esc(per.nextEndLabel) + '</small></div><div class="box-bd"><ul class="hl-list">' +
+      (m.next.length ? m.next.map(function (x) {
+        const body = x.gate ? '<b>' + esc(x.title) + '</b>' : '<b>' + esc(x.title) + ':</b> ' + esc(x.texts.join('; ')) + (x.lead ? ' <span class="auto-note">(' + esc(x.lead) + ')</span>' : '');
+        return '<li><span class="hl-tag' + (x.gate ? ' go' : '') + '">' + esc(x.date) + '</span><div>' + body + '</div></li>';
+      }).join('') : '<li class="empty-li">Không có đầu việc đến hạn trong kỳ tới.</li>') +
+      '<li><span class="hl-tag">Khác</span><div>' + ph('next-extra', 'Trọng tâm / chỉ đạo khác cho kỳ tới') + '</div></li>' +
+      '</ul></div></div></div>';
+
+    // Tình hình cập nhật của các Tiểu ban (cột Báo cáo tuần)
+    h += '<div class="phd">Tình hình cập nhật thông tin của các Tiểu ban <small>Tuần ' + per.week + ' · theo cột Báo cáo tuần</small></div><div class="tbs">' +
+      m.tieuBan.map(function (t) {
+        const cls = t.status === 'r' ? 'r' : (t.status === 'g' ? '' : 'a');
+        const st = t.status === 'r' ? 'r' : (t.status === 'g' ? 'g' : 'a');
+        const facts = t.taskCount + ' đầu việc · ' + t.pct + '% · ' + t.done + ' xong' +
+          (t.flagged ? ' · <b>' + t.flagged + ' gắn cờ</b> → TB Thanh tra, tuân thủ' : '');
+        return '<div class="tb ' + cls + '"><h4>' + esc(t.short) + ' <span class="st ' + st + '">' + esc(t.statusLabel) + '</span></h4><p>' + facts + '. ' +
+          ph('tb-' + (t.ma || t.short), 'Ghi chú tuần', 'span', true) + '</p></div>';
+      }).join('') + '</div>';
+
+    // Nội dung cần lưu ý: thẻ tự động + thẻ nhận định
+    const cards = [];
+    if (m.flaggedUnits.length) {
+      cards.push({
+        cls: 'red', rag: 'r',
+        title: m.flaggedUnits.length + ' Tiểu ban chưa gửi thông tin báo cáo tuần ' + per.week + ': ' + m.flaggedUnits.map(function (t) { return t.short.replace(/^TB /, ''); }).join(', '),
+        body: '<p><b>' + m.totals.flagged + ' đầu việc</b> đang gắn cờ "' + esc(RC.BAO_CAO_CHUA) + '" (' +
+          m.flaggedUnits.map(function (t) { return esc(t.short) + ': ' + t.flagged; }).join(' · ') + ').</p>' + ph('risk-flag-impact', 'Ảnh hưởng tới mốc / đường găng (nhận định)'),
+        lb: 'Biện pháp kiểm soát',
+        measures: '<ul><li><b>Gửi danh sách</b> đơn vị "' + esc(RC.BAO_CAO_CHUA) + '" ở cột Báo cáo tuần cho <b>Tiểu ban Thanh tra, tuân thủ</b> để ghi nhận và xử lý.</li>' +
+          '<li><b>War Room gắn cờ</b> "' + esc(RC.BAO_CAO_CHUA) + '"; cờ tự gỡ khi Tiểu ban gửi phiếu cập nhật.</li></ul>',
+      });
+    }
+    if (m.overdue.length) {
+      const crit = m.overdue.filter(function (x) { return x.critical; }).length;
+      cards.push({
+        cls: '', rag: 'a',
+        title: m.overdue.length + ' đầu việc đã đến hạn nhưng chưa hoàn thành' + (crit ? ' (' + crit + ' thuộc đường găng)' : ''),
+        body: '<ul>' + m.overdue.slice(0, 3).map(function (x) {
+          return '<li>' + esc(x.wbs) + ' ' + esc(x.name) + ' · hạn ' + esc(x.end) + ' · ' + x.pct + '%' + (x.lead ? ' · ' + esc(x.lead) : '') + '</li>';
+        }).join('') + (m.overdue.length > 3 ? '<li>… và ' + (m.overdue.length - 3) + ' đầu việc khác</li>' : '') + '</ul>',
+        lb: 'Biện pháp kiểm soát',
+        measures: ph('risk-overdue-measure', 'Biện pháp: đôn đốc, điều chỉnh kế hoạch, hỗ trợ…'),
+      });
+    }
+    let k = 1;
+    while (cards.length < 3) {
+      cards.push({
+        cls: '', rag: 'a', titlePh: ph('risk-' + k + '-title', 'Nội dung cần lưu ý (nhận định)', 'span'),
+        body: ph('risk-' + k + '-body', 'Mô tả, tác động tới mốc'),
+        lb: 'Giải pháp / Biện pháp kiểm soát',
+        measures: ph('risk-' + k + '-measure', 'Giải pháp, đơn vị thực hiện, thời hạn'),
+      });
+      k += 1;
+    }
+    h += '<div class="phd">Nội dung cần lưu ý và biện pháp kiểm soát</div><div class="risks">' + cards.map(function (c, i) {
+      return '<div class="risk-card ' + c.cls + '"><div class="risk-n">' + (i + 1) + '</div><div class="risk-l"><span class="rag rag-' + c.rag + '"><i></i>Nội dung cần lưu ý</span>' +
+        '<h3>' + (c.titlePh || esc(c.title)) + '</h3>' + c.body + '</div><div class="risk-r"><span class="lb">' + esc(c.lb) + '</span>' + c.measures + '</div></div>';
+    }).join('') + '</div>';
+    h += '<div class="pf"><span><b>Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP</b> · Kết quả &amp; Nội dung cần lưu ý · Kỳ ' + esc(per.startLabel) + ' – ' + esc(per.endLabel) + '</span><span>Trang 2/2</span></div>';
+    $('p2').innerHTML = h;
+  }
+
+  function render() {
+    if (!data) return;
+    model = RC.computeReport(data, Core, { periodStart: $('inStart').value, periodEnd: $('inEnd').value, today: $('inToday').value });
+    $('pbSub').textContent = 'Kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ' · Tuần ' + model.period.week;
+    document.title = 'Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP (Kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ')';
+    renderP1(model);
+    renderP2(model);
+    bindPh();
+    if (document.body.classList.contains('free-edit')) setFreeEdit(true);
+  }
+
+  // ───────── sửa tự do, tải HTML, in ─────────
+  function setFreeEdit(on) {
+    document.body.classList.toggle('free-edit', on);
+    document.querySelectorAll('.w .nm, .w .pic, .w td, .w h1, .w h2, .w .pill, .w .meta, .w .kv, .w .ki li, .w .hl-list li > div, .w .tb p, .w .risk-card h3, .w .risk-card p, .w .risk-card li')
+      .forEach(function (el) { if (!el.closest('.ph') && !el.querySelector('.ph')) el.setAttribute('contenteditable', on ? 'true' : 'false'); });
+    $('btnFreeEdit').classList.toggle('on', on);
+  }
+  async function saveHtml() {
+    let css = '';
+    try { css = await (await fetch('report.css')).text(); } catch (e) { /* bỏ qua */ }
+    const doc = document.documentElement.cloneNode(true);
+    doc.querySelectorAll('script, #gen-bar, link[rel=stylesheet][href="report.css"], #btnSaveHtml').forEach(function (n) { n.remove(); });
+    doc.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable'); });
+    doc.querySelectorAll('.ph').forEach(function (n) { if (!n.textContent.trim()) n.remove(); else n.classList.add('filled'); });
+    doc.querySelector('body').classList.remove('has-gen', 'free-edit', 'slide-mode');
+    const st = document.createElement('style');
+    st.textContent = css;
+    doc.querySelector('head').appendChild(st);
+    const sc = document.createElement('script');
+    sc.textContent = '(' + initNav.toString() + ')();';
+    doc.querySelector('body').appendChild(sc);
+    const html = '<!DOCTYPE html>\n' + doc.outerHTML;
+    const name = 'bao-cao-BCD-' + model.period.end.replace(/-/g, '') + '-tuan' + model.period.week + '.html';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // Điều hướng trình chiếu (cũng nhúng vào bản HTML tải về)
+  function initNav() {
+    const slides = Array.from(document.querySelectorAll('section.pg'));
+    const tabs = Array.from(document.querySelectorAll('#pres-bar .pb-tab'));
+    const btnMode = document.getElementById('btnMode');
+    const btnPrev = document.getElementById('btnPrev');
+    const btnNext = document.getElementById('btnNext');
+    const btnPrint = document.getElementById('btnPrint');
+    let cur = 0;
+    let slide = false;
+    function ui() {
+      tabs.forEach(function (t, i) { t.classList.toggle('on', i === cur); });
+      slides.forEach(function (s, i) { s.classList.toggle('active-slide', i === cur); });
+      if (btnPrev) btnPrev.disabled = cur <= 0;
+      if (btnNext) btnNext.disabled = cur >= slides.length - 1;
+    }
+    function go(i) {
+      cur = Math.max(0, Math.min(slides.length - 1, i));
+      ui();
+      if (slide) window.scrollTo({ top: 0, behavior: 'smooth' });
+      else window.scrollTo({ top: slides[cur].getBoundingClientRect().top + window.scrollY - 120, behavior: 'smooth' });
+    }
+    tabs.forEach(function (t) { t.addEventListener('click', function () { go(Number(t.dataset.slide)); }); });
+    if (btnPrev) btnPrev.addEventListener('click', function () { go(cur - 1); });
+    if (btnNext) btnNext.addEventListener('click', function () { go(cur + 1); });
+    if (btnPrint) btnPrint.addEventListener('click', function () { window.print(); });
+    if (btnMode) btnMode.addEventListener('click', function () {
+      slide = !slide;
+      document.body.classList.toggle('slide-mode', slide);
+      btnMode.classList.toggle('on', slide);
+      btnMode.querySelector('span').textContent = slide ? 'Xem cuộn' : 'Chế độ Slide';
+      ui();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (!slide || (e.target && e.target.isContentEditable)) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(cur + 1); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(cur - 1); }
+    });
+    ui();
+  }
+
+  function boot() {
+    const todayIso = RC.utcToIso(Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()));
+    const p = RC.defaultPeriod(params.get('today') || todayIso);
+    $('inToday').value = params.get('today') || todayIso;
+    $('inStart').value = params.get('from') || p.start;
+    $('inEnd').value = params.get('to') || p.end;
+    ['inStart', 'inEnd', 'inToday'].forEach(function (id) { $(id).addEventListener('change', render); });
+    $('btnFreeEdit').addEventListener('click', function () { setFreeEdit(!document.body.classList.contains('free-edit')); });
+    $('btnClearNotes').addEventListener('click', function () {
+      if (!model || !confirm('Xóa toàn bộ nhận định đã điền cho kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ' trên máy này?')) return;
+      const pre = STORE + model.period.end + ':';
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf(pre) === 0) localStorage.removeItem(k); });
+      render();
+    });
+    $('btnSaveHtml').addEventListener('click', function () { if (model) saveHtml(); });
+    initNav();
+    load();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();

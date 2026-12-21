@@ -157,6 +157,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     <div class="brand"><img src="assets/sungroup.png" alt="Sun Group"><span class="sep"></span><div><div class="t1">Sun Construction Platform</div><div class="t2">War room dự án SCP</div></div></div>
     <div class="hero-actions">
       <a class="hero-link" id="ganttLink" href="../gantt/">Biểu đồ Gantt ›</a>
+      <a class="hero-link" id="reportLink" href="../report/">Báo cáo BCĐ ›</a>
       <div class="live" id="live"><i></i><span id="upd">Đang tải dữ liệu…</span></div>
     </div>
   </div>
@@ -252,6 +253,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     if (SHEET_ID) $('ganttLink').setAttribute('href', '../gantt/?sheet=' + encodeURIComponent(SHEET_ID));
     else if (LOCAL) $('ganttLink').setAttribute('href', '../gantt/?src=local');
   }
+  if ($('reportLink') && SHEET_ID) $('reportLink').setAttribute('href', '../report/?sheet=' + encodeURIComponent(SHEET_ID));
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function parseCSV(t) {

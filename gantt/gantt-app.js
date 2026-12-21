@@ -32,6 +32,9 @@
     const sheetId = isStandalone ? '' : (params.get('sheet') || '').trim();
     const isLocalCsv = !isStandalone && !sheetId && params.get('src') === 'local';
 
+    const reportLink = document.getElementById('reportLink');
+    if (reportLink && sheetId) reportLink.setAttribute('href', '../report/?sheet=' + encodeURIComponent(sheetId));
+    if (reportLink && isStandalone) reportLink.style.display = 'none';
     const homeLink = document.getElementById('homeLink');
     if (homeLink) {
       if (sheetId) {
