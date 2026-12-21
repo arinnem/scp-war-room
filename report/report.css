@@ -531,6 +531,14 @@ h2 i { font-style: normal; color: var(--blue); }
 #gen-bar .src.err i { background: var(--red); }
 #gen-bar .ph-count { font-weight: 700; color: var(--amber); }
 #gen-bar .ph-count.ok { color: var(--green); }
+#gen-bar .upd-state { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: #FFF1D6; color: #8A5300; font-weight: 700; font-size: 12px; }
+#gen-bar .upd-state[hidden] { display: none; }
+#gen-bar .upd-state button { border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 800; padding: 0 6px; }
+.tpl-toast { position: fixed; right: 18px; bottom: 18px; z-index: 200; max-width: 460px; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--green); border-radius: 10px; box-shadow: 0 10px 30px rgba(11,58,130,.18); padding: 12px 34px 12px 14px; font: 500 13px/1.45 var(--f); color: var(--ink); }
+.tpl-toast.err { border-left-color: var(--red); }
+.tpl-toast ul { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; color: #8A5300; }
+.tpl-toast button { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; font-size: 16px; cursor: pointer; color: var(--mute); }
+@media print { .tpl-toast { display: none !important; } }
 body.has-gen { padding-top: 112px; }
 body.has-gen.slide-mode { padding-top: 108px; }
 

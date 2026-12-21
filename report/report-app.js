@@ -8,6 +8,7 @@
   const Core = window.GanttCore;
   const Xlsx = window.GanttXlsx;
   const RC = window.ReportCore;
+  const RX = window.ReportXlsx;
   const $ = function (id) { return document.getElementById(id); };
   const esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -20,8 +21,10 @@
   const isLocal = !sheetId;
   const STORE = 'scp-report:';
 
-  let data = null;
+  let data = null; // số liệu War Room gốc (đã recompute)
   let model = null;
+  let srcLabel = '';
+  let updCount = 0;
 
   // ───────── nạp dữ liệu (cùng nguồn với Gantt/Dashboard) ─────────
   function csvUrl(tab) {
@@ -47,7 +50,8 @@
       );
       data = { items: imported.items, meetings: imported.meetings || [], config: imported.config, holidays: imported.holidays || [] };
       Core.recomputeScheduleAndValidate(data);
-      setSrc('ok', (isLocal ? 'Dữ liệu cục bộ' : 'Google Sheet') + ' · ' + (imported.updatedAt || 'đã tải') + ' · ' + data.items.length + ' dòng');
+      srcLabel = (isLocal ? 'Dữ liệu cục bộ' : 'Google Sheet') + ' · ' + (imported.updatedAt || 'đã tải') + ' · ' + data.items.length + ' dòng';
+      setSrc('ok', srcLabel);
       render();
     } catch (err) {
       setSrc('err', 'Không tải được dữ liệu: ' + (err && err.message ? err.message : err));
@@ -158,7 +162,7 @@
     h += '<div class="phd">Lộ trình triển khai các hạng mục chính <small>' + esc(tl.start) + ' – ' + esc(tl.end) + ' (vạch đỏ: chốt kỳ ' + esc(per.endLabel.slice(0, 5)) + ')</small></div>' +
       '<div class="card"><div class="eg" id="eg"></div></div>';
     h += '<div class="pf"><span><b>Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP</b> · Kỳ ' + esc(per.startLabel) + ' – ' + esc(per.endLabel) +
-      ' · Số liệu tự động từ War Room SCP</span><span>Trang 1/2</span></div>';
+      ' · Số liệu tự động từ War Room SCP' + (updCount ? ' (kèm ' + updCount + ' cập nhật đầu việc của Tiểu ban Thư ký)' : '') + '</span><span>Trang 1/2</span></div>';
     $('p1').innerHTML = h;
     renderGantt(m);
   }
@@ -301,9 +305,94 @@
     });
   }
 
+  // ───────── cập nhật đầu việc từ mẫu Excel (chỉ áp vào báo cáo, không ghi về War Room) ─────────
+  function updKey() { return STORE + $('inEnd').value + ':__task_upd'; }
+  function readJson(key) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+  }
+  function writeJson(key, val) {
+    try { val == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* bỏ qua */ }
+  }
+  function reportData() {
+    const upd = readJson(updKey());
+    updCount = 0;
+    if (!upd || !Object.keys(upd).length) return data;
+    const built = RX.buildReportData(data, upd, Core);
+    updCount = built.applied;
+    return built.data;
+  }
+  function showUpdState() {
+    $('updState').hidden = !updCount;
+    $('updText').textContent = 'Đang áp ' + updCount + ' cập nhật đầu việc từ Excel';
+  }
+  function toast(html, isErr) {
+    const old = document.querySelector('.tpl-toast');
+    if (old) old.remove();
+    const el = document.createElement('div');
+    el.className = 'tpl-toast' + (isErr ? ' err' : '');
+    el.innerHTML = html + '<button type="button" aria-label="Đóng">×</button>';
+    el.querySelector('button').addEventListener('click', function () { el.remove(); });
+    document.body.appendChild(el);
+    if (!isErr) setTimeout(function () { if (el.isConnected && !el.querySelector('ul')) el.remove(); }, 8000);
+  }
+  function periodNotes() {
+    const pre = STORE + model.period.end + ':';
+    const notes = {};
+    Object.keys(localStorage).forEach(function (k) {
+      if (k.indexOf(pre) === 0 && k.slice(pre.length).indexOf('__') !== 0) notes[k.slice(pre.length)] = localStorage.getItem(k);
+    });
+    return notes;
+  }
+  async function exportTemplate() {
+    if (!model) return;
+    const now = new Date();
+    const state = {
+      notes: periodNotes(),
+      selection: readJson(selKey(model)),
+      taskUpdates: readJson(updKey()) || {},
+      source: srcLabel,
+      exportedAt: now.toLocaleString('vi-VN'),
+    };
+    const buf = await RX.buildTemplateBuffer(model, data, Core, Xlsx, state);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = 'mau-nhap-lieu-BCD-' + model.period.end.replace(/-/g, '') + '-tuan' + model.period.week + '.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  async function importTemplate(file) {
+    let got;
+    try {
+      got = await RX.parseTemplateBuffer(await file.arrayBuffer(), Xlsx);
+    } catch (err) {
+      toast('<b>Không nạp được file.</b> ' + esc(err && err.message ? err.message : err), true);
+      return;
+    }
+    const moved = got.period.end !== $('inEnd').value;
+    if (got.period.start) $('inStart').value = got.period.start;
+    $('inEnd').value = got.period.end;
+    if (got.period.today) $('inToday').value = got.period.today;
+    const pre = STORE + got.period.end + ':';
+    Object.keys(got.notes).forEach(function (k) {
+      try { got.notes[k] ? localStorage.setItem(pre + k, got.notes[k]) : localStorage.removeItem(pre + k); } catch (e) { /* bỏ qua */ }
+    });
+    writeJson(pre + '__risk_sel', got.selection);
+    writeJson(pre + '__task_upd', Object.keys(got.taskUpdates).length ? got.taskUpdates : null);
+    render();
+    const missing = Object.keys(got.taskUpdates).filter(function (w) { return !data.items.some(function (it) { return String(it.wbs) === w; }); });
+    const warns = got.warnings.concat(missing.map(function (w) { return 'WBS ' + w + ' không có trong War Room, bỏ qua.'; }));
+    toast('<b>Đã nạp mẫu Excel</b> kỳ ' + esc(model.period.startLabel) + ' – ' + esc(model.period.endLabel) + ': ' + got.counts.notes + ' nhận định, ' +
+      updCount + ' cập nhật đầu việc' + (got.selection ? ', chọn ' + got.selection.length + ' nội dung cần lưu ý' : '') + '.' +
+      (moved ? ' Đã chuyển sang kỳ của file.' : '') +
+      (warns.length ? '<ul>' + warns.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>' : ''));
+  }
+
   function render() {
     if (!data) return;
-    model = RC.computeReport(data, Core, { periodStart: $('inStart').value, periodEnd: $('inEnd').value, today: $('inToday').value });
+    const rd = reportData();
+    showUpdState();
+    model = RC.computeReport(rd, Core, { periodStart: $('inStart').value, periodEnd: $('inEnd').value, today: $('inToday').value });
     $('pbSub').textContent = 'Kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ' · Tuần ' + model.period.week;
     document.title = 'Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP (Kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ')';
     renderP1(model);
@@ -324,7 +413,7 @@
     let css = '';
     try { css = await (await fetch('report.css')).text(); } catch (e) { /* bỏ qua */ }
     const doc = document.documentElement.cloneNode(true);
-    doc.querySelectorAll('script, #gen-bar, link[rel=stylesheet][href="report.css"], #btnSaveHtml').forEach(function (n) { n.remove(); });
+    doc.querySelectorAll('script, #gen-bar, .tpl-toast, link[rel=stylesheet][href="report.css"], #btnSaveHtml').forEach(function (n) { n.remove(); });
     doc.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable'); });
     doc.querySelectorAll('.ph').forEach(function (n) { if (!n.textContent.trim()) n.remove(); else n.classList.add('filled'); });
     doc.querySelector('body').classList.remove('has-gen', 'free-edit', 'slide-mode');
@@ -396,10 +485,20 @@
     $('btnClearNotes').addEventListener('click', function () {
       if (!model || !confirm('Xóa toàn bộ nhận định đã điền cho kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ' trên máy này?')) return;
       const pre = STORE + model.period.end + ':';
-      Object.keys(localStorage).forEach(function (k) { if (k.indexOf(pre) === 0) localStorage.removeItem(k); });
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf(pre) === 0 && k !== pre + '__task_upd') localStorage.removeItem(k); });
       render();
     });
     $('btnSaveHtml').addEventListener('click', function () { if (model) saveHtml(); });
+    $('btnExportTpl').addEventListener('click', function () {
+      exportTemplate().catch(function (err) { toast('<b>Không xuất được mẫu Excel.</b> ' + esc(err && err.message ? err.message : err), true); });
+    });
+    $('btnImportTpl').addEventListener('click', function () { $('tplFile').value = ''; $('tplFile').click(); });
+    $('tplFile').addEventListener('change', function () { if ($('tplFile').files[0]) importTemplate($('tplFile').files[0]); });
+    $('btnClearUpd').addEventListener('click', function () {
+      if (!confirm('Bỏ các cập nhật đầu việc từ Excel của kỳ này và quay về số liệu War Room?')) return;
+      writeJson(updKey(), null);
+      render();
+    });
     document.addEventListener('click', function (e) {
       const pop = $('rulesPop');
       if (pop && pop.open && !pop.contains(e.target)) pop.open = false;

@@ -385,7 +385,7 @@
       const e = dateMs(x.effEnd);
       if ((x.effPct || 0) < 100 && e > pEnd && e <= nextEnd) {
         const parent = byWbs.get(String(x.parent || ''));
-        nextList.push({ ms: e, date: ddmm(e), title: parent && parent.type !== 'phase' ? parent.name : x.name, text: x.name, lead: shortTb(x.pic), kind: 'task' });
+        nextList.push({ ms: e, date: ddmm(e), title: parent && parent.type !== 'phase' ? parent.name : x.name, text: x.name, lead: shortTb(x.pic), kind: 'task', wbs: x.wbs });
       }
     });
     meetings.forEach(function (m) {
@@ -396,8 +396,8 @@
     const nextGroups = [];
     nextList.sort(function (a, b) { return a.ms - b.ms; }).forEach(function (x) {
       const g = nextGroups.find(function (y) { return y.date === x.date && y.title === x.title; });
-      if (g) { if (g.texts.indexOf(x.text) < 0) g.texts.push(x.text); }
-      else nextGroups.push({ ms: x.ms, date: x.date, title: x.title, texts: [x.text], lead: x.lead, kind: x.kind });
+      if (g) { if (g.texts.indexOf(x.text) < 0) g.texts.push(x.text); if (x.wbs) g.wbs.push(x.wbs); }
+      else nextGroups.push({ ms: x.ms, date: x.date, title: x.title, texts: [x.text], lead: x.lead, kind: x.kind, wbs: x.wbs ? [x.wbs] : [] });
     });
     const gates = msMerged.filter(function (m) { return m.ms > pEnd; }).slice(0, 2).map(function (m) {
       return { ms: m.ms, date: m.date, title: 'Mốc ' + m.label.split(' · ').slice(1).join(' · '), texts: [], gate: true };
@@ -436,7 +436,7 @@
             .filter(function (x) { return x.g.pct < 100; }).sort(function (a, b) { return a.g.gap - b.g.gap; });
           findings.push({
             rule: rule.id, key: rule.id + ':' + ph.wbs,
-            count: 1,
+            count: 1, wbs: [ph.wbs].concat(kids.slice(0, 3).map(function (x) { return x.k.wbs; })),
             title: 'Nguy cơ trễ mốc ' + String(ph.period || ph.name) + ' (' + ddmm(g.endMs) + ')',
             facts: ['Tiến độ ' + g.pct + '%, kỳ vọng theo thời gian ' + g.expected + '%, còn ' + days + ' ngày.']
               .concat(lst(kids, 3, function (x) { return 'Thấp nhất: ' + x.k.name + ' · ' + x.g.pct + '% (kỳ vọng ' + x.g.expected + '%) · ' + shortTb(x.k.pic); })),
@@ -448,7 +448,7 @@
       if (rule.id === 'BAO_CAO' && flaggedUnits.length) {
         const critical = leaves.some(function (x) { return flaggedLeaf(x) && x.priority === 'Đường găng'; });
         f = {
-          count: flaggedTotal,
+          count: flaggedTotal, wbs: leaves.filter(flaggedLeaf).map(function (x) { return x.wbs; }),
           title: 'Chưa nhận được thông tin báo cáo tuần từ ' + flaggedUnits.length + ' Tiểu ban (' + flaggedTotal + ' đầu việc)',
           facts: lst(flaggedUnits, 4, function (t) { return t.short + ': ' + t.flagged + ' đầu việc (' + t.flaggedNames.slice(0, 2).join('; ') + (t.flaggedNames.length > 2 ? '…' : '') + ')'; }),
           score: 45 + 4 * flaggedTotal + 6 * flaggedUnits.length + (critical ? 15 : 0),
@@ -461,7 +461,7 @@
         if (od.length) {
           const crit = od.filter(function (x) { return x.critical; }).length;
           f = {
-            count: od.length,
+            count: od.length, wbs: od.map(function (x) { return x.wbs; }),
             title: od.length + ' đầu việc đã quá hạn nhưng chưa hoàn thành' + (crit ? ' (' + crit + ' thuộc đường găng)' : ''),
             facts: lst(od, 3, function (x) { return x.wbs + ' ' + x.name + ' · hạn ' + x.end + ' · ' + x.pct + '%' + (x.lead ? ' · ' + x.lead : ''); }),
             score: 35 + 5 * od.length + 15 * crit,
@@ -473,7 +473,7 @@
           .filter(function (o) { return o.g.pct < 100 && o.g.gap <= -P.lagPoints; }).sort(function (a, b) { return a.g.gap - b.g.gap; });
         if (slow.length) {
           f = {
-            count: slow.length,
+            count: slow.length, wbs: slow.map(function (o) { return o.x.wbs; }),
             title: slow.length + ' hạng mục chậm so với kế hoạch (thấp hơn kỳ vọng ≥ ' + P.lagPoints + ' điểm)',
             facts: lst(slow, 3, function (o) { return o.x.name + ': ' + o.g.pct + '% / kỳ vọng ' + o.g.expected + '% · ' + shortTb(o.x.pic); }),
             score: 30 + 6 * slow.length + Math.min(20, -slow[0].g.gap - P.lagPoints),
@@ -486,7 +486,7 @@
           .sort(function (a, b) { return a.g.endMs - b.g.endMs; });
         if (z.length) {
           f = {
-            count: z.length,
+            count: z.length, wbs: z.map(function (o) { return o.x.wbs; }),
             title: z.length + ' hạng mục vẫn 0% khi còn ≤ ' + P.windowDays + ' ngày đến hạn',
             facts: lst(z, 3, function (o) { return o.x.name + ' · hạn ' + ddmm(o.g.endMs) + ' · ' + shortTb(o.x.pic); }),
             score: 35 + 8 * z.length,
@@ -499,7 +499,7 @@
         });
         if (ns.length) {
           f = {
-            count: ns.length,
+            count: ns.length, wbs: ns.map(function (x) { return x.wbs; }),
             title: ns.length + ' đầu việc đã đến ngày bắt đầu nhưng chưa khởi động',
             facts: lst(ns, 3, function (x) { return x.wbs + ' ' + x.name + ' · bắt đầu ' + ddmm(dateMs(x.effStart)) + ' · ' + shortTb(x.pic); }),
             score: 20 + 3 * ns.length,
@@ -517,7 +517,7 @@
         });
         if (bl.length) {
           f = {
-            count: bl.length,
+            count: bl.length, wbs: bl.map(function (o) { return o.x.wbs; }),
             title: bl.length + ' đầu việc bị chặn bởi việc phụ thuộc chưa xong',
             facts: lst(bl, 3, function (o) { return o.x.wbs + ' ' + o.x.name + ' ← chờ ' + o.dep.wbs + ' ' + o.dep.name; }),
             score: 25 + 4 * bl.length,
@@ -528,7 +528,7 @@
         const pz = leaves.filter(function (x) { return x.effTrangThai === 'Tạm dừng'; });
         if (pz.length) {
           f = {
-            count: pz.length,
+            count: pz.length, wbs: pz.map(function (x) { return x.wbs; }),
             title: pz.length + ' đầu việc đang tạm dừng',
             facts: lst(pz, 3, function (x) { return x.wbs + ' ' + x.name + ' · ' + shortTb(x.pic); }),
             score: 15 + 3 * pz.length,
@@ -565,8 +565,27 @@
     });
 
     const all = leaves.length;
+    const resultsShown = results.slice(0, layout.maxResults || 7);
+    const nextShown = gates.concat(nextGroups.slice(0, Math.max(0, (layout.maxNext || 7) - gates.length))).sort(function (a, b) { return a.ms - b.ms; });
+
+    // Các WBS báo cáo thực sự dùng (theo thứ tự xuất hiện) — dùng cho mẫu Excel cập nhật số liệu
+    const usedMap = new Map();
+    function use(w, section) {
+      const it = byWbs.get(String(w));
+      if (!it) return;
+      if (!usedMap.has(it.wbs)) usedMap.set(it.wbs, { wbs: it.wbs, leaf: isLeaf(it), leafCount: isLeaf(it) ? 1 : leavesUnder(it.wbs).length, sections: [] });
+      const u = usedMap.get(it.wbs);
+      if (u.sections.indexOf(section) < 0) u.sections.push(section);
+    }
+    layout.bcdRows.forEach(function (r) { r.wbs.forEach(function (w) { use(w, 'Hạng mục BCĐ'); }); });
+    layout.kpis.forEach(function (k) { (k.items || []).forEach(function (r) { r.wbs.forEach(function (w) { use(w, 'Thẻ chỉ số'); }); }); });
+    layout.ganttRows.forEach(function (r) { r.wbs.forEach(function (w) { use(w, 'Lộ trình'); }); });
+    resultsShown.forEach(function (r) { use(r.wbs, 'Kết quả trong kỳ'); });
+    nextShown.forEach(function (x) { (x.wbs || []).forEach(function (w) { use(w, 'Trọng tâm kỳ tới'); }); });
+    findings.forEach(function (f) { (f.wbs || []).forEach(function (w) { use(w, 'Lưu ý: ' + f.ruleName); }); });
+
     return {
-      period: { start: per.start, end: per.end, startLabel: ddmm(pStart), endLabel: ddmmyyyy(pEnd), week: isoWeek(pEnd), nextEndLabel: ddmmyyyy(nextEnd) },
+      period: { start: per.start, end: per.end, today, startLabel: ddmm(pStart), endLabel: ddmmyyyy(pEnd), week: isoWeek(pEnd), nextEndLabel: ddmmyyyy(nextEnd) },
       reportDate: today,
       totals: {
         phases: items.filter(function (x) { return x.type === 'phase'; }).length,
@@ -576,9 +595,10 @@
         flagged: flaggedTotal,
       },
       kpis, bcd, gantt: { rows: gRows, milestones: msMerged, timeline },
-      results: results.slice(0, layout.maxResults || 7),
-      next: gates.concat(nextGroups.slice(0, Math.max(0, (layout.maxNext || 7) - gates.length))).sort(function (a, b) { return a.ms - b.ms; }),
+      results: resultsShown,
+      next: nextShown,
       tieuBan, flaggedUnits, findings, rules: ruleSummary,
+      usedItems: Array.from(usedMap.values()),
     };
   }
 
