@@ -52,6 +52,10 @@
   <label>Ngày lập <input type="date" id="inToday" autocomplete="off"></label>
   <span title="Ô nền vàng là nhận định do người lập điền; tự lưu trên máy này theo kỳ. Ô trống không được in.">ⓘ Ô vàng = nhận định</span>
   <span class="ph-count" id="phCount"></span>
+  <details class="rules-pop" id="rulesPop">
+    <summary class="pb-btn" title="Các quy tắc War Room dùng để nhận diện nội dung cần lưu ý">Quy tắc lưu ý <b id="rulesCount">0</b> ▾</summary>
+    <div class="rules-panel" id="rulesPanel"></div>
+  </details>
   <button class="pb-btn" type="button" id="btnFreeEdit" title="Cho phép sửa trực tiếp mọi chữ trên báo cáo trước khi in">Sửa tự do</button>
   <button class="pb-btn" type="button" id="btnClearNotes" title="Xóa các nhận định đã điền của kỳ này">Xóa nhận định kỳ này</button>
   <span class="src" id="srcState"><i></i><span id="srcText">Đang tải…</span></span>

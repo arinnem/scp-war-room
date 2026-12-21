@@ -71,6 +71,39 @@
     maxNext: 7,
   };
 
+  /**
+   * Bộ quy tắc nhận diện "Nội dung cần lưu ý" — chạy trên dữ liệu War Room, không viết tay.
+   * Mỗi quy tắc: id, tên, bật/tắt, tham số, mức điểm (để xếp hạng) và biện pháp gợi ý mặc định.
+   * Điểm ≥ 70 → mức đỏ, còn lại → vàng. Sửa tham số tại đây hoặc truyền opts.rules.
+   */
+  const DEFAULT_RULES = [
+    { id: 'MOC_NGUY_CO', name: 'Mốc cổng sắp tới có nguy cơ trễ', enabled: true,
+      params: { windowDays: 45, lagPoints: 15 },
+      describe: 'Giai đoạn có mốc trong {windowDays} ngày tới và tiến độ thấp hơn kỳ vọng theo thời gian ≥ {lagPoints} điểm.',
+      measures: ['Chốt danh sách việc bắt buộc cho mốc; việc không kịp chuyển sang đợt sau.', 'Họp điều phối với các Tiểu ban chủ trì các hạng mục thấp nhất.'] },
+    { id: 'BAO_CAO', name: 'Chưa nhận được thông tin báo cáo tuần', enabled: true, params: {},
+      describe: 'Đầu việc có cột Báo cáo tuần = "Chưa nhận được thông tin", gom theo Tiểu ban chủ trì.',
+      measures: ['Gửi danh sách đơn vị "Chưa nhận được thông tin" cho Tiểu ban Thanh tra, tuân thủ để ghi nhận và xử lý.', 'War Room giữ cờ đến khi Tiểu ban gửi phiếu cập nhật.'] },
+    { id: 'QUA_HAN', name: 'Đầu việc quá hạn chưa hoàn thành', enabled: true, params: {},
+      describe: 'Đầu việc có ngày kết thúc ≤ ngày chốt kỳ nhưng chưa đạt 100%.',
+      measures: ['Tiểu ban chủ trì xác nhận ngày hoàn thành mới và cập nhật trên War Room.', 'Đầu việc thuộc đường găng: báo cáo BCĐ nếu ảnh hưởng mốc.'] },
+    { id: 'CHAM_KH', name: 'Hạng mục chậm so với kế hoạch', enabled: true, params: { lagPoints: 25 },
+      describe: 'Hạng mục (cấp 2) có tiến độ thấp hơn kỳ vọng theo thời gian ≥ {lagPoints} điểm.',
+      measures: ['Rà soát nguồn lực và lập kế hoạch bù cho các hạng mục chậm.'] },
+    { id: 'ZERO_GAN_HAN', name: 'Hạng mục chưa có tiến độ khi gần đến hạn', enabled: true, params: { windowDays: 30 },
+      describe: 'Hạng mục (cấp 2) vẫn 0% và đến hạn trong ≤ {windowDays} ngày.',
+      measures: ['Xác định đầu mối và tổ chức buổi lấy đầu bài / khởi động ngay trong tuần.'] },
+    { id: 'CHUA_KHOI_DONG', name: 'Đầu việc đến ngày bắt đầu nhưng chưa khởi động', enabled: true, params: { graceDays: 3 },
+      describe: 'Đầu việc đã qua ngày bắt đầu > {graceDays} ngày mà vẫn 0% và chưa tạm dừng.',
+      measures: ['Tiểu ban chủ trì xác nhận lại ngày bắt đầu hoặc cập nhật tiến độ thực tế.'] },
+    { id: 'PHU_THUOC', name: 'Đầu việc bị chặn bởi việc phụ thuộc', enabled: true, params: {},
+      describe: 'Đầu việc chưa xong có việc phụ thuộc (cột Deps) đã quá hạn mà chưa xong.',
+      measures: ['Ưu tiên gỡ việc phụ thuộc; cân nhắc làm song song phần không phụ thuộc.'] },
+    { id: 'TAM_DUNG', name: 'Đầu việc đang tạm dừng', enabled: true, params: {},
+      describe: 'Đầu việc có trạng thái "Tạm dừng".',
+      measures: ['Xác nhận lý do tạm dừng và thời điểm tiếp tục.'] },
+  ];
+
   // ───────── tiện ích ngày ─────────
   function isoToUtc(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
@@ -370,10 +403,166 @@
       return { ms: m.ms, date: m.date, title: 'Mốc ' + m.label.split(' · ').slice(1).join(' · '), texts: [], gate: true };
     });
 
-    // ── Cảnh báo tất định ──
-    const overdue = leaves.filter(function (x) { return (x.effPct || 0) < 100 && dateMs(x.effEnd) <= pEnd; })
-      .map(function (x) { return { wbs: x.wbs, name: x.name, lead: shortTb(x.pic), end: ddmm(dateMs(x.effEnd)), pct: Math.round(x.effPct || 0), critical: x.priority === 'Đường găng' }; })
-      .sort(function (a, b) { return (b.critical - a.critical) || a.wbs.localeCompare(b.wbs, 'vi', { numeric: true }); });
+    // ── Bộ quy tắc "Nội dung cần lưu ý" ──
+    const rules = (opts.rules || DEFAULT_RULES).filter(function (r) { return r.enabled !== false; });
+    const level2 = items.filter(function (it) {
+      const par = byWbs.get(String(it.parent || ''));
+      return it.type === 'task' && par && par.type === 'phase';
+    });
+    function gapOf(it) {
+      const sMs = dateMs(it.effStart);
+      const eMs = dateMs(it.effEnd);
+      const r = ragFor(it.effPct, sMs, eMs, pEnd);
+      return { pct: Math.round(it.effPct || 0), expected: r.expected, gap: Math.round(it.effPct || 0) - r.expected, endMs: eMs };
+    }
+    function lst(arr, n, f) {
+      const out = arr.slice(0, n).map(f);
+      if (arr.length > n) out.push('… và ' + (arr.length - n) + ' mục khác');
+      return out;
+    }
+    function fill(text, params) {
+      return String(text || '').replace(/\{(\w+)\}/g, function (_, k) { return params && params[k] != null ? params[k] : ''; });
+    }
+    const findings = [];
+    rules.forEach(function (rule) {
+      const P = Object.assign({}, rule.params || {});
+      let f = null;
+      if (rule.id === 'MOC_NGUY_CO') {
+        items.filter(function (x) { return x.type === 'phase'; }).forEach(function (ph) {
+          const g = gapOf(ph);
+          const days = Math.round((g.endMs - pEnd) / MS_DAY);
+          if (days < 0 || days > P.windowDays || g.gap > -P.lagPoints) return;
+          const kids = (childrenOf.get(String(ph.wbs)) || []).map(function (k) { return { k, g: gapOf(k) }; })
+            .filter(function (x) { return x.g.pct < 100; }).sort(function (a, b) { return a.g.gap - b.g.gap; });
+          findings.push({
+            rule: rule.id, key: rule.id + ':' + ph.wbs,
+            count: 1,
+            title: 'Nguy cơ trễ mốc ' + String(ph.period || ph.name) + ' (' + ddmm(g.endMs) + ')',
+            facts: ['Tiến độ ' + g.pct + '%, kỳ vọng theo thời gian ' + g.expected + '%, còn ' + days + ' ngày.']
+              .concat(lst(kids, 3, function (x) { return 'Thấp nhất: ' + x.k.name + ' · ' + x.g.pct + '% (kỳ vọng ' + x.g.expected + '%) · ' + shortTb(x.k.pic); })),
+            score: 60 + Math.min(30, -g.gap) + Math.max(0, 20 - Math.round(days / 3)),
+          });
+        });
+        return;
+      }
+      if (rule.id === 'BAO_CAO' && flaggedUnits.length) {
+        const critical = leaves.some(function (x) { return flaggedLeaf(x) && x.priority === 'Đường găng'; });
+        f = {
+          count: flaggedTotal,
+          title: 'Chưa nhận được thông tin báo cáo tuần từ ' + flaggedUnits.length + ' Tiểu ban (' + flaggedTotal + ' đầu việc)',
+          facts: lst(flaggedUnits, 4, function (t) { return t.short + ': ' + t.flagged + ' đầu việc (' + t.flaggedNames.slice(0, 2).join('; ') + (t.flaggedNames.length > 2 ? '…' : '') + ')'; }),
+          score: 45 + 4 * flaggedTotal + 6 * flaggedUnits.length + (critical ? 15 : 0),
+        };
+      }
+      if (rule.id === 'QUA_HAN') {
+        const od = leaves.filter(function (x) { return (x.effPct || 0) < 100 && dateMs(x.effEnd) <= pEnd && x.effTrangThai !== 'Tạm dừng'; })
+          .map(function (x) { return { wbs: x.wbs, name: x.name, lead: shortTb(x.pic), end: ddmm(dateMs(x.effEnd)), pct: Math.round(x.effPct || 0), critical: x.priority === 'Đường găng' }; })
+          .sort(function (a, b) { return (b.critical - a.critical) || a.wbs.localeCompare(b.wbs, 'vi', { numeric: true }); });
+        if (od.length) {
+          const crit = od.filter(function (x) { return x.critical; }).length;
+          f = {
+            count: od.length,
+            title: od.length + ' đầu việc đã quá hạn nhưng chưa hoàn thành' + (crit ? ' (' + crit + ' thuộc đường găng)' : ''),
+            facts: lst(od, 3, function (x) { return x.wbs + ' ' + x.name + ' · hạn ' + x.end + ' · ' + x.pct + '%' + (x.lead ? ' · ' + x.lead : ''); }),
+            score: 35 + 5 * od.length + 15 * crit,
+          };
+        }
+      }
+      if (rule.id === 'CHAM_KH') {
+        const slow = level2.map(function (x) { return { x, g: gapOf(x) }; })
+          .filter(function (o) { return o.g.pct < 100 && o.g.gap <= -P.lagPoints; }).sort(function (a, b) { return a.g.gap - b.g.gap; });
+        if (slow.length) {
+          f = {
+            count: slow.length,
+            title: slow.length + ' hạng mục chậm so với kế hoạch (thấp hơn kỳ vọng ≥ ' + P.lagPoints + ' điểm)',
+            facts: lst(slow, 3, function (o) { return o.x.name + ': ' + o.g.pct + '% / kỳ vọng ' + o.g.expected + '% · ' + shortTb(o.x.pic); }),
+            score: 30 + 6 * slow.length + Math.min(20, -slow[0].g.gap - P.lagPoints),
+          };
+        }
+      }
+      if (rule.id === 'ZERO_GAN_HAN') {
+        const z = level2.map(function (x) { return { x, g: gapOf(x) }; })
+          .filter(function (o) { const d = (o.g.endMs - pEnd) / MS_DAY; return o.g.pct === 0 && d >= 0 && d <= P.windowDays; })
+          .sort(function (a, b) { return a.g.endMs - b.g.endMs; });
+        if (z.length) {
+          f = {
+            count: z.length,
+            title: z.length + ' hạng mục vẫn 0% khi còn ≤ ' + P.windowDays + ' ngày đến hạn',
+            facts: lst(z, 3, function (o) { return o.x.name + ' · hạn ' + ddmm(o.g.endMs) + ' · ' + shortTb(o.x.pic); }),
+            score: 35 + 8 * z.length,
+          };
+        }
+      }
+      if (rule.id === 'CHUA_KHOI_DONG') {
+        const ns = leaves.filter(function (x) {
+          return (x.effPct || 0) === 0 && x.effTrangThai !== 'Tạm dừng' && dateMs(x.effStart) <= pEnd - P.graceDays * MS_DAY && dateMs(x.effEnd) > pEnd;
+        });
+        if (ns.length) {
+          f = {
+            count: ns.length,
+            title: ns.length + ' đầu việc đã đến ngày bắt đầu nhưng chưa khởi động',
+            facts: lst(ns, 3, function (x) { return x.wbs + ' ' + x.name + ' · bắt đầu ' + ddmm(dateMs(x.effStart)) + ' · ' + shortTb(x.pic); }),
+            score: 20 + 3 * ns.length,
+          };
+        }
+      }
+      if (rule.id === 'PHU_THUOC') {
+        const bl = [];
+        leaves.forEach(function (x) {
+          if ((x.effPct || 0) >= 100) return;
+          (x.validDeps || x.deps || []).forEach(function (d) {
+            const dep = byWbs.get(String(d));
+            if (dep && (dep.effPct || 0) < 100 && dateMs(dep.effEnd) <= pEnd) bl.push({ x, dep });
+          });
+        });
+        if (bl.length) {
+          f = {
+            count: bl.length,
+            title: bl.length + ' đầu việc bị chặn bởi việc phụ thuộc chưa xong',
+            facts: lst(bl, 3, function (o) { return o.x.wbs + ' ' + o.x.name + ' ← chờ ' + o.dep.wbs + ' ' + o.dep.name; }),
+            score: 25 + 4 * bl.length,
+          };
+        }
+      }
+      if (rule.id === 'TAM_DUNG') {
+        const pz = leaves.filter(function (x) { return x.effTrangThai === 'Tạm dừng'; });
+        if (pz.length) {
+          f = {
+            count: pz.length,
+            title: pz.length + ' đầu việc đang tạm dừng',
+            facts: lst(pz, 3, function (x) { return x.wbs + ' ' + x.name + ' · ' + shortTb(x.pic); }),
+            score: 15 + 3 * pz.length,
+          };
+        }
+      }
+      if (f) findings.push(Object.assign({ rule: rule.id, key: rule.id }, f));
+    });
+    findings.forEach(function (f) {
+      const rule = rules.find(function (r) { return r.id === f.rule; }) || {};
+      f.ruleName = rule.name || f.rule;
+      f.ruleText = fill(rule.describe, rule.params);
+      f.measures = (rule.measures || []).slice();
+      f.score = Math.round(f.score);
+      f.level = f.score >= 70 ? 'r' : 'a';
+    });
+    findings.sort(function (a, b) { return b.score - a.score; });
+    // Thẻ KPI "Lưu ý trọng tâm": tóm tắt các phát hiện của bộ quy tắc (không viết tay)
+    kpis.forEach(function (k, i) {
+      if (k.kind !== 'flags') return;
+      const top = findings.slice(0, 4);
+      kpis[i] = {
+        kind: 'flags', title: k.title,
+        value: findings.length ? (findings.length + ' nội dung') : 'Không có',
+        rows: top.map(function (f) {
+          const label = f.rule === 'MOC_NGUY_CO' ? f.title.replace(/^Nguy cơ trễ mốc\s*/, 'Mốc nguy cơ trễ: ') : f.ruleName;
+          return { label: label, value: f.rule === 'MOC_NGUY_CO' ? '!' : String(f.count), flag: f.level === 'r' };
+        }).concat(findings.length > top.length ? [{ label: '… và ' + (findings.length - top.length) + ' nội dung khác', value: '' }] : []),
+      };
+    });
+    const ruleSummary = rules.map(function (r) {
+      const hits = findings.filter(function (f) { return f.rule === r.id; });
+      return { id: r.id, name: r.name, text: fill(r.describe, r.params), hits: hits.length };
+    });
 
     const all = leaves.length;
     return {
@@ -389,12 +578,12 @@
       kpis, bcd, gantt: { rows: gRows, milestones: msMerged, timeline },
       results: results.slice(0, layout.maxResults || 7),
       next: gates.concat(nextGroups.slice(0, Math.max(0, (layout.maxNext || 7) - gates.length))).sort(function (a, b) { return a.ms - b.ms; }),
-      tieuBan, flaggedUnits, overdue,
+      tieuBan, flaggedUnits, findings, rules: ruleSummary,
     };
   }
 
   return {
-    BAO_CAO_CHUA, BAO_CAO_DA, DEFAULT_LAYOUT,
+    BAO_CAO_CHUA, BAO_CAO_DA, DEFAULT_LAYOUT, DEFAULT_RULES,
     isoToUtc, utcToIso, ddmm, ddmmyyyy, isoWeek, defaultPeriod, shortTb, ragFor, computeReport,
   };
 });

@@ -228,31 +228,20 @@
           ph('tb-' + (t.ma || t.short), 'Ghi chú tuần', 'span', true) + '</p></div>';
       }).join('') + '</div>';
 
-    // Nội dung cần lưu ý: thẻ tự động + thẻ nhận định
-    const cards = [];
-    if (m.flaggedUnits.length) {
-      cards.push({
-        cls: 'red', rag: 'r',
-        title: m.flaggedUnits.length + ' Tiểu ban chưa gửi thông tin báo cáo tuần ' + per.week + ': ' + m.flaggedUnits.map(function (t) { return t.short.replace(/^TB /, ''); }).join(', '),
-        body: '<p><b>' + m.totals.flagged + ' đầu việc</b> đang gắn cờ "' + esc(RC.BAO_CAO_CHUA) + '" (' +
-          m.flaggedUnits.map(function (t) { return esc(t.short) + ': ' + t.flagged; }).join(' · ') + ').</p>' + ph('risk-flag-impact', 'Ảnh hưởng tới mốc / đường găng (nhận định)'),
+    // Nội dung cần lưu ý: phát hiện từ bộ quy tắc (chọn tối đa 3) + thẻ nhận định thủ công cho đủ 3
+    const sel = selectedFindings(m);
+    const cards = sel.map(function (f) {
+      return {
+        cls: f.level === 'r' ? 'red' : '', rag: f.level,
+        title: f.title,
+        body: '<ul>' + f.facts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+          ph('risk-' + f.key + '-note', 'Nhận định: ảnh hưởng tới mốc / đường găng'),
         lb: 'Biện pháp kiểm soát',
-        measures: '<ul><li><b>Gửi danh sách</b> đơn vị "' + esc(RC.BAO_CAO_CHUA) + '" ở cột Báo cáo tuần cho <b>Tiểu ban Thanh tra, tuân thủ</b> để ghi nhận và xử lý.</li>' +
-          '<li><b>War Room gắn cờ</b> "' + esc(RC.BAO_CAO_CHUA) + '"; cờ tự gỡ khi Tiểu ban gửi phiếu cập nhật.</li></ul>',
-      });
-    }
-    if (m.overdue.length) {
-      const crit = m.overdue.filter(function (x) { return x.critical; }).length;
-      cards.push({
-        cls: '', rag: 'a',
-        title: m.overdue.length + ' đầu việc đã đến hạn nhưng chưa hoàn thành' + (crit ? ' (' + crit + ' thuộc đường găng)' : ''),
-        body: '<ul>' + m.overdue.slice(0, 3).map(function (x) {
-          return '<li>' + esc(x.wbs) + ' ' + esc(x.name) + ' · hạn ' + esc(x.end) + ' · ' + x.pct + '%' + (x.lead ? ' · ' + esc(x.lead) : '') + '</li>';
-        }).join('') + (m.overdue.length > 3 ? '<li>… và ' + (m.overdue.length - 3) + ' đầu việc khác</li>' : '') + '</ul>',
-        lb: 'Biện pháp kiểm soát',
-        measures: ph('risk-overdue-measure', 'Biện pháp: đôn đốc, điều chỉnh kế hoạch, hỗ trợ…'),
-      });
-    }
+        measures: '<ul>' + f.measures.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+          ph('risk-' + f.key + '-measure', 'Biện pháp bổ sung (nếu có)'),
+        rule: f.ruleName,
+      };
+    });
     let k = 1;
     while (cards.length < 3) {
       cards.push({
@@ -263,12 +252,53 @@
       });
       k += 1;
     }
-    h += '<div class="phd">Nội dung cần lưu ý và biện pháp kiểm soát</div><div class="risks">' + cards.map(function (c, i) {
-      return '<div class="risk-card ' + c.cls + '"><div class="risk-n">' + (i + 1) + '</div><div class="risk-l"><span class="rag rag-' + c.rag + '"><i></i>Nội dung cần lưu ý</span>' +
+    h += '<div class="phd">Nội dung cần lưu ý và biện pháp kiểm soát <small>' + m.findings.length + ' phát hiện từ ' + m.rules.length + ' quy tắc War Room</small></div><div class="risks">' + cards.map(function (c, i) {
+      return '<div class="risk-card ' + c.cls + '"><div class="risk-n">' + (i + 1) + '</div><div class="risk-l"><span class="rag rag-' + c.rag + '"><i></i>' +
+        (c.rule ? 'Quy tắc: ' + esc(c.rule) : 'Nội dung cần lưu ý') + '</span>' +
         '<h3>' + (c.titlePh || esc(c.title)) + '</h3>' + c.body + '</div><div class="risk-r"><span class="lb">' + esc(c.lb) + '</span>' + c.measures + '</div></div>';
     }).join('') + '</div>';
+    const others = m.findings.filter(function (f) { return sel.indexOf(f) < 0; });
+    if (others.length) {
+      h += '<p class="risk-more"><b>Nội dung khác War Room phát hiện:</b> ' + others.map(function (f) { return esc(f.title); }).join(' · ') + '</p>';
+    }
     h += '<div class="pf"><span><b>Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP</b> · Kết quả &amp; Nội dung cần lưu ý · Kỳ ' + esc(per.startLabel) + ' – ' + esc(per.endLabel) + '</span><span>Trang 2/2</span></div>';
     $('p2').innerHTML = h;
+  }
+
+  // Chọn phát hiện đưa lên thẻ: mặc định 3 mục điểm cao nhất; người lập chọn lại trong bảng "Quy tắc lưu ý"
+  function selKey(m) { return STORE + m.period.end + ':__risk_sel'; }
+  function selectedFindings(m) {
+    let keys = null;
+    try { keys = JSON.parse(localStorage.getItem(selKey(m)) || 'null'); } catch (e) { keys = null; }
+    if (!Array.isArray(keys)) return m.findings.slice(0, 3);
+    return keys.map(function (k) { return m.findings.find(function (f) { return f.key === k; }); }).filter(Boolean).slice(0, 3);
+  }
+  function renderRulesPanel(m) {
+    const sel = selectedFindings(m);
+    const box = $('rulesPanel');
+    $('rulesCount').textContent = String(m.findings.length);
+    box.innerHTML = '<div class="rp-sec">Phát hiện kỳ này <small>(chọn tối đa 3 đưa lên báo cáo; xếp theo điểm)</small></div>' +
+      (m.findings.length ? m.findings.map(function (f) {
+        return '<label class="rp-item"><input type="checkbox" data-fkey="' + esc(f.key) + '"' + (sel.indexOf(f) >= 0 ? ' checked' : '') + '>' +
+          '<span class="rp-score ' + f.level + '">' + f.score + '</span><span><b>' + esc(f.title) + '</b><br><small>' + esc(f.ruleName) + '</small></span></label>';
+      }).join('') : '<p class="rp-empty">Không có phát hiện nào.</p>') +
+      '<div class="rp-sec">Quy tắc đang áp dụng</div><ul class="rp-rules">' + m.rules.map(function (r) {
+        return '<li><b>' + esc(r.name) + '</b> <span class="rp-hit">' + r.hits + '</span><br><small>' + esc(r.text) + '</small></li>';
+      }).join('') + '</ul><button type="button" class="pb-btn" id="btnRulesReset">Về mặc định (3 mục điểm cao nhất)</button>';
+    box.querySelectorAll('input[data-fkey]').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        const keys = Array.from(box.querySelectorAll('input[data-fkey]:checked')).map(function (x) { return x.dataset.fkey; });
+        if (keys.length > 3) { cb.checked = false; return; }
+        try { localStorage.setItem(selKey(m), JSON.stringify(keys)); } catch (e) { /* bỏ qua */ }
+        render();
+        $('rulesPop').open = true;
+      });
+    });
+    $('btnRulesReset').addEventListener('click', function () {
+      try { localStorage.removeItem(selKey(m)); } catch (e) { /* bỏ qua */ }
+      render();
+      $('rulesPop').open = true;
+    });
   }
 
   function render() {
@@ -278,6 +308,7 @@
     document.title = 'Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP (Kỳ ' + model.period.startLabel + ' – ' + model.period.endLabel + ')';
     renderP1(model);
     renderP2(model);
+    renderRulesPanel(model);
     bindPh();
     if (document.body.classList.contains('free-edit')) setFreeEdit(true);
   }
@@ -369,6 +400,10 @@
       render();
     });
     $('btnSaveHtml').addEventListener('click', function () { if (model) saveHtml(); });
+    document.addEventListener('click', function (e) {
+      const pop = $('rulesPop');
+      if (pop && pop.open && !pop.contains(e.target)) pop.open = false;
+    });
     initNav();
     load();
   }
