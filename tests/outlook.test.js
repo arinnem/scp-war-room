@@ -58,7 +58,8 @@ test('AC-55 email cập nhật tuần chỉ tự vào hộp thư từ 08:00 th�
   g.ctx.hourlyJob(); assert.equal(tuan(g), 0);
   g = boot('2026-12-21T08:30:00+07:00'); // thứ Hai sau 08:00
   g.ctx.hourlyJob(); assert.ok(tuan(g) > 0);
-  assert.ok(hopThu(g).every((r) => String(r.Ma).startsWith('PHIEU-2026-12-25-') || String(r.Ma).startsWith('XN-')));
+  assert.ok(hopThu(g).every((r) => String(r.Ma).startsWith('PHIEU-2026-12-25-') || String(r.Ma).startsWith('XN-') || r.Ma === 'VIEC-2026-12-25'));
+  assert.equal(hopThu(g).filter((r) => String(r.Ma).startsWith('VIEC-')).length, 1);
   g = boot('2026-12-25T15:00:00+07:00'); // thứ Sáu sau hạn: tuần này đã qua hạn
   g.ctx.hourlyJob(); assert.equal(tuan(g), 0);
   // Menu: đưa ngay (kể cả Chủ nhật)
@@ -167,4 +168,71 @@ test('AC-58 .eml: địa chỉ lạ bị bỏ, thiếu người nhận thì báo
   assert.match(e.html, /<p>Xin chào<\/p>/);
   assert.throws(() => g.ctx.emlTuEmail_({ to: 'khong-hop-le', subject: 'x' }), /người nhận/);
   assert.equal(g.ctx.tenFileEml_('M', 'Đề xuất: Họp G1/G2?'), 'De xuat Hop G1 G2.eml');
+});
+
+test('AC-59 email tổng hợp "Việc cần làm": bảng theo người (quá hạn, đến hạn 7 ngày, chưa cập nhật tuần, chờ xác nhận) gửi mọi người phải nhập liệu', () => {
+  const g = boot('2026-12-21T09:00:00+07:00'); // thứ Hai
+  hopKetLuan(g); // tạo yêu cầu xác nhận; đánh dấu một yêu cầu đã gửi (đang chờ)
+  const xnRow = g.sheet('XacNhan').table()[0];
+  assert.ok(xnRow);
+  g.ctx.set_(g.ctx.SH.XAC_NHAN, 2, { 'Trạng thái': 'Chờ xác nhận' });
+  const d = g.ctx.viecCanLamData_();
+  assert.equal(d.hanTxt, '14:00 thứ Sáu 25/12/2026');
+  const m = g.ctx.Reports.viecCanLam(d, new g.ctx.Date());
+  assert.match(m.subject, /^\[SCP\] Việc cần làm tuần 21\/12\/2026 – 25\/12\/2026 \(hạn cập nhật 14:00 thứ Sáu 25\/12\/2026\)$/);
+  assert.equal(m.cc, 'scp.hub@sungroup.com.vn');
+  // Người nhận: mọi người phải nhập liệu (không có Ban Chỉ đạo), không trùng
+  const to = m.to.split('; ');
+  assert.equal(new Set(to).size, to.length);
+  const phai = g.ctx.members_().filter(g.ctx.phaiNhapLieu_).map((x) => x.email);
+  assert.deepEqual([...to].sort(), [...new Set(phai)].sort());
+  for (const x of g.ctx.members_().filter((x) => !g.ctx.phaiNhapLieu_(x) && x.email && !phai.includes(x.email))) assert.ok(!to.includes(x.email));
+  const text = m.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  assert.match(text, /1\. Tổng hợp theo thành viên/);
+  assert.match(text, /Quá hạn Đến hạn trong 7 ngày Chưa cập nhật tuần này Chờ xác nhận/);
+  // Số liệu khớp phân loại: tổng quá hạn / đến hạn
+  let qh = 0, sd = 0;
+  for (const n of d.nguoi) { const p = g.ctx.Reports.phanLoaiViec(n.viec, new g.ctx.Date(), 7); qh += p.quaHan.length; sd += p.sapDen.length; }
+  assert.ok(qh > 0 && sd > 0);
+  assert.match(text, new RegExp('2\\. Đầu việc quá hạn \\(' + qh + '\\)'));
+  assert.match(text, new RegExp('3\\. Đầu việc đến hạn trong 7 ngày tới \\(' + sd + '\\)'));
+  const soXN = d.nguoi.reduce((s, n) => s + n.choXN.length, 0);
+  assert.ok(soXN > 0);
+  assert.match(text, new RegExp('4\\. Yêu cầu xác nhận đang chờ \\(' + soXN + '\\)'));
+  // Cập nhật một đầu việc → không còn "chưa cập nhật tuần này" cho đầu việc đó
+  const n0 = d.nguoi.find((n) => n.viec.length);
+  g.ctx.ghiCapNhat_({ maTV: n0.ma, maDV: n0.viec[0].wbs, tt: 'Đang làm', pct: 10 });
+  const n1 = g.ctx.viecCanLamData_().nguoi.find((n) => n.ma === n0.ma);
+  assert.equal(n1.viec.find((v) => v.wbs === n0.viec[0].wbs).daCapNhat, true);
+  // Vào hộp thư Outlook: một email tổng hợp mỗi tuần, cùng các email riêng
+  g.ctx.hourlyJob();
+  const viec = hopThu(g).filter((r) => String(r.Ma).startsWith('VIEC-'));
+  assert.equal(viec.length, 1);
+  assert.equal(viec[0].Ma, 'VIEC-2026-12-25');
+  assert.equal(viec[0].Loai, 'Tổng hợp việc cần làm');
+  // Menu soạn: mở màn hình báo cáo (có nút tải .eml)
+  let dlg = null;
+  g.ctx.SpreadsheetApp.getUi = () => ({ showModalDialog: (h, t) => { dlg = { h, t }; } });
+  g.ctx.menuViecCanLam();
+  assert.equal(dlg.h.tpl.name, 'Report');
+  assert.match(dlg.t, /Việc cần làm/);
+});
+
+test('AC-60 email riêng từng người có danh sách đầu việc quá hạn / đến hạn trong 7 ngày', () => {
+  const g = boot('2026-12-21T09:00:00+07:00');
+  const r = g.ctx.emailPhieuTuan_('https://script.google.com/macros/s/TEST/exec');
+  const coQH = r.list.find((x) => x.soQuaHan > 0);
+  assert.ok(coQH);
+  assert.match(coQH.body, new RegExp('Đầu việc QUÁ HẠN, đề nghị ưu tiên xử lý \\(' + coQH.soQuaHan + '\\):\\n- \\S+ .+ – hạn \\d{2}/\\d{2}/\\d{4}, đã xong \\d+%'));
+  const coSD = r.list.find((x) => x.soSapDen > 0);
+  assert.ok(coSD);
+  assert.match(coSD.body, /Đầu việc ĐẾN HẠN trong 7 ngày tới \(\d+\):\n- /);
+  const khong = r.list.find((x) => !x.soQuaHan && !x.soSapDen);
+  if (khong) assert.doesNotMatch(khong.body, /QUÁ HẠN|ĐẾN HẠN/);
+  // Phân loại: qua 17:00 ngày hạn là quá hạn; hạn đúng ngày +7 vẫn là "đến hạn"; xa hơn thì không
+  const P = g.ctx.Reports.phanLoaiViec;
+  const now = new g.ctx.Date('2026-12-21T18:00:00+07:00');
+  const p = P([{ wbs: 'a', han: '2026-12-21' }, { wbs: 'b', han: '2026-12-28' }, { wbs: 'c', han: '2026-12-29' }, { wbs: 'd', han: '' }], now, 7);
+  assert.equal(p.quaHan.map((v) => v.wbs).join(','), 'a');
+  assert.equal(p.sapDen.map((v) => v.wbs).join(','), 'b');
 });

@@ -897,6 +897,7 @@ function onOpen() {
     .addItem('Làm mới danh sách chọn trong Form', 'refreshFormChoices')
     .addSeparator()
     .addItem('Link phiếu Excel cập nhật tuần (từng người)', 'menuLinkPhieu')
+    .addItem('Soạn email Việc cần làm (tổng hợp mọi người)', 'menuViecCanLam')
     .addItem('Tải bản nháp Outlook (.eml) cho mọi email cần gửi', 'menuHopThuOutlook')
     .addToUi();
 }
@@ -1870,6 +1871,45 @@ function nopPhieu(u, b64) {
  * Link mailto: mở sẵn email mới trong Outlook (người nhận, CC, tiêu đề, nội dung). Nội dung dạng chữ thường;
  * nếu link quá dài cho Windows (~2000 ký tự) thì dùng nội dung rút gọn (vẫn giữ link phiếu và link War Room).
  */
+/** Danh sách đầu việc quá hạn / đến hạn trong 7 ngày tới (chữ thường, cho email riêng từng người). */
+function nhacHan_(pl) {
+  var dong = function (v) { return '- ' + v.wbs + ' ' + v.ten + ' – hạn ' + Reports.dmy(v.han) + ', đã xong ' + (Number(v.pct) || 0) + '%'; };
+  var nhom = function (tieuDe, ds) {
+    if (!ds.length) return '';
+    var them = ds.length > 15 ? '\n- … và ' + (ds.length - 15) + ' đầu việc khác (xem trong phiếu)' : '';
+    return '\n\n' + tieuDe + ' (' + ds.length + '):\n' + ds.slice(0, 15).map(dong).join('\n') + them;
+  };
+  return nhom('Đầu việc QUÁ HẠN, đề nghị ưu tiên xử lý', pl.quaHan) + nhom('Đầu việc ĐẾN HẠN trong 7 ngày tới', pl.sapDen);
+}
+/** Đầu việc đã có bản cập nhật (Form hoặc phiếu Excel) từ 00:00 thứ Hai tuần này. */
+function daCapNhatTuan_() {
+  var tu = Core.atLocal(Reports.mondayOf(Core.ymdOf(new Date())), '00:00').getTime(), m = {};
+  read_(SH.CAP_NHAT).forEach(function (r) { var t = asDate_(r['Thời điểm']); if (t && t.getTime() >= tu) m[String(r['Mã ĐV']).trim()] = true; });
+  return m;
+}
+/** Yêu cầu xác nhận đang chờ, theo Mã TV người xác nhận. */
+function choXacNhanTheoTV_() {
+  var m = {};
+  read_(SH.XAC_NHAN).forEach(function (r) {
+    if (r['Trạng thái'] !== Core.ST.CHO) return;
+    var k = r['Mã TV xác nhận'];
+    (m[k] = m[k] || []).push({ ma: r['Mã XN'], tieuDe: r['Tiêu đề'], han: asDate_(r['Hạn']) });
+  });
+  return m;
+}
+/** Dữ liệu email tổng hợp "Việc cần làm": mọi người phải nhập liệu, đầu việc chưa xong của từng người. */
+function viecCanLamData_() {
+  var han = phieuHan_(), cfg = cfg_(), tbTen = {};
+  read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
+  var nguoiCapNhat = nguoiCapNhatFn_(), daCN = daCapNhatTuan_(), xn = choXacNhanTheoTV_();
+  var nguoi = members_().filter(phaiNhapLieu_).map(function (m) {
+    return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', choXN: xn[m.ma] || [],
+      viec: phieuDauViec_(m, nguoiCapNhat).map(function (v) { return { wbs: v.wbs, ten: v.ten, han: v.han, pct: v.pct, daCapNhat: !!daCN[v.wbs] }; }) };
+  });
+  return { cfg: { hopThuChung: cfg['HOP_THU_CHUNG'], dashboardUrl: warRoomLinks_(cfg).dashboard }, hanTxt: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'), hanYmd: han.ymd, nguoi: nguoi };
+}
+/** Menu: email tổng hợp việc cần làm của mọi người (bảng theo người), xem rồi tải bản nháp .eml. */
+function menuViecCanLam() { showReport_('Việc cần làm – tổng hợp mọi người', Reports.viecCanLam(viecCanLamData_(), new Date())); }
 function mailtoUrl_(to, cc, subject, body, bodyNgan) {
   var mk = function (b) {
     var q = [];
@@ -1897,11 +1937,14 @@ function emailPhieuTuan_(url) {
   read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
   var nguoiCapNhat = nguoiCapNhatFn_(), wr = warRoomLinks_(), cc = String(cfg_()['HOP_THU_CHUNG'] || '').trim();
   var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (War Room – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
+  var now = new Date();
   var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
     var link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma];
-    var x = { ma: m.ma, hoTen: m.hoTen, email: m.email, cc: cc, tb: tbTen[m.maTB] || m.maTB || '', soViec: phieuDauViec_(m, nguoiCapNhat).length, link: link,
+    var viec = phieuDauViec_(m, nguoiCapNhat), pl = Reports.phanLoaiViec(viec, now, 7);
+    var x = { ma: m.ma, hoTen: m.hoTen, email: m.email, cc: cc, tb: tbTen[m.maTB] || m.maTB || '', soViec: viec.length, link: link,
+      soQuaHan: pl.quaHan.length, soSapDen: pl.sapDen.length,
       subject: '[SCP] Cập nhật tiến độ tuần – hạn ' + hanTxt,
-      body: 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị anh/chị cập nhật tiến độ các đầu việc được giao trước ' + hanTxt + '.\n' +
+      body: 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị anh/chị cập nhật tiến độ các đầu việc được giao trước ' + hanTxt + '.' + nhacHan_(pl) + '\n\n' +
         'Mở link cá nhân dưới đây → "Tải phiếu Excel" → điền các cột nền trắng → lưu → "Nộp phiếu" tại chính link này:\n' + link +
         '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)' + xemWarRoom + '\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
     var ngan = 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị cập nhật tiến độ trước ' + hanTxt + ' tại link cá nhân:\n' + link +

@@ -1,6 +1,6 @@
 /**
  * SCP War Room — soạn các bản tin định kỳ (thuần, không gọi dịch vụ Google).
- * Tin nhanh hằng ngày · Lịch tuần tới · Bản tin tuần toàn ban · Báo cáo tuần Ban Triển khai.
+ * Tin nhanh hằng ngày · Lịch tuần tới · Bản tin tuần toàn ban · Báo cáo tuần Ban Triển khai · Việc cần làm (tổng hợp theo người).
  */
 var Reports = (function () {
   var C = (typeof Core !== 'undefined') ? Core : require('./Core.js');
@@ -133,6 +133,61 @@ var Reports = (function () {
     return { to: to, cc: d.cfg.hopThuChung, subject: '[SCP][Ban Triển khai] Báo cáo tuần ' + dmy(mon) + ' – ' + dmy(fri), html: wrap(parts, d) };
   }
 
-  return { tinNhanh: tinNhanh, lichTuan: lichTuan, banTinTuan: banTinTuan, baoCaoBTK: baoCaoBTK, mondayOf: mondayOf, ymdAdd: ymdAdd };
+  /**
+   * Chia đầu việc chưa xong của một người: quá hạn (qua 17:00 ngày hạn) và đến hạn trong `soNgay` ngày tới.
+   * viec: [{ wbs, ten, han: 'yyyy-MM-dd', pct }].
+   */
+  function phanLoaiViec(viec, now, soNgay) {
+    var toi = ymdAdd(C.ymdOf(now), soNgay == null ? 7 : soNgay), qh = [], sd = [];
+    (viec || []).forEach(function (v) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v.han || ''))) return;
+      if (now.getTime() > C.atLocal(v.han, '17:00').getTime()) qh.push(v);
+      else if (v.han <= toi) sd.push(v);
+    });
+    var byHan = function (a, b) { return a.han < b.han ? -1 : a.han > b.han ? 1 : 0; };
+    return { quaHan: qh.sort(byHan), sapDen: sd.sort(byHan) };
+  }
+
+  /**
+   * Email tổng hợp "Việc cần làm" gửi mọi người phải nhập liệu: một bảng theo người (quá hạn, đến hạn 7 ngày,
+   * chưa cập nhật tuần này, chờ xác nhận) + chi tiết. Tổ Thư ký xem bảng rồi gửi thêm email riêng khi cần.
+   * d.nguoi: [{ ma, hoTen, email, tb, viec: [{ wbs, ten, han, pct, daCapNhat }], choXN: [{ ma, tieuDe, han: Date }] }].
+   */
+  function viecCanLam(d, now) {
+    var mon = mondayOf(C.ymdOf(now)), fri = ymdAdd(mon, 4);
+    var nguoi = (d.nguoi || []).map(function (n) {
+      var p = phanLoaiViec(n.viec, now, 7);
+      return { n: n, qh: p.quaHan, sd: p.sapDen, chua: (n.viec || []).filter(function (v) { return !v.daCapNhat; }), xn: n.choXN || [] };
+    });
+    var coViec = nguoi.filter(function (x) { return x.n.viec.length || x.xn.length; }).sort(function (a, b) {
+      return (b.qh.length - a.qh.length) || (b.sd.length - a.sd.length) || (b.chua.length - a.chua.length) || String(a.n.hoTen).localeCompare(String(b.n.hoTen), 'vi');
+    });
+    var tong = function (k) { return coViec.reduce(function (s, x) { return s + x[k].length; }, 0); };
+    var hanDV = function (v) { return dmy(v.han); };
+    var chiTiet = function (k) {
+      var rows = [];
+      coViec.forEach(function (x) { x[k].forEach(function (v) { rows.push([x.n.hoTen, x.n.tb, v.wbs, v.ten, hanDV(v), (Number(v.pct) || 0) + '%']); }); });
+      return table(['Thành viên', 'Tiểu ban', 'Mã', 'Đầu việc', 'Hạn', 'Tiến độ'], rows);
+    };
+    var xnRows = [];
+    coViec.forEach(function (x) { x.xn.forEach(function (c) { xnRows.push([x.n.hoTen, c.ma, c.tieuDe, c.han ? C.formatShort(new Date(c.han)) : '']); }); });
+    var parts = [
+      '<p>Kính gửi các anh/chị thành viên dự án SCP,</p>',
+      '<p>Tổ Thư ký tổng hợp việc cần làm tuần ' + dmy(mon) + ' – ' + dmy(fri) + '. Đề nghị các anh/chị cập nhật tiến độ đầu việc được giao trước <b>' + esc(d.hanTxt || '') +
+        '</b> (phiếu Excel theo link cá nhân trong email riêng, hoặc Form cập nhật tuần), và ưu tiên các đầu việc quá hạn, sắp đến hạn.</p>',
+      '<p style="' + H + '">1. Tổng hợp theo thành viên (' + coViec.length + ' người)</p>',
+      table(['Thành viên', 'Tiểu ban', 'Đầu việc đang phụ trách', 'Quá hạn', 'Đến hạn trong 7 ngày', 'Chưa cập nhật tuần này', 'Chờ xác nhận'],
+        coViec.map(function (x) { return [x.n.hoTen, x.n.tb, x.n.viec.length, x.qh.length, x.sd.length, x.chua.length, x.xn.length]; })),
+      '<p style="' + H + '">2. Đầu việc quá hạn (' + tong('qh') + ')</p>', chiTiet('qh'),
+      '<p style="' + H + '">3. Đầu việc đến hạn trong 7 ngày tới (' + tong('sd') + ')</p>', chiTiet('sd'),
+      '<p style="' + H + '">4. Yêu cầu xác nhận đang chờ (' + xnRows.length + ')</p>', table(['Người xác nhận', 'Mã XN', 'Nội dung', 'Hạn'], xnRows),
+    ];
+    var to = (d.nguoi || []).filter(function (n) { return n.email; }).map(function (n) { return n.email; });
+    if (!to.length) throw new Error('Chưa có thành viên nào phải nhập liệu có email');
+    var uniq = to.filter(function (e, i) { return to.indexOf(e) === i; });
+    return { to: uniq.join('; '), cc: d.cfg.hopThuChung, subject: '[SCP] Việc cần làm tuần ' + dmy(mon) + ' – ' + dmy(fri) + ' (hạn cập nhật ' + (d.hanTxt || '') + ')', html: wrap(parts, d) };
+  }
+
+  return { tinNhanh: tinNhanh, lichTuan: lichTuan, banTinTuan: banTinTuan, baoCaoBTK: baoCaoBTK, viecCanLam: viecCanLam, phanLoaiViec: phanLoaiViec, mondayOf: mondayOf, ymdAdd: ymdAdd, dmy: dmy };
 })();
 if (typeof module !== 'undefined') module.exports = Reports;
