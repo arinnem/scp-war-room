@@ -24,8 +24,9 @@
 </style>
 </head>
 <body>
-<div class="guide"><b>Người báo cáo</b> là người nhận phiếu Excel / email nhắc và phải cập nhật tiến độ các đầu việc giao cho cả tiểu ban (đầu việc chưa ghi người phụ trách riêng). Mỗi tiểu ban có thể chọn một hoặc nhiều người, kể cả người ngoài tiểu ban (ví dụ Tổ Thư ký).
-  Để trống thì dùng mặc định: <b>Trưởng tiểu ban</b>. Đầu việc đã ghi người phụ trách riêng vẫn do người đó báo cáo. Nghiệm thu và xác nhận vẫn gửi Trưởng tiểu ban như cũ.</div>
+<div class="guide"><b>Người báo cáo</b> nhận phiếu Excel / email nhắc và cập nhật tiến độ cho <b>mọi đầu việc của tiểu ban</b>, kể cả đầu việc đã ghi người phụ trách riêng. Mỗi tiểu ban có thể chọn một hoặc nhiều người, kể cả người ngoài tiểu ban (ví dụ Tổ Thư ký).
+  Người phụ trách riêng vẫn thấy đầu việc trong phiếu của mình và tự cập nhật được, nhưng hạn 14:00 thứ Sáu chỉ tính cho người báo cáo.
+  Để trống thì dùng mặc định: đầu việc chung do <b>Trưởng tiểu ban</b> báo cáo, đầu việc riêng do người phụ trách báo cáo. Nghiệm thu và xác nhận vẫn gửi Trưởng tiểu ban như cũ.</div>
 <div id="app" class="muted">Đang tải…</div>
 <div class="bar"><button class="luu" id="luu" disabled>Lưu</button><button class="huy" id="dong">Đóng</button><span id="msg" class="muted"></span></div>
 <script>
@@ -45,12 +46,12 @@ function options(t){
 }
 function ve(){
   var doi = 0;
-  document.getElementById('app').innerHTML = '<table><thead><tr><th style="width:26%">Tiểu ban</th><th style="width:10%">Đầu việc cả tiểu ban</th><th>Người báo cáo</th></tr></thead><tbody>' +
+  document.getElementById('app').innerHTML = '<table><thead><tr><th style="width:26%">Tiểu ban</th><th style="width:12%">Đầu việc đang mở<br><span class="muted">(chung / tổng)</span></th><th>Người báo cáo</th></tr></thead><tbody>' +
     D.tb.map(function(t){
       var changed = CHON[t.ma].join(',') !== GOC[t.ma]; if (changed) doi++;
       var chips = CHON[t.ma].map(function(ma){ return '<span class="chip">' + esc(ten(ma)) + '<button title="Bỏ" data-tb="' + esc(t.ma) + '" data-bo="' + esc(ma) + '">×</button></span>'; }).join('');
       var loi = t.loi.length ? '<div class="muted" style="color:#b42318">Mã không hợp lệ hoặc không phải nhập liệu (sẽ bị bỏ khi lưu): ' + esc(t.loi.join(', ')) + '</div>' : '';
-      return '<tr class="' + (changed ? 'doi' : '') + '"><td><b>' + esc(t.ma) + '</b><div class="muted">' + esc(t.ten) + '</div></td><td>' + esc(t.soViec) + '</td><td>' +
+      return '<tr class="' + (changed ? 'doi' : '') + '"><td><b>' + esc(t.ma) + '</b><div class="muted">' + esc(t.ten) + '</div></td><td>' + esc(t.soViec) + ' / ' + esc(t.tongViec) + '</td><td>' +
         (chips || '<span class="muted">Mặc định – ' + esc(t.macDinh) + '</span><br>') +
         '<select data-tb="' + esc(t.ma) + '">' + options(t) + '</select>' + loi + '</td></tr>';
     }).join('') + '</tbody></table>';

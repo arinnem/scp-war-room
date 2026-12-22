@@ -172,7 +172,9 @@ test('AC-49 đầu việc giao cả tiểu ban nằm trong phiếu của đầu 
   g.ctx.set_(g.ctx.SH.GANTT_DB, tv10task._row, { Loai_PhuTrach: 'Tiểu ban' });
   const sh = g.ctx.read_(g.ctx.SH.TIEU_BAN).find((t) => t['Mã TB'] === 'TB-SH');
   g.ctx.set_(g.ctx.SH.TIEU_BAN, sh._row, { 'Đầu mối cập nhật (Mã TV)': 'TV06' });
-  assert.deepEqual([...g.ctx.phieuDauViec_(g.ctx.memberBy_('TV06')).map((r) => r.wbs)], ['2.1', '4.2']);
+  // Đầu mối nhận cả đầu việc chung của tiểu ban (2.1, 4.2) và đầu việc riêng của thành viên tiểu ban (1.1, 1.2 của TV07)
+  assert.deepEqual([...g.ctx.phieuDauViec_(g.ctx.memberBy_('TV06')).map((r) => r.wbs)], ['1.1', '1.2', '2.1', '4.2']);
+  assert.deepEqual([...g.ctx.phieuDauViec_(g.ctx.memberBy_('TV07')).map((r) => r.wbs)], ['1.1', '1.2'], 'người phụ trách vẫn tự cập nhật được');
 
   let shown = null;
   g.ctx.SpreadsheetApp.getUi = () => ({ showModalDialog: (h, title) => { shown = { h, title }; }, alert: () => {} });
@@ -182,7 +184,7 @@ test('AC-49 đầu việc giao cả tiểu ban nằm trong phiếu của đầu 
   assert.equal(list.length, 10);
   const x = list.find((m) => m.ma === 'TV06');
   assert.match(x.link, /\?u=[0-9a-f]{32}$/);
-  assert.equal(x.soViec, 2);
+  assert.equal(x.soViec, 4);
   assert.match(x.body, new RegExp(x.link.replace(/[?.]/g, '\\$&')));
   assert.match(x.subject, /14:00 thứ Sáu/);
 });
@@ -360,6 +362,15 @@ test('AC-63 chọn người báo cáo cho từng tiểu ban (nhiều người, c
   assert.equal(wbsOf('TV07'), '1.1,1.2,2.1,4.2');
   assert.match(wbsOf('TV09'), /1\.1,1\.2,2\.1/);
   assert.equal(wbsOf('TV06'), '', 'Trưởng tiểu ban không còn phải báo cáo');
+  // Đầu việc có người phụ trách riêng: người báo cáo cập nhật thay được; chỉ người báo cáo chịu hạn thứ Sáu
+  g.ctx.luuNguoiBaoCao({ 'TB-SH': ['TV09'] });
+  const f = g.ctx.nguoiCapNhatFn_();
+  assert.deepEqual([...f({ owners: 'TV07', maTB: 'TB-SH', loai: 'Cá nhân' })], ['TV07', 'TV09']);
+  assert.deepEqual([...f({ owners: 'TV07', maTB: 'TB-SH', loai: 'Cá nhân' }, true)], ['TV09']);
+  assert.deepEqual([...f({ owners: 'TV05', maTB: 'TB-DL', loai: 'Cá nhân' })], ['TV05'], 'tiểu ban chưa chọn người báo cáo: như cũ');
+  assert.deepEqual([...f({ owners: 'TV05', maTB: 'TB-DL', loai: 'Cá nhân' }, true)], ['TV05']);
+  const tbSH = g.ctx.nguoiBaoCaoData().tb.find((t) => t.ma === 'TB-SH');
+  assert.equal(tbSH.tongViec, 4);
   // Tiểu ban không có trong lựa chọn thì giữ nguyên
   assert.equal(g.ctx.luuNguoiBaoCao({}).doi, 0);
   // Nghiệm thu vẫn gửi Trưởng tiểu ban

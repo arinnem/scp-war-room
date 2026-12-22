@@ -1327,7 +1327,7 @@ function weeklyScore() {
   var phaiCapNhat = {};
   d.dauViec.forEach(function (v) {
     if (v.isSummary || v.trangThai === 'Hoàn thành') return;
-    nguoiCapNhat({ owners: v.phuTrach, maTB: v.maTB, loai: loaiPT[v.ma] }).forEach(function (ma) { phaiCapNhat[ma] = true; });
+    nguoiCapNhat({ owners: v.phuTrach, maTB: v.maTB, loai: loaiPT[v.ma] }, true).forEach(function (ma) { phaiCapNhat[ma] = true; });
   });
   var nopTuan = {};
   read_(SH.CAP_NHAT).forEach(function (r) {
@@ -1806,13 +1806,14 @@ function menuNguoiBaoCao() {
 function nguoiBaoCaoData() {
   var mem = members_().filter(phaiNhapLieu_), dauMoi = dauMoiTB_(), byMa = {};
   mem.forEach(function (m) { byMa[m.ma] = m; });
-  var leaves = {}, hasChild = {}, all = read_(SH.GANTT_DB);
+  var leaves = {}, tong = {}, hasChild = {}, all = read_(SH.GANTT_DB);
   all.forEach(function (r) { if (r['Parent']) hasChild[String(r['Parent']).trim()] = true; });
   all.forEach(function (r) {
     var wbs = String(r['WBS'] || '').trim();
     if (!wbs || hasChild[wbs] || String(r['Row_Type'] || 'task').toLowerCase() !== 'task' || r['TrangThai'] === 'Hoàn thành') return;
     var owners = String(r['PhuTrach_MaTV'] || '').split(/[\s,;\/]+/).filter(function (x) { return x && byMa[x]; });
     if (r['Loai_PhuTrach'] === 'Tiểu ban' || !owners.length) leaves[r['MaTB']] = (leaves[r['MaTB']] || 0) + 1;
+    tong[r['MaTB']] = (tong[r['MaTB']] || 0) + 1;
   });
   var nhan = function (m) { return m.ma + ' – ' + m.hoTen; };
   return {
@@ -1820,7 +1821,7 @@ function nguoiBaoCaoData() {
     tb: read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB']; }).map(function (t) {
       var trongTB = mem.filter(function (m) { return m.maTB === t['Mã TB']; });
       var truong = trongTB.filter(function (m) { return /trưởng/i.test(m.vaiTro); });
-      return { ma: t['Mã TB'], ten: t['Tên tiểu ban'], soViec: leaves[t['Mã TB']] || 0,
+      return { ma: t['Mã TB'], ten: t['Tên tiểu ban'], soViec: leaves[t['Mã TB']] || 0, tongViec: tong[t['Mã TB']] || 0,
         chon: (dauMoi[t['Mã TB']] || []).filter(function (x) { return byMa[x]; }),
         loi: (dauMoi[t['Mã TB']] || []).filter(function (x) { return !byMa[x]; }),
         macDinh: truong.length ? 'Trưởng tiểu ban: ' + truong.map(nhan).join(', ')
@@ -1852,7 +1853,10 @@ function luuNguoiBaoCao(chon) {
  *  - Loai_PhuTrach = "Tiểu ban", hoặc chưa có PhuTrach_MaTV → người phụ trách của tiểu ban (MaTB):
  *    Người báo cáo đã chọn (cột "Đầu mối cập nhật (Mã TV)", có thể nhiều người); chưa chọn → Trưởng tiểu ban;
  *    chưa có trưởng → các thành viên của tiểu ban đó.
- *  - còn lại → các mã trong PhuTrach_MaTV.
+ *  - còn lại → các mã trong PhuTrach_MaTV; nếu tiểu ban (MaTB) đã chọn người báo cáo thì người báo cáo cũng cập nhật
+ *    thay được (có trong phiếu, email nhắc).
+ * nguoiCapNhat(t) = ai được/được nhắc cập nhật; nguoiCapNhat(t, true) = ai chịu hạn 14:00 thứ Sáu (đã chọn người báo cáo
+ * thì chỉ người báo cáo chịu hạn, người phụ trách vẫn tự cập nhật được nhưng không bị tính trễ).
  * Chỉ tính người phải nhập liệu (không gồm Ban Chỉ đạo).
  */
 function nguoiCapNhatFn_(mem) {
@@ -1870,9 +1874,13 @@ function nguoiCapNhatFn_(mem) {
     var list = chon.length ? chon : (truong.length ? truong : trongTB).map(function (m) { return m.ma; });
     return (theoTB[maTB] = list);
   };
-  return function (t) {
+  return function (t, chiuHan) {
     var owners = String(t.owners || '').split(/[\s,;\/]+/).filter(function (x) { return x && nhap[x]; });
-    return t.loai === 'Tiểu ban' || !owners.length ? tbNguoi(t.maTB) : owners;
+    if (t.loai === 'Tiểu ban' || !owners.length) return tbNguoi(t.maTB);
+    var chon = t.maTB ? (dauMoi[t.maTB] || []).filter(function (x) { return nhap[x]; }) : [];
+    if (!chon.length) return owners;
+    if (chiuHan) return chon;
+    return owners.concat(chon.filter(function (x) { return owners.indexOf(x) < 0; }));
   };
 }
 /** Đầu việc lá, chưa Hoàn thành, mà người này phải cập nhật (xem nguoiCapNhatFn_). */
