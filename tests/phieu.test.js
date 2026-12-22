@@ -339,3 +339,54 @@ test('AC-62 báo Hoàn thành: % tự thành 100 (công thức trong phiếu Exc
   assert.deepEqual(pl.quaHan.map((v) => v.wbs).join(), 'C');
   assert.deepEqual(pl.sapDen.map((v) => v.wbs).join(), 'F');
 });
+
+test('AC-63 chọn người báo cáo cho từng tiểu ban (nhiều người, cả người ngoài tiểu ban) thay cho Trưởng tiểu ban; Ban Chỉ đạo / mã sai bị bỏ; nghiệm thu vẫn gửi Trưởng', () => {
+  const g = load({ now: '2026-12-20T12:00:00+07:00' });
+  g.ctx.setup();
+  g.ctx.read_(g.ctx.SH.GANTT_DB).filter((r) => r.Row_Type === 'task').forEach((r) => g.ctx.set_(g.ctx.SH.GANTT_DB, r._row, { PhuTrach_MaTV: '' }));
+  const wbsOf = (ma) => [...g.ctx.phieuDauViec_(g.ctx.memberBy_(ma)).map((r) => r.wbs)].join();
+  const d0 = g.ctx.nguoiBaoCaoData();
+  const sh0 = d0.tb.find((t) => t.ma === 'TB-SH');
+  assert.deepEqual([...sh0.chon], []);
+  assert.match(sh0.macDinh, /^Trưởng tiểu ban: TV06/);
+  assert.equal(sh0.soViec, 4);
+
+  // Chọn TV07 (trong TB) + TV09 (Tổ Thư ký); mã không tồn tại bị bỏ
+  const r = g.ctx.luuNguoiBaoCao({ 'TB-SH': ['TV07', 'TV09', 'TV99', 'TV07'] });
+  assert.equal(r.doi, 1);
+  const row = g.ctx.read_(g.ctx.SH.TIEU_BAN).find((t) => t['Mã TB'] === 'TB-SH');
+  assert.equal(row['Đầu mối cập nhật (Mã TV)'], 'TV07, TV09');
+  assert.deepEqual([...r.data.tb.find((t) => t.ma === 'TB-SH').chon], ['TV07', 'TV09']);
+  assert.equal(wbsOf('TV07'), '1.1,1.2,2.1,4.2');
+  assert.match(wbsOf('TV09'), /1\.1,1\.2,2\.1/);
+  assert.equal(wbsOf('TV06'), '', 'Trưởng tiểu ban không còn phải báo cáo');
+  // Tiểu ban không có trong lựa chọn thì giữ nguyên
+  assert.equal(g.ctx.luuNguoiBaoCao({}).doi, 0);
+  // Nghiệm thu vẫn gửi Trưởng tiểu ban
+  const dv = g.ctx.read_(g.ctx.SH.GANTT_DB).find((x) => x.Row_Type === 'task' && x.MaTB === 'TB-SH');
+  g.ctx.xnChoDauViec_(dv, 'NTSP');
+  const xn = g.ctx.read_(g.ctx.SH.XAC_NHAN).filter((x) => x['Đối tượng'] === dv.WBS).map((x) => x['Mã TV xác nhận']);
+  assert.deepEqual([...xn], ['TV06']);
+  // Bỏ hết → về mặc định Trưởng tiểu ban
+  g.ctx.luuNguoiBaoCao({ 'TB-SH': [] });
+  assert.equal(wbsOf('TV06'), '1.1,1.2,2.1,4.2');
+});
+
+test('AC-64 hộp thoại Link phiếu: ẩn nút mở Outlook, tải email cập nhật tuần dạng .eml (từng người hoặc .zip tất cả)', () => {
+  const g = boot();
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'PhieuLinks.html'), 'utf8');
+  assert.doesNotMatch(html, /'>Mở email trong Outlook<\/a>/);
+  assert.match(html, /Tải email \(\.eml\)/);
+  assert.match(html, /Tải tất cả \(\.zip\)/);
+  const one = g.ctx.phieuLinkEml('TV07');
+  assert.match(one.ten, /^TV07 .*\.eml$/);
+  const eml = Buffer.from(one.b64, 'base64').toString('utf8');
+  assert.match(eml, /^X-Unsent: 1\r\nTo: /);
+  assert.match(eml, /Subject: =\?UTF-8\?B\?/);
+  const body = Buffer.from(eml.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8');
+  assert.match(body, /\?u=[0-9a-f]{32}/);
+  const all = g.ctx.phieuLinkEml('');
+  assert.equal(all.mime, 'application/zip');
+  assert.ok(all.n >= 2);
+  assert.throws(() => g.ctx.phieuLinkEml('TV99'), /Không tìm thấy/);
+});

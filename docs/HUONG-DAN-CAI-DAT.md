@@ -16,7 +16,7 @@
 1. Tạo Google Sheet trống, đặt tên `"SCP War Room"`.
 2. Mở **Tiện ích mở rộng → Apps Script**. Tạo các file và dán nội dung tương ứng trong thư mục `apps-script/`:
    - Script (`.gs`): `Core.gs`, `Reports.gs`, `Qr.gs`, `Phieu.gs`, `Code.gs`, `Setup.gs` (lấy từ file `.js` cùng tên).
-   - Giao diện (`.html`): `Confirm.html`, `Composer.html`, `Report.html`, `GanttImport.html`, `PhieuPage.html`, `PhieuKetQua.html`, `PhieuLinks.html`.
+   - Giao diện (`.html`): `Confirm.html`, `Composer.html`, `Report.html`, `GanttImport.html`, `PhieuPage.html`, `PhieuKetQua.html`, `PhieuLinks.html`, `NguoiBaoCao.html`.
    - Bật **"Hiển thị tệp kê khai appsscript.json"** trong Cài đặt dự án rồi dán nội dung `appsscript.json`.
 3. Chọn hàm `setup` → **Chạy** → cấp quyền (Sheets, Forms, Drive, gửi email). Khi xong:
    - Hệ thống tự khởi tạo đủ 5 tab Gantt từ bộ mẫu chuẩn `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx` kèm công thức Google Sheets động (`WORKDAY.INTL`, `NETWORKDAYS.INTL`, `MIN`/`MAX`, `COUNTIF`, và công thức gộp tiến độ `TrangThai`/`Pct_HoanThanh` 3 cấp WBS) và **khóa Data Validation dạng danh sách chọn (Dropdown)** cho mọi cột chuẩn (`Row_Type`, `CauPhan`, `Priority`, `Show_Gate_Line`, `MaTB`, `PhuTrach_MaTV`, `TrangThai`, `Pct_HoanThanh` 0–100, `NghiemThu`...).
@@ -71,7 +71,7 @@
   - `Gantt_Database`: `Loai_PhuTrach` (Cá nhân / Tiểu ban / Chính + hỗ trợ), `HoTro_MaTV` (mã TV hỗ trợ, phân tách dấu phẩy), `BuocTiepTheo`, `NgayDuKienXong`, `MucRuiRo` (Xanh / Vàng / Đỏ), `CapNhatLuc` (tự ghi khi nộp Form).
   - `DM_TieuBan`: `Đầu mối cập nhật (Mã TV)` (người chịu trách nhiệm cập nhật đúng hạn cho tiểu ban) và `Tên khác (PIC)` (các cách gọi trong cột PIC, phân tách `;`, ví dụ `G4; Đấu thầu và mua sắm`).
   - `CapNhatNgay`: `Bước tiếp theo`, `Ngày dự kiến xong`, `Mức rủi ro`.
-- `setup()` KHÔNG thêm/xóa/đổi tên tiểu ban; chỉ điền `Tên khác (PIC)` còn trống cho tiểu ban đã có: mã cổng trong tên hoặc dạng "Cổng G4" trong Ghi chú (→ `G4`), và cách gọi quen thuộc của tiểu ban chung (Thư ký, Số hóa, Quy trình, Thanh tra & KSRR, Thiết kế). Sau đó Tổ Thư ký điền `Đầu mối cập nhật` cho từng tiểu ban.
+- `setup()` KHÔNG thêm/xóa/đổi tên tiểu ban; chỉ điền `Tên khác (PIC)` còn trống cho tiểu ban đã có: mã cổng trong tên hoặc dạng "Cổng G4" trong Ghi chú (→ `G4`), và cách gọi quen thuộc của tiểu ban chung (Thư ký, Số hóa, Quy trình, Thanh tra & KSRR, Thiết kế). Sau đó Tổ Thư ký chọn người báo cáo cho từng tiểu ban qua menu **SCP War Room → Chọn người báo cáo cho từng tiểu ban** (một hoặc nhiều người, kể cả người ngoài tiểu ban; ghi vào cột `Đầu mối cập nhật (Mã TV)`, các mã cách nhau dấu phẩy). Để trống thì mặc định là Trưởng tiểu ban. Nghiệm thu và xác nhận vẫn gửi Trưởng tiểu ban.
 - Khi nạp `.xlsx`, đầu việc chưa có `MaTB` được tự gán theo `PIC` (khớp tên hoặc tên khác, ví dụ "Tiểu Ban G4" → tiểu ban có tên khác `G4`).
 - Form "Cập nhật công việc hằng ngày" đã tạo trước đây được đổi tên thành "hằng tuần" và thêm 3 câu hỏi mới; câu trả lời cũ giữ nguyên.
 - Hạn nộp sửa ở `CauHinh.GIO_HAN_CAP_NHAT_TUAN` (mặc định `14:00`, thứ Sáu). Lịch hằng giờ tự làm mới danh sách chọn trong Form (đầu việc/thành viên mới thêm trên Sheet xuất hiện trong vòng 1 giờ).
@@ -83,7 +83,7 @@
 ### Cập nhật bằng phiếu Excel (song song với Form)
 
 - Mỗi người phải cập nhật có **1 link cá nhân** (Web app `?u=<mã phiếu>`). Mở link → **Tải phiếu Excel** (file `.xlsx` đã điền sẵn các đầu việc của mình kèm trạng thái, %, bước tiếp theo, ngày dự kiến xong, mức rủi ro hiện tại) → sửa các cột nền trắng trên Excel → lưu → **Nộp phiếu** tại chính link đó.
-- Phiếu gồm các đầu việc lá chưa Hoàn thành mà người đó phụ trách (`PhuTrach_MaTV`). Đầu việc giao cả tiểu ban (`Loai_PhuTrach = Tiểu ban`, hoặc chỉ có `MaTB` mà chưa có người phụ trách) vào phiếu của `Đầu mối cập nhật` của tiểu ban; chưa có đầu mối thì vào phiếu Trưởng tiểu ban; tiểu ban không có trưởng (ví dụ Tổ Thư ký) thì vào phiếu từng thành viên. Quy tắc này cũng dùng để tính hạn 14:00 thứ Sáu.
+- Phiếu gồm các đầu việc lá chưa Hoàn thành mà người đó phụ trách (`PhuTrach_MaTV`). Đầu việc giao cả tiểu ban (`Loai_PhuTrach = Tiểu ban`, hoặc chỉ có `MaTB` mà chưa có người phụ trách) vào phiếu của (các) người báo cáo đã chọn cho tiểu ban; chưa chọn thì vào phiếu Trưởng tiểu ban; tiểu ban không có trưởng (ví dụ Tổ Thư ký) thì vào phiếu từng thành viên. Quy tắc này cũng dùng để tính hạn 14:00 thứ Sáu.
 - Hạn trên phiếu là 14:00 thứ Sáu tuần này; sau giờ đó (và thứ Bảy, Chủ nhật) phiếu hiện hạn thứ Sáu tuần sau.
 - Khi nộp, dòng nào thay đổi được ghi y hệt Form cập nhật tuần (dòng mới ở `CapNhatNgay`, cập nhật `Gantt_Database`, "Hoàn thành – gửi nghiệm thu" tự tạo yêu cầu nghiệm thu); dòng không đổi được bỏ qua. Hệ thống từ chối phiếu của người khác, đầu việc không thuộc phần mình và file không phải `.xlsx`, rồi báo rõ dòng nào bị bỏ qua.
 - Tổ Thư ký: menu **SCP War Room → "Link phiếu Excel cập nhật tuần (từng người)"** liệt kê từng người kèm nút chép người nhận, tiêu đề, nội dung email (đã có link) để dán vào Outlook. Link được lưu ở cột `Mã phiếu cập nhật` (cuối `DM_ThanhVien`, không xuất ra Public). Cấp lại link cho ai: xóa ô đó rồi mở lại menu.
