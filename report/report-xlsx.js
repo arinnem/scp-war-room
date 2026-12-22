@@ -98,6 +98,16 @@
       add('risk-' + f.key + '-note', 'Nội dung cần lưu ý', ctx, 'Nhận định: ảnh hưởng tới mốc / đường găng', { findingKey: f.key });
       add('risk-' + f.key + '-measure', 'Nội dung cần lưu ý', '↳ Biện pháp mặc định: ' + f.measures.join(' '), 'Biện pháp bổ sung (nếu có)');
     });
+    (m.tbCards || []).forEach(function (t) {
+      (t.parts || []).filter(function (x) { return x.free; }).forEach(function (x) {
+        add(x.phKey, 'Tiểu ban', (t.short || 'Thẻ tự nhập') + ' — dòng thông tin tự nhập', 'Thông tin (tự nhập)');
+      });
+    });
+    (m.riskCards || []).forEach(function (c) {
+      const name = c.finding ? c.finding.title : 'Thẻ tự nhập';
+      (c.facts || []).filter(function (x) { return x.free; }).forEach(function (x) { add(x.phKey, 'Nội dung cần lưu ý', name + ' — diễn giải tự nhập', 'Diễn giải (tự nhập)'); });
+      (c.measures || []).filter(function (x) { return x.free; }).forEach(function (x) { add(x.phKey, 'Nội dung cần lưu ý', name + ' — biện pháp tự nhập', 'Biện pháp (tự nhập)'); });
+    });
     (m.riskCards || []).filter(function (c) { return c.manual; }).forEach(function (c, i) {
       const note = 'Thẻ tự nhập ' + (i + 1);
       add('risk-' + c.id + '-title', 'Nội dung cần lưu ý', note + ' — tiêu đề', 'Nội dung cần lưu ý (nhận định)');

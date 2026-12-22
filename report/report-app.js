@@ -119,6 +119,18 @@
     return '<button type="button" class="ed-plus" data-add="' + esc(list) + '" title="Thêm vào báo cáo kỳ này">+' + (text ? ' ' + esc(text) : '') + '</button>';
   }
 
+  // gạch đầu dòng trong thẻ (ẩn từng dòng, thêm dòng tự nhập)
+  function bulletList(items, list, hint) {
+    return '<ul class="ed-ul">' + items.map(function (x) {
+      return '<li class="ed-host">' + (x.free ? ph(x.phKey, hint, 'span', true) : esc(x.text)) + delBtn(x.eid, x.free ? 'Dòng tự nhập' : x.text) + '</li>';
+    }).join('') + '<li class="ed-row">' + addBtn(list) + '</li></ul>';
+  }
+  function tbParts(t) {
+    return '<span class="tb-parts">' + t.parts.map(function (x) {
+      return '<span class="tbp ed-host' + (x.flag ? ' fl' : '') + '">' + (x.free ? ph(x.phKey, 'Thông tin (tự nhập)', 'span', true) : esc(x.text)) + delBtn(x.eid, x.free ? 'Dòng tự nhập' : x.text) + '</span>';
+    }).join('') + '<span class="ed-row">' + addBtn(t.partsList) + '</span>.</span>';
+  }
+
   // ───────── dựng báo cáo ─────────
   function pbar(p) {
     return '<div class="pbar"><div class="pbar-t"><div class="pbar-f" style="width:' + p + '%"></div></div><b>' + p + '%</b></div>';
@@ -250,14 +262,12 @@
     h += '<div class="phd">Tình hình cập nhật thông tin của các Tiểu ban <small>Tuần ' + per.week + ' · theo cột Báo cáo tuần</small></div><div class="tbs">' +
       m.tbCards.map(function (t) {
         if (t.free) {
-          return '<div class="tb ed-host"><h4>' + ph(t.phKey + '-name', 'Đơn vị (tự nhập)', 'span', true) + '</h4><p>' + ph(t.phKey, 'Ghi chú tuần', 'span', true) + '</p>' + delBtn(t.eid, 'Thẻ tự nhập') + '</div>';
+          return '<div class="tb ed-host"><h4>' + ph(t.phKey + '-name', 'Đơn vị (tự nhập)', 'span', true) + '</h4><p>' + tbParts(t) + ' ' + ph(t.phKey, 'Ghi chú tuần', 'span', true) + '</p>' + delBtn(t.eid, 'Thẻ tự nhập') + '</div>';
         }
         const cls = t.status === 'r' ? 'r' : (t.status === 'g' ? '' : 'a');
         const st = t.status === 'r' ? 'r' : (t.status === 'g' ? 'g' : 'a');
-        const facts = t.taskCount + ' đầu việc · ' + t.pct + '% · ' + t.done + ' xong' +
-          (t.flagged ? ' · <b>' + t.flagged + ' gắn cờ</b> → TB Thanh tra, tuân thủ' : '');
-        return '<div class="tb ed-host ' + cls + '"><h4>' + esc(t.short) + ' <span class="st ' + st + '">' + esc(t.statusLabel) + '</span></h4><p>' + facts + '. ' +
-          ph(t.phKey, 'Ghi chú tuần', 'span', true) + '</p>' + delBtn(t.eid, t.short) + '</div>';
+        return '<div class="tb ed-host ' + cls + '"><h4>' + esc(t.short) + ' <span class="st ' + st + '">' + esc(t.statusLabel) + '</span></h4>' +
+          '<p>' + tbParts(t) + ' ' + ph(t.phKey, 'Ghi chú tuần', 'span', true) + '</p>' + delBtn(t.eid, t.short) + '</div>';
       }).join('') + '<div class="ed-row ed-card">' + addBtn('tb', 'thẻ') + '</div></div>';
 
     // Nội dung cần lưu ý: phát hiện từ bộ quy tắc (chọn tối đa 3) + thẻ nhận định thủ công cho đủ 3
@@ -267,10 +277,10 @@
         eid: c.eid, delLabel: f.title,
         cls: f.level === 'r' ? 'red' : '', rag: f.level,
         title: f.title,
-        body: '<ul>' + f.facts.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+        body: bulletList(c.facts, c.factsList, 'Diễn giải (tự nhập)') +
           ph('risk-' + f.key + '-note', 'Nhận định: ảnh hưởng tới mốc / đường găng'),
         lb: 'Biện pháp kiểm soát',
-        measures: '<ul>' + f.measures.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' +
+        measures: bulletList(c.measures, c.measuresList, 'Biện pháp (tự nhập)') +
           ph('risk-' + f.key + '-measure', 'Biện pháp bổ sung (nếu có)'),
         rule: f.ruleName,
       };
@@ -280,9 +290,9 @@
       cards.push({
         eid: c.eid, delLabel: 'Thẻ tự nhập',
         cls: '', rag: 'a', titlePh: ph('risk-' + k + '-title', 'Nội dung cần lưu ý (nhận định)', 'span'),
-        body: ph('risk-' + k + '-body', 'Mô tả, tác động tới mốc'),
+        body: ph('risk-' + k + '-body', 'Mô tả, tác động tới mốc') + bulletList(c.facts, c.factsList, 'Diễn giải (tự nhập)'),
         lb: 'Giải pháp / Biện pháp kiểm soát',
-        measures: ph('risk-' + k + '-measure', 'Giải pháp, đơn vị thực hiện, thời hạn'),
+        measures: ph('risk-' + k + '-measure', 'Giải pháp, đơn vị thực hiện, thời hạn') + bulletList(c.measures, c.measuresList, 'Biện pháp (tự nhập)'),
       });
     });
     h += '<div class="phd">Nội dung cần lưu ý và biện pháp kiểm soát <small>' + m.findings.length + ' phát hiện từ ' + m.rules.length + ' quy tắc War Room</small></div><div class="risks">' + cards.map(function (c, i) {
@@ -430,7 +440,7 @@
   }
   function doDelete(eid, label) {
     const e = getEdits();
-    const m = /^([a-z0-9]+):\+(.+)$/.exec(eid);
+    const m = /^(.+):\+([^:]+)$/.exec(eid);
     if (/^risk:f:/.test(eid)) {
       explicitRisk(e);
       writeJson(selKey(model), model.riskSelected.filter(function (k) { return 'risk:f:' + k !== eid; }));
@@ -484,10 +494,11 @@
       }
       h += '<button type="button" class="em-it em-free" data-free="1">✎ Thẻ tự nhập</button>';
     } else {
-      if (list !== 'tb') {
+      if (list !== 'tb' && list.indexOf('~') < 0) {
         h += '<div class="em-sec">Hạng mục War Room (số liệu tự tính)</div><input type="search" class="em-q" placeholder="Tìm WBS hoặc tên…" autocomplete="off"><div class="em-res"></div>';
       }
       h += '<button type="button" class="em-it em-free" data-free="1">✎ ' + (list === 'tb' ? 'Thẻ tự nhập' : 'Dòng tự nhập') + '</button>';
+      if (list.indexOf('~') >= 0 && !hiddenHere.length) { doAdd(list, { free: true }); return; }
     }
     menu.innerHTML = h;
     document.body.appendChild(menu);
@@ -553,6 +564,7 @@
     doc.querySelectorAll('script, #gen-bar, .tpl-toast, .ed-x, .ed-row, .ed-menu, link[rel=stylesheet][href="report.css"], #btnSaveHtml').forEach(function (n) { n.remove(); });
     doc.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable'); });
     doc.querySelectorAll('.ph').forEach(function (n) { if (!n.textContent.trim()) n.remove(); else n.classList.add('filled'); });
+    doc.querySelectorAll('ul.ed-ul > li, .tb-parts > .tbp').forEach(function (n) { if (!n.textContent.replace(/−/g, '').trim()) n.remove(); });
     doc.querySelector('body').classList.remove('has-gen', 'free-edit', 'slide-mode');
     const st = document.createElement('style');
     st.textContent = css;
