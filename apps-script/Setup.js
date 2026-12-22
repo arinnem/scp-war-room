@@ -489,7 +489,8 @@ function formats_() {
   wm.getRange(2, col(SH.WEEKLY_MEETINGS, 'TrangThai_Hop'), wmMax, 1).setDataValidation(listRule(['Dự kiến', 'Đã họp', 'Hủy']));
 
   tbSheet.getRange(2, col(SH.TIEU_BAN, 'Cấu phần chính'), 50, 1).setDataValidation(phaseCpRule);
-  tbSheet.getRange(2, col(SH.TIEU_BAN, 'Đầu mối cập nhật (Mã TV)'), 50, 1).setDataValidation(rangeRule(tvRange));
+  // Người báo cáo: có thể nhiều mã TV (cách nhau dấu phẩy), chọn qua menu "Chọn người báo cáo cho từng tiểu ban".
+  tbSheet.getRange(2, col(SH.TIEU_BAN, 'Đầu mối cập nhật (Mã TV)'), 50, 1).clearDataValidations();
   tvSheet.getRange(2, col(SH.THANH_VIEN, 'Mã TB'), 200, 1).setDataValidation(rangeRule(tbRange));
   tvSheet.getRange(2, col(SH.THANH_VIEN, 'Ban Triển khai'), 200, 2).setDataValidation(listRule(['Có', 'Không']));
 

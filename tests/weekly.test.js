@@ -26,7 +26,7 @@ test('AC-40 setup(): cột cập nhật tuần, dropdown, tên khác (PIC) cho t
   assert.deepEqual([...gd.getRange(3, col('MucRuiRo')).getDataValidation().getCriteriaValues()[0]], ['Xanh', 'Vàng', 'Đỏ']);
   const tbHead = g.sheet('DM_TieuBan').rows[0];
   const dmRule = g.sheet('DM_TieuBan').getRange(2, tbHead.indexOf('Đầu mối cập nhật (Mã TV)') + 1).getDataValidation();
-  assert.ok(String(dmRule.getCriteriaValues()[0]).startsWith('DM_ThanhVien!'));
+  assert.equal(dmRule, null, 'Người báo cáo có thể nhiều mã TV nên không gắn dropdown 1 giá trị');
 
   const tb = g.sheet('DM_TieuBan').table();
   assert.equal(tb.length, 6, 'không tự thêm tiểu ban (danh mục thật do Tổ Thư ký quản lý)');

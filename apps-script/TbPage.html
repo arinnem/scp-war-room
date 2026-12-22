@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --ink:#1f2933; --muted:#52606d; --line:#e4e7eb; --gold:#7a5a00; --band:#f8f3e6; --ok:#1e7a4c; --no:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Arial, Helvetica, sans-serif; color:var(--ink); background:#fafaf7; font-size:16px; line-height:1.5; }
+  .wrap { max-width:640px; margin:0 auto; padding:20px 16px 40px; }
+  .brand { font-size:13px; color:var(--gold); letter-spacing:.4px; text-transform:uppercase; }
+  h1 { font-size:20px; font-weight:600; margin:6px 0 14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+  .step { font-weight:600; margin-bottom:6px; }
+  .deadline { padding:10px 12px; border-left:3px solid #c98a00; background:#fff8e6; font-size:15px; margin-bottom:14px; }
+  button, .file { font:inherit; border-radius:8px; padding:14px; width:100%; cursor:pointer; border:1px solid transparent; min-height:48px; }
+  .b-main { background:var(--ok); color:#fff; }
+  .b-alt { background:#fff; color:var(--ink); border-color:#c9ced4; }
+  button[disabled] { opacity:.6; cursor:default; }
+  input[type=file], select, input[type=text] { width:100%; margin:6px 0 10px; font-size:15px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .ok { border-left:4px solid var(--ok); }
+  .warn { border-left:4px solid #c98a00; }
+  .err { border-left:4px solid var(--no); }
+  ul { margin:6px 0 0 18px; padding:0; }
+  a { color:#0b5cad; }
+  input[type=text], select { font:inherit; padding:10px; border:1px solid #c9ced4; border-radius:8px; }
+  label { font-size:14px; font-weight:600; display:block; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">Dự án SCP · War Room</div>
+  <h1>Cập nhật tiến độ cả tiểu ban bằng Excel</h1>
+  <div id="app"></div>
+  <p class="muted">Ai cũng tải được phiếu. Nộp phiếu cần Mã cập nhật tiểu ban (chỉ người báo cáo và Trưởng tiểu ban có). Thành viên khác cập nhật đầu việc của mình bằng link phiếu cá nhân trong email hằng tuần.</p>
+</div>
+<script>
+var VM = <?!= vm ?>;
+var CHO_TAI = 20000, CHO_NOP = 45000, MA = '', TB = null;
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function $(id){ return document.getElementById(id); }
+function busy(id, on, label){ var b = $(id); b.disabled = on; if (label) b.textContent = label; }
+function taiUrl(){ var v = $('tb').value; return VM.webUrl && v ? VM.webUrl + '?tb=1&taiTB=' + encodeURIComponent(v) : ''; }
+$('app').innerHTML = !VM.tb.length ? '<div class="card warn">Chưa có tiểu ban nào có đầu việc đang mở.</div>' :
+  '<div class="card"><label for="tb">Tiểu ban</label><select id="tb" style="width:100%">' +
+    VM.tb.map(function(t){ return '<option value="' + esc(t.ma) + '">' + esc(t.ma + ' – ' + t.ten + ' (' + t.soViec + ' đầu việc)') + '</option>'; }).join('') + '</select>' +
+    '<label for="ma" style="margin-top:12px">Mã cập nhật tiểu ban <span class="muted">(người báo cáo / Trưởng tiểu ban)</span></label>' +
+    '<input type="text" id="ma" autocomplete="off" spellcheck="false" style="width:100%" placeholder="Dán mã 32 ký tự trong email của Tổ Thư ký">' +
+    '<div id="maMsg" class="muted" style="margin-top:6px">Có mã: phiếu điền sẵn đủ thông tin và nộp được. Không có mã: chỉ tải phiếu xem (trạng thái, %).</div></div>' +
+  '<div class="card"><div class="step">Bước 1 · Tải phiếu Excel cả tiểu ban</div>' +
+    '<button class="b-alt" id="dl">Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div>' +
+    (VM.webUrl ? '<div class="muted" style="margin-top:6px">Bấm mà chờ lâu không thấy file? <a id="dlTT" href="#">Tải trực tiếp (bản xem)</a>.</div>' : '') + '</div>' +
+  '<div class="card"><div class="step">Bước 2 · Nộp phiếu đã điền</div>' +
+    '<label for="ai">Người nộp</label><select id="ai" style="width:100%" disabled><option value="">Nhập mã cập nhật tiểu ban ở trên trước</option></select>' +
+    '<input type="file" id="f" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="margin-top:10px">' +
+    '<button class="b-main" id="up">Nộp phiếu</button></div><div id="res"></div>';
+if (VM.tb.length) {
+  var dlTT = $('dlTT');
+  if (dlTT) { var sync = function(){ dlTT.href = taiUrl(); }; sync(); $('tb').addEventListener('change', sync); }
+  var hen;
+  $('ma').addEventListener('input', function(){ clearTimeout(hen); hen = setTimeout(kiemMa, 400); });
+  $('dl').addEventListener('click', taiPhieu);
+  $('up').addEventListener('click', nopPhieu);
+}
+function kiemMa(){
+  var v = $('ma').value.trim().toLowerCase(), msg = $('maMsg'), ai = $('ai');
+  MA = ''; TB = null; ai.disabled = true; ai.innerHTML = '<option value="">Nhập mã cập nhật tiểu ban ở trên trước</option>';
+  if (!v) { msg.textContent = 'Có mã: phiếu điền sẵn đủ thông tin và nộp được. Không có mã: chỉ tải phiếu xem (trạng thái, %).'; return; }
+  if (!/^[0-9a-f]{32}$/.test(v)) { msg.textContent = 'Mã gồm 32 ký tự (chữ a–f và số).'; return; }
+  msg.textContent = 'Đang kiểm tra mã…';
+  google.script.run.withSuccessHandler(function(r){
+    MA = v; TB = r.maTB;
+    $('tb').value = r.maTB; if (dlTT) dlTT.href = taiUrl();
+    msg.innerHTML = '✓ Mã đúng: <b>' + esc(r.maTB + ' – ' + r.ten) + '</b>.';
+    ai.innerHTML = (r.nguoi.length > 1 ? '<option value="">Chọn tên của anh/chị…</option>' : '') +
+      r.nguoi.map(function(m){ return '<option value="' + esc(m.ma) + '">' + esc(m.ma + ' – ' + m.hoTen) + '</option>'; }).join('');
+    ai.disabled = false;
+  }).withFailureHandler(function(e){ msg.textContent = e.message || String(e); }).tbKiemMa(v);
+}
+function luuFile(r){
+  var bin = atob(r.b64), u8 = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  var url = URL.createObjectURL(new Blob([u8], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  var a = document.createElement('a'); a.href = url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
+}
+function taiPhieu(){
+  var maTB = $('tb').value, m0 = $('dlMsg'), xong = false;
+  busy('dl', true, 'Đang tạo phiếu…'); m0.textContent = '';
+  var h = setTimeout(function(){
+    if (xong) return; busy('dl', false, 'Tải phiếu Excel');
+    m0.innerHTML = taiUrl() ? '<b>Trình duyệt chưa nhận được phiếu.</b> <a href="' + esc(taiUrl()) + '">Bấm vào đây để tải trực tiếp (bản xem)</a>.' : 'Trình duyệt chưa nhận được phiếu. Vui lòng thử lại bằng cửa sổ ẩn danh.';
+  }, CHO_TAI);
+  google.script.run.withSuccessHandler(function(r){
+    xong = true; clearTimeout(h); busy('dl', false, 'Tải phiếu Excel'); luuFile(r);
+    m0.innerHTML = 'Đã tạo ' + esc(r.name) + ' (' + esc(r.soViec) + ' đầu việc' + (r.day ? '' : ', bản xem: chưa có Bước tiếp theo / Ngày dự kiến / Rủi ro / Link') + '). ' +
+      'Nếu file chưa tự tải về, <a id="dl2" download="' + esc(r.name) + '">bấm vào đây</a>.';
+    $('dl2').href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + r.b64;
+  }).withFailureHandler(function(e){ xong = true; clearTimeout(h); busy('dl', false, 'Tải phiếu Excel'); m0.textContent = e.message || String(e); })
+    .tbTaiPhieu(maTB, MA && TB === maTB ? MA : '');
+}
+function ketQua(r){
+  var h = '<div class="card ' + (r.capNhat.length ? 'ok' : 'warn') + '">';
+  h += r.capNhat.length ? '<b>Đã ghi nhận ' + r.capNhat.length + ' đầu việc</b> (người nộp: ' + esc(r.nguoiNop) + '): ' + esc(r.capNhat.join(', ')) + '.' : '<b>Chưa có đầu việc nào được ghi.</b>';
+  if (r.khongDoi) h += '<div class="muted">' + r.khongDoi + ' dòng không thay đổi được bỏ qua.</div>';
+  var notes = (r.loi || []).concat(r.boQua || []);
+  if (notes.length) h += '<div style="margin-top:8px">Lưu ý:</div><ul>' + notes.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
+  return h + '</div>';
+}
+function nopPhieu(){
+  var f = $('f').files[0], res = $('res'), ai = $('ai').value;
+  if (!MA) { res.innerHTML = '<div class="card warn">Vui lòng nhập Mã cập nhật tiểu ban (bước trên).</div>'; return; }
+  if (!ai) { res.innerHTML = '<div class="card warn">Vui lòng chọn tên người nộp.</div>'; return; }
+  if (!f) { res.innerHTML = '<div class="card warn">Vui lòng chọn file phiếu đã điền (.xlsx).</div>'; return; }
+  if (/\.xls$|\.csv$/i.test(f.name)) { res.innerHTML = '<div class="card err">Cần file .xlsx. Vui lòng mở file bằng Excel và lưu lại dạng .xlsx.</div>'; return; }
+  busy('up', true, 'Đang nộp…');
+  var rd = new FileReader();
+  rd.onload = function(){
+    var b64 = String(rd.result).split(',')[1] || '', xong = false;
+    var h = setTimeout(function(){ if (xong) return; busy('up', false, 'Nộp phiếu'); duPhong(res, b64, ai, 'Trình duyệt chưa nhận được kết quả nộp phiếu.'); }, CHO_NOP);
+    google.script.run.withSuccessHandler(function(r){ xong = true; clearTimeout(h); busy('up', false, 'Nộp phiếu'); res.innerHTML = ketQua(r); })
+      .withFailureHandler(function(e){ xong = true; clearTimeout(h); busy('up', false, 'Nộp phiếu'); res.innerHTML = '<div class="card err">' + esc(e.message || e) + '</div>'; })
+      .nopPhieuTB(MA, ai, b64);
+  };
+  rd.onerror = function(){ busy('up', false, 'Nộp phiếu'); res.innerHTML = '<div class="card err">Không đọc được file. Vui lòng đóng file trong Excel rồi chọn lại.</div>'; };
+  rd.readAsDataURL(f);
+}
+function duPhong(res, b64, ai, lyDo){
+  if (!VM.webUrl) { res.innerHTML = '<div class="card err">' + esc(lyDo) + ' Vui lòng thử lại bằng cửa sổ ẩn danh.</div>'; return; }
+  res.innerHTML = '<div class="card warn">' + esc(lyDo) + '<div style="margin-top:8px"><button class="b-main" id="up2">Nộp lại bằng cách dự phòng</button></div>' +
+    '<div class="muted" style="margin-top:6px">Bấm một lần và chờ trang kết quả hiện ra.</div></div>';
+  $('up2').addEventListener('click', function(){
+    var f = document.createElement('form'); f.method = 'post'; f.action = VM.webUrl; f.target = '_top';
+    [['action', 'nopPhieuTB'], ['ma', MA], ['maTV', ai], ['b64', b64]].forEach(function(kv){
+      var i = document.createElement('input'); i.type = 'hidden'; i.name = kv[0]; i.value = kv[1]; f.appendChild(i);
+    });
+    document.body.appendChild(f); busy('up2', true, 'Đang nộp…'); f.submit();
+  });
+}
+</script>
+</body>
+</html>

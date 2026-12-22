@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; color:#1f2933; font-size:13px; margin:0; padding:12px 16px; }
+  .guide { background:#f8f3e6; border-radius:8px; padding:10px 12px; margin-bottom:10px; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; }
+  th { text-align:left; padding:6px 8px; background:#f5efe0; border-bottom:1px solid #e0d6bd; position:sticky; top:0; }
+  td { padding:7px 8px; border-bottom:1px solid #eceff1; vertical-align:top; }
+  .muted { color:#52606d; font-size:12px; }
+  .warn { color:#b42318; }
+  button { font:inherit; font-size:12px; padding:5px 9px; border-radius:6px; border:1px solid #c9ced4; background:#fff; cursor:pointer; margin:0 4px 4px 0; }
+  button.tai { background:#0b5cad; color:#fff; border-color:#0b5cad; font-weight:bold; }
+  button[disabled] { opacity:.6; cursor:default; }
+  tr.da td { background:#eef7f0; }
+</style>
+</head>
+<body>
+<div class="guide">Mỗi tiểu ban có một <b>Mã cập nhật tiểu ban</b> để nộp phiếu Excel cả tiểu ban tại War Room → <b>Cập nhật tiểu ban</b>. Mã chỉ gửi cho <b>người báo cáo đã chọn</b> và <b>Trưởng tiểu ban</b>.
+  Bấm <b>Tải email (.eml)</b> → mở bằng Outlook → Gửi. <b>Cấp mã mới</b> khi đổi người hoặc nghi lộ mã: mã cũ hết hiệu lực ngay, nhớ gửi lại email.
+  Đổi người giữ mã: menu <b>Chọn người báo cáo cho từng tiểu ban</b>.</div>
+<div id="msg" class="muted" style="margin-bottom:8px"></div>
+<div id="app" class="muted">Đang tải…</div>
+<script>
+var D = [];
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function ve(d){
+  D = d;
+  document.getElementById('app').innerHTML = '<table><thead><tr><th style="width:28%">Tiểu ban</th><th style="width:10%">Đầu việc đang mở</th><th>Người giữ mã</th><th style="width:24%"></th></tr></thead><tbody>' +
+    D.map(function(t, i){
+      return '<tr><td><b>' + esc(t.ma) + '</b><div class="muted">' + esc(t.ten) + '</div></td><td>' + esc(t.soViec) + '</td><td>' +
+        (t.nguoi.length ? t.nguoi.map(esc).join('<br>') : '<span class="warn">Chưa có người báo cáo hay Trưởng tiểu ban</span>') + '</td><td>' +
+        (t.nguoi.length ? '<button class="tai" data-i="' + i + '" data-k="eml">Tải email (.eml)</button>' : '') +
+        '<button data-i="' + i + '" data-k="moi">Cấp mã mới</button></td></tr>';
+    }).join('') + '</tbody></table>';
+}
+function luu(r){
+  var a = document.createElement('a'); a.href = 'data:' + r.mime + ';base64,' + r.b64; a.download = r.ten;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+document.addEventListener('click', function(e){
+  var b = e.target.closest('button[data-k]'); if (!b) return;
+  var t = D[+b.getAttribute('data-i')], msg = document.getElementById('msg'), o = b.textContent;
+  if (b.getAttribute('data-k') === 'moi' && !confirm('Cấp mã mới cho ' + t.ma + '? Mã cũ sẽ hết hiệu lực ngay.')) return;
+  b.disabled = true; b.textContent = 'Đang xử lý…'; msg.textContent = '';
+  var run = google.script.run.withFailureHandler(function(err){ b.disabled = false; b.textContent = o; msg.textContent = err.message || String(err); });
+  if (b.getAttribute('data-k') === 'eml') {
+    run.withSuccessHandler(function(r){ luu(r); b.disabled = false; b.textContent = 'Đã tải ✓ (tải lại)'; b.closest('tr').className = 'da'; }).tbMaEml(t.ma);
+  } else {
+    run.withSuccessHandler(function(d){ ve(d); msg.textContent = 'Đã cấp mã mới cho ' + t.ma + '. Bấm Tải email (.eml) để gửi mã mới.'; }).tbCapMaMoi(t.ma);
+  }
+});
+google.script.run.withSuccessHandler(ve).withFailureHandler(function(err){ document.getElementById('app').textContent = err.message || String(err); }).tbMaData();
+</script>
+</body>
+</html>

@@ -214,6 +214,7 @@ var Phieu = (function () {
       '<row r="1">' + cell('A1', MAGIC) + cell('B1', 1) + '</row>' +
       '<row r="2">' + cell('A2', 'Mã TV') + cell('B2', model.maTV || '') + '</row>' +
       '<row r="3">' + cell('A3', 'Tạo lúc') + cell('B3', model.taoLuc || '') + '</row>' +
+      (model.moc ? '<row r="4">' + cell('A4', 'Mốc') + cell('B4', Number(model.moc)) + '</row>' : '') +
       '</sheetData></worksheet>';
     var files = [
       { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -287,10 +288,11 @@ var Phieu = (function () {
     var paths = resolveSheets(files), sst = sharedStrings(files['xl/sharedStrings.xml']);
     var mainPath = paths[SHEET] || paths[Object.keys(paths).filter(function (n) { return n !== META; })[0]];
     if (!mainPath || !files[mainPath]) throw new Error('Không thấy sheet "' + SHEET + '" trong file.');
-    var maTV = '';
+    var maTV = '', moc = null;
     if (paths[META] && files[paths[META]]) {
       var meta = sheetCells(files[paths[META]], sst);
       if (meta[1] && meta[1][0] === MAGIC && meta[2]) maTV = str(meta[2][1]);
+      if (meta[1] && meta[1][0] === MAGIC && meta[4] && typeof meta[4][1] === 'number' && isFinite(meta[4][1])) moc = meta[4][1];
     }
     var cells = sheetCells(files[mainPath], sst), rowNums = Object.keys(cells).map(Number).sort(function (a, b) { return a - b; });
     var headRow = rowNums.filter(function (r) { return str(cells[r][0]) === 'WBS'; })[0];
@@ -314,7 +316,7 @@ var Phieu = (function () {
       if (str(g('ngay')) && !rec.ngay) loi.push('Dòng ' + r + ' (' + wbs + '): Ngày dự kiến xong "' + str(g('ngay')) + '" không đọc được (dùng dd/mm/yyyy) — bỏ qua ô này.');
       out.push(rec);
     });
-    return { maTV: maTV, rows: out, loi: loi };
+    return { maTV: maTV, moc: moc, rows: out, loi: loi };
   }
 
   return { SHEET: SHEET, COLS: COLS, TRANG_THAI: TRANG_THAI, RUI_RO: RUI_RO, buildXlsx: buildXlsx, parse: parse, toBase64: toBase64,

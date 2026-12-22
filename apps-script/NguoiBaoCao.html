@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; color:#1f2933; font-size:13px; margin:0; padding:12px 16px 70px; }
+  .guide { background:#f8f3e6; border-radius:8px; padding:10px 12px; margin-bottom:10px; line-height:1.5; }
+  table { border-collapse:collapse; width:100%; }
+  th { text-align:left; padding:6px 8px; background:#f5efe0; border-bottom:1px solid #e0d6bd; position:sticky; top:0; z-index:1; }
+  td { padding:7px 8px; border-bottom:1px solid #eceff1; vertical-align:top; }
+  .muted { color:#52606d; font-size:12px; }
+  .chip { display:inline-block; background:#e8f1fb; border:1px solid #b9d3ef; border-radius:12px; padding:2px 4px 2px 9px; margin:0 4px 4px 0; }
+  .chip button { border:0; background:none; cursor:pointer; color:#0b5cad; font-size:14px; padding:0 4px; }
+  .bad { background:#fdecea; border-color:#f3b8b1; }
+  select { font:inherit; font-size:12px; max-width:280px; padding:3px; }
+  button.add { font:inherit; font-size:12px; padding:3px 8px; border-radius:6px; border:1px solid #c9ced4; background:#fff; cursor:pointer; }
+  tr.doi td { background:#fffbea; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid #e4e7eb; padding:10px 16px; display:flex; gap:10px; align-items:center; }
+  .bar button { font:inherit; padding:8px 16px; border-radius:6px; border:1px solid transparent; cursor:pointer; }
+  .luu { background:#1e7a4c; color:#fff; }
+  .huy { background:#fff; border-color:#c9ced4 !important; }
+  button[disabled] { opacity:.6; cursor:default; }
+</style>
+</head>
+<body>
+<div class="guide"><b>Người báo cáo</b> nhận phiếu Excel / email nhắc và cập nhật tiến độ cho <b>mọi đầu việc của tiểu ban</b>, kể cả đầu việc đã ghi người phụ trách riêng. Mỗi tiểu ban có thể chọn một hoặc nhiều người, kể cả người ngoài tiểu ban (ví dụ Tổ Thư ký).
+  Người phụ trách riêng vẫn thấy đầu việc trong phiếu của mình và tự cập nhật được, nhưng hạn 14:00 thứ Sáu chỉ tính cho người báo cáo.
+  Để trống thì dùng mặc định: đầu việc chung do <b>Trưởng tiểu ban</b> báo cáo, đầu việc riêng do người phụ trách báo cáo. Nghiệm thu và xác nhận vẫn gửi Trưởng tiểu ban như cũ.</div>
+<div id="app" class="muted">Đang tải…</div>
+<div class="bar"><button class="luu" id="luu" disabled>Lưu</button><button class="huy" id="dong">Đóng</button><span id="msg" class="muted"></span></div>
+<script>
+var D = null, CHON = {}, GOC = {};
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function ten(ma){ var m = D.tv.filter(function(x){ return x.ma === ma; })[0]; return m ? m.ma + ' – ' + m.hoTen : ma; }
+function nap(d){
+  D = d; CHON = {}; GOC = {};
+  D.tb.forEach(function(t){ CHON[t.ma] = t.chon.slice(); GOC[t.ma] = t.chon.join(','); });
+  ve();
+}
+function options(t){
+  var trong = D.tv.filter(function(m){ return m.maTB === t.ma; }), ngoai = D.tv.filter(function(m){ return m.maTB !== t.ma; });
+  var o = function(m){ return CHON[t.ma].indexOf(m.ma) >= 0 ? '' : '<option value="' + esc(m.ma) + '">' + esc(m.ma + ' – ' + m.hoTen + (m.maTB ? ' (' + m.maTB + ')' : '')) + '</option>'; };
+  return '<option value="">+ Thêm người…</option>' + (trong.length ? '<optgroup label="Trong tiểu ban">' + trong.map(o).join('') + '</optgroup>' : '') +
+    '<optgroup label="Người khác">' + ngoai.map(o).join('') + '</optgroup>';
+}
+function ve(){
+  var doi = 0;
+  document.getElementById('app').innerHTML = '<table><thead><tr><th style="width:26%">Tiểu ban</th><th style="width:12%">Đầu việc đang mở<br><span class="muted">(chung / tổng)</span></th><th>Người báo cáo</th></tr></thead><tbody>' +
+    D.tb.map(function(t){
+      var changed = CHON[t.ma].join(',') !== GOC[t.ma]; if (changed) doi++;
+      var chips = CHON[t.ma].map(function(ma){ return '<span class="chip">' + esc(ten(ma)) + '<button title="Bỏ" data-tb="' + esc(t.ma) + '" data-bo="' + esc(ma) + '">×</button></span>'; }).join('');
+      var loi = t.loi.length ? '<div class="muted" style="color:#b42318">Mã không hợp lệ hoặc không phải nhập liệu (sẽ bị bỏ khi lưu): ' + esc(t.loi.join(', ')) + '</div>' : '';
+      return '<tr class="' + (changed ? 'doi' : '') + '"><td><b>' + esc(t.ma) + '</b><div class="muted">' + esc(t.ten) + '</div></td><td>' + esc(t.soViec) + ' / ' + esc(t.tongViec) + '</td><td>' +
+        (chips || '<span class="muted">Mặc định – ' + esc(t.macDinh) + '</span><br>') +
+        '<select data-tb="' + esc(t.ma) + '">' + options(t) + '</select>' + loi + '</td></tr>';
+    }).join('') + '</tbody></table>';
+  document.getElementById('luu').disabled = !doi;
+  document.getElementById('msg').textContent = doi ? doi + ' tiểu ban có thay đổi chưa lưu.' : '';
+}
+document.addEventListener('change', function(e){
+  var s = e.target.closest('select[data-tb]'); if (!s || !s.value) return;
+  CHON[s.getAttribute('data-tb')].push(s.value); ve();
+});
+document.addEventListener('click', function(e){
+  var b = e.target.closest('button[data-bo]');
+  if (b) { var tb = b.getAttribute('data-tb'); CHON[tb] = CHON[tb].filter(function(x){ return x !== b.getAttribute('data-bo'); }); ve(); return; }
+  if (e.target.id === 'dong') return google.script.host.close();
+  if (e.target.id === 'luu') {
+    var gui = {}; D.tb.forEach(function(t){ if (CHON[t.ma].join(',') !== GOC[t.ma] || t.loi.length) gui[t.ma] = CHON[t.ma]; });
+    e.target.disabled = true; document.getElementById('msg').textContent = 'Đang lưu…';
+    google.script.run.withSuccessHandler(function(r){ nap(r.data); document.getElementById('msg').textContent = 'Đã lưu ' + r.doi + ' tiểu ban. Phiếu, email nhắc và hạn thứ Sáu dùng người báo cáo mới từ bây giờ.'; })
+      .withFailureHandler(function(err){ e.target.disabled = false; document.getElementById('msg').textContent = err.message || String(err); })
+      .luuNguoiBaoCao(gui);
+  }
+});
+google.script.run.withSuccessHandler(nap).withFailureHandler(function(err){ document.getElementById('app').textContent = err.message || String(err); }).nguoiBaoCaoData();
+</script>
+</body>
+</html>
