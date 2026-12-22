@@ -401,3 +401,81 @@ test('AC-64 hộp thoại Link phiếu: ẩn nút mở Outlook, tải email cậ
   assert.ok(all.n >= 2);
   assert.throws(() => g.ctx.phieuLinkEml('TV99'), /Không tìm thấy/);
 });
+
+test('AC-65 phiếu Excel cả tiểu ban từ War Room: ai cũng tải bản xem; mã tiểu ban chỉ người báo cáo + Trưởng giữ, tải bản đủ và nộp; bỏ qua dòng đã có cập nhật sau lúc tải', () => {
+  const g = boot();
+  const tok = g.ctx.tbTokens_();
+  assert.match(tok['TB-SH'], /^[0-9a-f]{32}$/);
+  assert.notEqual(tok['TB-SH'], tok['TB-QT']);
+  // Trang web: danh sách tiểu ban có việc, không lộ mã / tên người
+  const page = g.ctx.doGet({ parameter: { tb: '1' } });
+  assert.equal(page.tpl.name, 'TbPage');
+  assert.doesNotMatch(page.tpl.vm, /[0-9a-f]{32}|TV0\d|Thành viên mẫu/);
+  assert.ok(JSON.parse(page.tpl.vm).tb.some((t) => t.ma === 'TB-SH'));
+
+  // Người giữ mã: Trưởng (mặc định) + người báo cáo đã chọn
+  assert.deepEqual([...g.ctx.tbNguoiGiuMa_('TB-SH').map((m) => m.ma)], ['TV06']);
+  g.ctx.luuNguoiBaoCao({ 'TB-SH': ['TV09'] });
+  assert.deepEqual([...g.ctx.tbNguoiGiuMa_('TB-SH').map((m) => m.ma)], ['TV09', 'TV06']);
+  const kiem = g.ctx.tbKiemMa(tok['TB-SH']);
+  assert.equal(kiem.maTB, 'TB-SH');
+  assert.throws(() => g.ctx.tbKiemMa('0'.repeat(32)), /không đúng/);
+
+  // Tải bản xem (không mã): không có Bước tiếp theo / link; bản đủ (có mã) thì có
+  const wbs = [...g.ctx.tbDauViec_('TB-SH').map((r) => r.wbs)];
+  assert.ok(wbs.length >= 2);
+  g.ctx.set_(g.ctx.SH.GANTT_DB, g.ctx.read_(g.ctx.SH.GANTT_DB).find((r) => String(r.WBS) === wbs[0])._row, { BuocTiepTheo: 'Bước bí mật', Link_SanPham: 'https://intra/x' });
+  const xem = g.ctx.tbTaiPhieu('TB-SH');
+  assert.equal(xem.day, false);
+  const filesXem = filesOf(Array.from(Buffer.from(xem.b64, 'base64')));
+  assert.doesNotMatch(filesXem['xl/worksheets/sheet1.xml'], /Bước bí mật|intra/);
+  const day = g.ctx.tbTaiPhieu('TB-SH', tok['TB-SH']);
+  assert.equal(day.day, true);
+  assert.match(filesOf(Array.from(Buffer.from(day.b64, 'base64')))['xl/worksheets/sheet1.xml'], /Bước bí mật/);
+  assert.equal(g.ctx.tbTaiPhieu('TB-SH', tok['TB-QT']).day, false, 'mã tiểu ban khác: chỉ bản xem');
+
+  // Điền phiếu: đổi 2 dòng
+  g.clock.set('2026-12-09T10:00:00+07:00');
+  const tai = g.ctx.tbTaiPhieu('TB-SH', tok['TB-SH']);
+  const p = Phieu.parse(filesOf(Array.from(Buffer.from(tai.b64, 'base64'))));
+  assert.equal(p.maTV, 'TB:TB-SH');
+  assert.equal(typeof p.moc, 'number');
+  const rows = g.ctx.tbDauViec_('TB-SH').map((r) => Object.assign({}, r, r.wbs === wbs[0] ? { pct: 55 } : r.wbs === wbs[1] ? { pct: 66 } : {}));
+  const b64file = b64(Phieu.buildXlsx({ maTV: p.maTV, moc: p.moc, rows }));
+
+  // Người khác cập nhật wbs[1] sau lúc tải
+  g.clock.set('2026-12-09T11:00:00+07:00');
+  g.ctx.ghiCapNhat_({ maTV: 'TV07', maDV: wbs[1], pct: 70 });
+  g.clock.set('2026-12-09T12:00:00+07:00');
+
+  assert.throws(() => g.ctx.nopPhieuTB('0'.repeat(32), 'TV09', b64file), /không đúng/);
+  assert.throws(() => g.ctx.nopPhieuTB(tok['TB-SH'], 'TV07', b64file), /chọn tên người nộp/, 'thành viên thường không nộp được');
+  assert.throws(() => g.ctx.nopPhieuTB(tok['TB-QT'], 'TV02', b64file), /của tiểu ban TB-SH/);
+  const r = g.ctx.nopPhieuTB(tok['TB-SH'], 'TV09', b64file);
+  assert.deepEqual([...r.capNhat], [wbs[0]]);
+  assert.equal(r.boQua.length, 1);
+  assert.match(r.boQua[0], new RegExp('^' + wbs[1].replace('.', '\\.') + ': đã có cập nhật lúc'));
+  const gd = (w) => g.ctx.read_(g.ctx.SH.GANTT_DB).find((x) => String(x.WBS) === w);
+  assert.equal(Number(gd(wbs[0]).Pct_HoanThanh), 55);
+  assert.equal(Number(gd(wbs[1]).Pct_HoanThanh), 70, 'không ghi đè cập nhật mới hơn');
+  const cn = g.sheet('CapNhatNgay').table();
+  assert.equal(cn[cn.length - 1]['Mã TV'], 'TV09');
+
+  // Phiếu tiểu ban không nộp được ở link cá nhân, và ngược lại
+  assert.throws(() => g.ctx.nopPhieu(g.ctx.phieuTokens_().TV09, b64file), /TB:TB-SH/);
+  const ca = g.ctx.taiPhieu(g.ctx.phieuTokens_().TV07);
+  assert.throws(() => g.ctx.nopPhieuTB(tok['TB-SH'], 'TV09', ca.b64), /không phải phiếu tiểu ban/);
+
+  // Đường dự phòng (GET tải bản xem, POST nộp) và cấp mã mới
+  const kq = JSON.parse(g.ctx.doGet({ parameter: { tb: '1', taiTB: 'TB-SH' } }).tpl.vm);
+  assert.equal(kq.ok, true);
+  const post = JSON.parse(g.ctx.doPost({ parameter: { action: 'nopPhieuTB', ma: tok['TB-SH'], maTV: 'TV09', b64: b64file }, postData: { contents: 'x' } }).tpl.vm);
+  assert.equal(post.ok, true);
+  g.ctx.tbCapMaMoi('TB-SH');
+  assert.throws(() => g.ctx.tbKiemMa(tok['TB-SH']), /không đúng/);
+  // Email gửi mã: chỉ người giữ mã
+  const em = g.ctx.tbEmailMa_('TB-SH');
+  assert.equal(em.to.split('; ').length, 2);
+  assert.match(em.body, /\?tb=1/);
+  assert.match(g.ctx.tbMaEml('TB-SH').ten, /^TB-SH .*\.eml$/);
+});
