@@ -97,3 +97,18 @@ test('CN-5 phía trang: đọc link, chỉ gửi ô đã đổi, ô trống gi�
   assert.match(CapNhat.loiDong({ wbs: '1', link: 'javascript:1' }), /http/);
   assert.equal(CapNhat.loiDong({ wbs: '1', pct: 100 }), '');
 });
+
+test('CN-N1 bản nháp: giữ dòng còn khác hệ thống, bỏ dòng đã trùng, báo dòng không còn trong danh sách', () => {
+  const rows = [{ wbs: '1.1', pct: 30, buoc: 'A' }, { wbs: '1.2', pct: 50 }];
+  const g = CapNhat.napNhap(rows, { nhap: { '1.1': { pct: '45' }, '1.2': { pct: '50' }, '9.9': { pct: '1' } }, moc: { '1.1': 111, '1.2': 111 }, canh: { '1.1': true } });
+  assert.deepEqual(g, { nhap: { '1.1': { pct: '45' } }, moc: { '1.1': 111 }, canh: { '1.1': true }, mat: ['9.9'] });
+  assert.deepEqual(CapNhat.napNhap(rows, undefined), { nhap: {}, moc: {}, canh: {}, mat: [] });
+});
+
+test('CN-N2 nhận ra dòng máy chủ không ghi vì có cập nhật mới hơn, theo đúng câu báo của máy chủ', () => {
+  const g = boot(), k = tbSH(g), m = goi(g, { action: 'cnMo', k }), w = m.rows[0].wbs;
+  g.clock.set('2026-12-09T10:00:00+07:00');
+  g.ctx.ghiCapNhat_({ maTV: 'TV07', maDV: w, pct: 70 });
+  const r = goi(g, { action: 'cnLuu', k, maTV: 'TV09', moc: m.moc, rows: [{ wbs: w, pct: 20 }, { wbs: '9.9', pct: 1 }] });
+  assert.deepEqual(CapNhat.dongBiVuot(r.boQua), [w]);
+});
