@@ -183,7 +183,7 @@ test('AC-49 đầu việc giao cả tiểu ban nằm trong phiếu của đầu 
   const list = JSON.parse(shown.h.tpl.data);
   assert.equal(list.length, 10);
   const x = list.find((m) => m.ma === 'TV06');
-  assert.match(x.link, /\?u=[0-9a-f]{32}$/);
+  assert.match(x.link, /\/dashboard\/\?sheet=[^#]+#phieu=[0-9a-f]{32}$/);
   assert.equal(x.soViec, 4);
   assert.match(x.body, new RegExp(x.link.replace(/[?.]/g, '\\$&')));
   assert.match(x.subject, /14:00 thứ Sáu/);
@@ -395,7 +395,7 @@ test('AC-64 hộp thoại Link phiếu: ẩn nút mở Outlook, tải email cậ
   assert.match(eml, /^X-Unsent: 1\r\nTo: /);
   assert.match(eml, /Subject: =\?UTF-8\?B\?/);
   const body = Buffer.from(eml.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8');
-  assert.match(body, /\?u=[0-9a-f]{32}/);
+  assert.match(body, /#phieu=[0-9a-f]{32}/);
   const all = g.ctx.phieuLinkEml('');
   assert.equal(all.mime, 'application/zip');
   assert.ok(all.n >= 2);
@@ -476,6 +476,6 @@ test('AC-65 phiếu Excel cả tiểu ban từ War Room: ai cũng tải bản xe
   // Email gửi mã: chỉ người giữ mã
   const em = g.ctx.tbEmailMa_('TB-SH');
   assert.equal(em.to.split('; ').length, 2);
-  assert.match(em.body, /\?tb=1/);
+  assert.match(em.body, /\/dashboard\/\?sheet=[^#]+#capnhat/);
   assert.match(g.ctx.tbMaEml('TB-SH').ten, /^TB-SH .*\.eml$/);
 });

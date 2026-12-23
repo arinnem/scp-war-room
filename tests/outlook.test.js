@@ -36,7 +36,7 @@ test('AC-54 hourlyJob tự đưa email xác nhận + email cập nhật tuần v
   assert.doesNotMatch(String(xnRows[0].BodyHtml), /data:image/);
   assert.match(String(xnRows[0].BodyHtml), /exec\?t=/);
   // Email tuần: link phiếu + War Room bấm được
-  assert.match(String(phieu[0].BodyHtml), /<a href="https:\/\/script\.google\.com\/macros\/s\/TEST\/exec\?u=[0-9a-f]{32}">/);
+  assert.match(String(phieu[0].BodyHtml), /<a href="https:\/\/arinnem\.github\.io\/scp-war-room\/dashboard\/\?sheet=[^"#]+#phieu=[0-9a-f]{32}">/);
   assert.match(String(phieu[0].BodyHtml), /<a href="https:\/\/arinnem\.github\.io\/scp-war-room\/dashboard\/\?sheet=/);
   // Chạy lại không tạo trùng; dòng đã tạo nháp không bị ghi đè
   g.ctx.set_(g.ctx.SH.HOP_THU, rows[0]._row || 2, { TrangThai: 'Đã tạo nháp' });
@@ -47,7 +47,7 @@ test('AC-54 hourlyJob tự đưa email xác nhận + email cập nhật tuần v
   const cfg = Object.fromEntries(g.sheet('CauHinh').table().map((x) => [x['Khóa'], x['Giá trị']]));
   const pub = g.files[cfg.PUBLIC_SHEET_ID];
   assert.equal(pub.getSheetByName('HopThuOutlook'), null);
-  assert.doesNotMatch(JSON.stringify(pub.getSheets().map((s) => s.rows)), /@example\.com|exec\?u=/);
+  assert.doesNotMatch(JSON.stringify(pub.getSheets().map((s) => s.rows)), /@example\.com|exec\?u=|#phieu=/);
 });
 
 test('AC-55 email cập nhật tuần chỉ tự vào hộp thư từ 08:00 thứ Hai đến trước hạn thứ Sáu; menu và nút báo cáo đưa vào ngay', () => {
@@ -131,7 +131,7 @@ test('AC-57 bản nháp .eml: Outlook mở như email mới (X-Unsent), đủ To
   assert.match(e.subject, /[ạảấầẩẫậắằẳẵặẹẻẽếềểễệịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹđ]/i);
   assert.ok(e.lines.every((l) => l.length <= 998));
   assert.ok(e.h.Subject.split(/\s+/).every((w) => w.length <= 75));
-  assert.match(e.html, /<a href="https:\/\/script\.google\.com\/macros\/s\/TEST\/exec\?u=[0-9a-f]{32}">/);
+  assert.match(e.html, /<a href="https:\/\/arinnem\.github\.io\/scp-war-room\/dashboard\/\?sheet=[^"#]+#phieu=[0-9a-f]{32}">/);
   // Đã tải → "Đã tạo nháp"; tải lại vẫn được; đưa về chờ
   const row = () => hopThu(g).find((x) => x.Ma === p.ma);
   assert.equal(row().TrangThai, 'Đã tạo nháp');
@@ -205,8 +205,8 @@ test('AC-59 email tổng hợp "Việc cần làm": bảng theo người (quá h
   assert.match(text, /Cách cập nhật \(chọn một\): Phiếu Excel: bấm Phiếu Excel/);
   assert.ok(m.html.includes('<a href="' + cfgMap.FORM_CAP_NHAT_URL + '">Form cập nhật tuần</a>'));
   for (const n of d.nguoi.filter((n) => n.viec.length)) {
-    assert.match(n.link, /^https:\/\/script\.google\.com\/macros\/s\/TEST\/exec\?u=[0-9a-f]{32}$/);
-    assert.equal(g.ctx.phieuMember_(n.link.split('u=')[1]).ma, n.ma);
+    assert.match(n.link, /^https:\/\/arinnem\.github\.io\/scp-war-room\/dashboard\/\?sheet=[^#]+#phieu=[0-9a-f]{32}$/);
+    assert.equal(g.ctx.phieuMember_(n.link.split('#phieu=')[1]).ma, n.ma);
     const row = m.html.split('<tr>').find((r) => r.includes('>' + n.hoTen + '<'));
     assert.ok(row.includes('<a href="' + n.link + '">Phiếu Excel</a>'));
     assert.ok(row.includes('<a href="' + cfgMap.FORM_CAP_NHAT_URL + '">Form</a>'));

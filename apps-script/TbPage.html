@@ -43,6 +43,7 @@ function $(id){ return document.getElementById(id); }
 function busy(id, on, label){ var b = $(id); b.disabled = on; if (label) b.textContent = label; }
 function taiUrl(){ var v = $('tb').value; return VM.webUrl && v ? VM.webUrl + '?tb=1&taiTB=' + encodeURIComponent(v) : ''; }
 $('app').innerHTML = !VM.tb.length ? '<div class="card warn">Chưa có tiểu ban nào có đầu việc đang mở.</div>' :
+  (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div><a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên War Room</a></div>' : '') +
   '<div class="card"><label for="tb">Tiểu ban</label><select id="tb" style="width:100%">' +
     VM.tb.map(function(t){ return '<option value="' + esc(t.ma) + '">' + esc(t.ma + ' – ' + t.ten + ' (' + t.soViec + ' đầu việc)') + '</option>'; }).join('') + '</select>' +
     '<label for="ma" style="margin-top:12px">Mã cập nhật tiểu ban <span class="muted">(người báo cáo / Trưởng tiểu ban)</span></label>' +

@@ -32,7 +32,7 @@ body{margin:0;font-family:"SVN-Gilroy",Arial,Helvetica,sans-serif;color:var(--in
 .live i{width:8px;height:8px;border-radius:50%;background:#3ddc84;box-shadow:0 0 0 0 rgba(61,220,132,.6);animation:pulse 2s infinite}
 .live.demo i{background:var(--gold);animation:none}
 .hero-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.hero-link{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:#fff;text-decoration:none;background:rgba(245,183,15,.18);border:1px solid rgba(245,183,15,.45);padding:6px 12px;border-radius:999px;transition:background .15s}
+.hero-link{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:#fff;text-decoration:none;background:rgba(245,183,15,.18);border:1px solid rgba(245,183,15,.45);padding:6px 12px;border-radius:999px;transition:background .15s;font-family:inherit;line-height:1.5;cursor:pointer}
 .hero-link:hover{background:rgba(245,183,15,.3)}
 @keyframes pulse{70%{box-shadow:0 0 0 8px rgba(61,220,132,0)}100%{box-shadow:0 0 0 0 rgba(61,220,132,0)}}
 .hero-sub{max-width:1440px;margin:14px auto 0;color:rgba(255,255,255,.72);font-size:13px;display:flex;gap:18px;flex-wrap:wrap}
@@ -158,7 +158,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     <div class="hero-actions">
       <a class="hero-link" id="ganttLink" href="../gantt/">Biểu đồ Gantt ›</a>
       <a class="hero-link" id="reportLink" href="../report/">Báo cáo BCĐ ›</a>
-      <a class="hero-link" id="tbLink" href="#" target="_blank" rel="noopener" style="display:none" title="Tải phiếu Excel cả tiểu ban và nộp lại (cần Mã cập nhật tiểu ban)">Cập nhật tiểu ban ›</a>
+      <button type="button" class="hero-link" id="tbLink" style="display:none" title="Nhập trực tiếp hoặc dùng phiếu Excel (cần Mã cập nhật tiểu ban hoặc link cá nhân)">Cập nhật tiến độ ›</button>
       <div class="live" id="live"><i></i><span id="upd">Đang tải dữ liệu…</span></div>
     </div>
   </div>
@@ -231,6 +231,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
 </main>
 <div id="tip"></div>
 <script src="../gantt/gantt-sync.js"></script>
+<script src="cap-nhat.js"></script>
 <script>
 (function () {
   var P = new URLSearchParams(location.search);
@@ -515,9 +516,10 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   var tbOnly = true;
   function render() {
     var tq = {}; (D.P_TongQuan || []).forEach(function (r) { tq[r['Khóa']] = r['Giá trị']; });
-    if ($('tbLink') && /^https:\/\/script\.google\.com\/\S+$/.test(String(tq.webAppUrl || ''))) {
-      $('tbLink').setAttribute('href', String(tq.webAppUrl) + (String(tq.webAppUrl).indexOf('?') >= 0 ? '&' : '?') + 'tb=1');
+    if (GanttSync.isValidWebAppUrl(tq.webAppUrl)) {
       $('tbLink').style.display = '';
+      CapNhat.cauHinh({ webUrl: String(tq.webAppUrl).trim(), onSaved: refresh,
+        tieuBan: (D.P_TieuBan || []).filter(function (t) { return num(t.soDV) > num(t.hoanThanh); }).map(function (t) { return { ma: t.ma, ten: t.ten }; }) });
     }
     $('upd').textContent = (LOCAL ? 'Dữ liệu mẫu · ' : 'Cập nhật ') + (tq.capNhatLuc || '—');
     $('live').classList.toggle('demo', LOCAL);
@@ -650,7 +652,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     }
   }
   tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.p, true); }); });
-  window.addEventListener('hashchange', function () { captureAdminHash(); show(location.hash.slice(1)); });
+  window.addEventListener('hashchange', function () { captureAdminHash(); if (CapNhat.nhanHash(location, history)) return; show(location.hash.slice(1)); });
   window.addEventListener('resize', function () { moveInd(); if (D.P_DauViec) renderCharts(); });
   ['fCP', 'fTB', 'fST'].forEach(function (id) { $(id).addEventListener('change', renderDV); });
   $('fQ').addEventListener('input', renderDV);
@@ -667,7 +669,9 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   });
+  $('tbLink').addEventListener('click', function () { CapNhat.mo(); });
   captureAdminHash();
+  CapNhat.nhanHash(location, history);
   show(location.hash.slice(1) || 'tongquan');
   if (document.fonts) document.fonts.ready.then(moveInd);
 

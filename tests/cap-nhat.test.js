@@ -1,0 +1,96 @@
+// Bảng "Cập nhật tiến độ" trong War Room: nhập trực tiếp hoặc Excel, bằng link cá nhân hoặc mã tiểu ban (doPost JSON).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { load } = require('./gas-sim.js');
+const CapNhat = require('../dashboard/cap-nhat.js');
+
+function boot() {
+  const g = load({ now: '2026-12-09T09:00:00+07:00' });
+  g.ctx.setup();
+  return g;
+}
+const goi = (g, body) => JSON.parse(g.ctx.doPost({ parameter: {}, postData: { contents: JSON.stringify(body) } }).getContent());
+const row = (g, wbs) => g.ctx.read_(g.ctx.SH.GANTT_DB).find((r) => String(r.WBS) === wbs);
+const tbSH = (g) => {
+  const t = g.ctx.read_(g.ctx.SH.TIEU_BAN).find((x) => x['Mã TB'] === 'TB-SH');
+  g.ctx.set_(g.ctx.SH.TIEU_BAN, t._row, { 'Đầu mối cập nhật (Mã TV)': 'TV09' });
+  return g.ctx.tbTokens_()['TB-SH'];
+};
+
+test('CN-1 link cá nhân: mở danh sách, nhập trực tiếp đủ 8 ô, ghi như phiếu Excel; việc của người khác bị bỏ qua', () => {
+  const g = boot(), u = g.ctx.phieuTokens_().TV07;
+  const m = goi(g, { action: 'cnMo', u });
+  assert.equal(m.ok, true);
+  assert.equal(m.loai, 'canhan');
+  assert.deepEqual(m.rows.map((r) => r.wbs), ['1.1', '1.2']);
+  assert.ok(!('capNhatLuc' in m.rows[0]));
+  g.clock.set('2026-12-09T09:05:00+07:00');
+  const r = goi(g, { action: 'cnLuu', u, moc: m.moc, rows: [
+    { wbs: '1.1', tt: 'Đang làm', pct: 55, viec: 'Xong khảo sát', buoc: 'Demo', ngay: '2026-12-17', rui: 'Vàng', vuong: 'Cần dữ liệu', link: 'https://example.com/a' },
+    { wbs: '1.2', tt: 'Hoàn thành – gửi nghiệm thu' }, { wbs: '3.1', pct: 10 }] });
+  assert.deepEqual(r.capNhat, ['1.1', '1.2']);
+  assert.match(r.boQua[0], /^3\.1: không thuộc/);
+  const a = row(g, '1.1');
+  assert.deepEqual([a.TrangThai, Number(a.Pct_HoanThanh), a.BuocTiepTheo, a.NgayDuKienXong, a.MucRuiRo, a.Link_SanPham], ['Đang làm', 55, 'Demo', '2026-12-17', 'Vàng', 'https://example.com/a']);
+  assert.deepEqual([row(g, '1.2').TrangThai, Number(row(g, '1.2').Pct_HoanThanh)], ['Hoàn thành', 100]);
+  const log = g.sheet('CapNhatNgay').table();
+  assert.equal(log[log.length - 2]['Vướng mắc'], 'Cần dữ liệu');
+  // Gửi lại đúng yêu cầu cũ (mất mạng rồi bấm lại): không ghi lần hai
+  const lai = goi(g, { action: 'cnLuu', u, moc: m.moc, rows: [{ wbs: '1.1', viec: 'Xong khảo sát' }] });
+  assert.deepEqual(lai.capNhat, []);
+  assert.match(lai.boQua[0], /đã có cập nhật lúc 09:05/);
+});
+
+test('CN-2 mã tiểu ban: cần đúng mã và người nộp hợp lệ; không ghi đè cập nhật mới hơn', () => {
+  const g = boot(), k = tbSH(g);
+  const m = goi(g, { action: 'cnMo', k });
+  assert.equal(m.loai, 'tieuban');
+  assert.ok(m.nguoi.some((n) => n.ma === 'TV09'));
+  assert.doesNotMatch(JSON.stringify(m), /@/, 'không trả email');
+  const [w0, w1] = m.rows.map((r) => r.wbs);
+  g.clock.set('2026-12-09T10:00:00+07:00');
+  g.ctx.ghiCapNhat_({ maTV: 'TV07', maDV: w1, pct: 70 });
+  g.clock.set('2026-12-09T11:00:00+07:00');
+  const rows = [{ wbs: w0, pct: 40 }, { wbs: w1, pct: 20 }];
+  assert.match(goi(g, { action: 'cnLuu', k, maTV: 'TV07', moc: m.moc, rows }).error, /chọn tên người nộp/);
+  assert.match(goi(g, { action: 'cnLuu', k: '0'.repeat(32), maTV: 'TV09', moc: m.moc, rows }).error, /không đúng/);
+  const r = goi(g, { action: 'cnLuu', k, maTV: 'TV09', moc: m.moc, rows });
+  assert.deepEqual(r.capNhat, [w0]);
+  assert.equal(Number(row(g, w1).Pct_HoanThanh), 70);
+});
+
+test('CN-3 Excel qua cùng đường: tải bản xem không cần mã, tải và nộp phiếu bằng mã', () => {
+  const g = boot(), u = g.ctx.phieuTokens_().TV07, k = tbSH(g);
+  const xem = goi(g, { action: 'cnTai', maTB: 'TB-SH' });
+  assert.deepEqual([xem.ok, xem.day], [true, false]);
+  assert.equal(goi(g, { action: 'cnTai', k, maTB: 'TB-SH' }).day, true);
+  const p = goi(g, { action: 'cnTai', u });
+  assert.match(p.name, /^PhieuCapNhat_TV07_/);
+  assert.equal(goi(g, { action: 'cnNop', u, b64: p.b64 }).khongDoi, 2);
+  assert.match(goi(g, { action: 'cnNop', k, maTV: 'TV09', b64: p.b64 }).error, /không phải phiếu tiểu ban/);
+});
+
+test('CN-4 máy chủ từ chối yêu cầu thiếu mã, thiếu mốc, rỗng; ô sai bị bỏ qua; chữ dạng công thức giữ nguyên là chữ', () => {
+  const g = boot(), u = g.ctx.phieuTokens_().TV07, moc = Date.now() * 2;
+  for (const a of ['cnMo', 'cnLuu', 'cnNop']) assert.equal(goi(g, { action: a, moc, rows: [{ wbs: '1.1', pct: 1 }] }).ok, false, a);
+  assert.match(goi(g, { action: 'cnLuu', u, rows: [{ wbs: '1.1', pct: 1 }] }).error, /thời điểm/);
+  assert.match(goi(g, { action: 'cnLuu', u, moc, rows: [] }).error, /Chưa có đầu việc/);
+  assert.equal(goi(g, { action: 'toString' }).ok, false);
+  const p = g.ctx.phieuTuNhap_([{ wbs: '1.1', tt: 'Lạ', pct: 'abc', rui: 'Tím', ngay: '99/99/2026', buoc: '=IMPORTXML("x")', viec: '- mục 1' }], moc, '');
+  assert.equal(p.loi.length, 4);
+  assert.equal(p.rows[0].buoc, '\'=IMPORTXML("x")');
+  assert.equal(p.rows[0].viec, '- mục 1');
+});
+
+test('CN-5 phía trang: đọc link, chỉ gửi ô đã đổi, ô trống giữ nguyên, kiểm tra % và link', () => {
+  const ma = 'a'.repeat(32);
+  assert.deepEqual(CapNhat.docHash('#phieu=' + ma), { mo: true, u: ma, sai: false });
+  assert.equal(CapNhat.docHash('#phieu=abc').sai, true);
+  assert.equal(CapNhat.docHash('#tieuban'), null);
+  const goc = { wbs: '1.1', tt: 'Đang làm', pct: 30, buoc: 'A', ngay: '', rui: '', link: '' };
+  assert.equal(CapNhat.thayDoi(goc, { pct: '30', buoc: '', tt: 'Đang làm' }), null);
+  assert.deepEqual(CapNhat.thayDoi(goc, { pct: '0', viec: ' x ' }), { wbs: '1.1', pct: 0, viec: 'x' });
+  assert.match(CapNhat.loiDong({ wbs: '1', pct: 120 }), /0 đến 100/);
+  assert.match(CapNhat.loiDong({ wbs: '1', link: 'javascript:1' }), /http/);
+  assert.equal(CapNhat.loiDong({ wbs: '1', pct: 100 }), '');
+});
