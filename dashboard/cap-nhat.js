@@ -184,6 +184,8 @@
     datMa(x); nhoPhien(); bao(''); ve();
     if (S.u || S.k) taiDanhSach();
   }
+  /** Đổi tiểu ban / Hủy: về màn hình nhập mã nhưng chưa thoát, nên kho vẫn nhớ mã mở gần nhất; Đóng rồi mở lại sẽ vào lại tiểu ban đó. */
+  function veNhapMa() { datMa(null); bao(''); ve(); }
   /** Thoát tiểu ban (hoặc link cá nhân) đang mở: xóa mã và bản nháp của riêng mục này. */
   function thoat() {
     if (S.ban) return roiDuoc();
@@ -232,15 +234,21 @@
         (g.mat.length ? '<div>Đã bỏ nội dung chưa lưu của ' + esc(g.mat.join(', ')) + ' vì đầu việc không còn trong danh sách.</div>' : ''));
     }).catch(function (e) {
       if (n !== luot) return;
-      if (/không hợp lệ|không đúng/.test(e.message)) { ghiKho(function (p) { p.ds = p.ds.filter(function (x) { return !cungMa(x); }); }); S.u = ''; S.k = ''; nhoPhien(); }
-      bao(esc(e.message) + (S.u || S.k ? ' <button type="button" class="cn-btn" data-a="lai">Thử lại</button>' : ''), 'err');
+      if (/không hợp lệ|không đúng/.test(e.message)) {
+        ghiKho(function (p) { // mã bị từ chối: quên mã này, lần sau mở lại tiểu ban dùng gần nhất còn lại
+          p.ds = p.ds.filter(function (x) { return !cungMa(x); });
+          var cuoi = p.ds[p.ds.length - 1] || {}; p.u = cuoi.u || ''; p.k = cuoi.k || '';
+        });
+        S.u = ''; S.k = '';
+      }
+      bao(esc(e.message), 'err');
     }).finally(function () { if (n === luot) { S.tai = false; ve(); } });
   }
 
   function ve() {
     var d = S.d;
     if (S.tai) { $('cnAi').innerHTML = '<div class="cn-c">Đang tải danh sách đầu việc…<div class="cn-act"><button type="button" class="cn-btn" data-a="doi">Hủy</button></div></div>'; $('cnWay').innerHTML = ''; $('cnMain').innerHTML = ''; $('cnFt').hidden = true; return; }
-    $('cnAi').innerHTML = d
+    $('cnAi').innerHTML = !d && (S.u || S.k) ? veChuaTai() : d
       ? '<div class="cn-c"><b>' + esc(d.ma + ' – ' + d.ten) + '</b> <span class="mu">· ' + d.rows.length + ' đầu việc đang mở · hạn ' + esc(d.han) + '</span>' +
         (d.loai === 'tieuban' ? '<label style="margin-top:10px">Người nộp<select id="cnNg">' + (d.nguoi.length > 1 ? '<option value="">Chọn tên của anh/chị…</option>' : '') +
           d.nguoi.map(function (n) { return '<option value="' + esc(n.ma) + '"' + (n.ma === S.ai ? ' selected' : '') + '>' + esc(n.ma + ' – ' + n.hoTen) + '</option>'; }).join('') + '</select></label>' : '') +
@@ -257,6 +265,13 @@
     $('cnWay').innerHTML = d ? '<div class="cn-2">' + way('nhap', 'Nhập trực tiếp', 'Khi có ít đầu việc cần cập nhật') + way('excel', 'Dùng Excel', 'Khi có nhiều đầu việc: tải phiếu, điền, nộp lại') + '</div>' : '';
     $('cnMain').innerHTML = !d ? '' : (S.cach === 'excel' ? veExcel() : veNhap());
     veChan();
+  }
+  /** Đã có mã nhưng chưa tải được danh sách (mất mạng, hệ thống chậm): vẫn đang đăng nhập, không hỏi lại mã. */
+  function veChuaTai() {
+    var x = S.ds.filter(cungMa)[0];
+    return '<div class="cn-c"><b>' + (x ? esc(x.ma + ' – ' + x.ten) : 'Chưa tải được danh sách đầu việc') + '</b><p class="mu" style="margin:4px 0 0">' +
+      (x ? 'Anh/chị vẫn đang đăng nhập, chỉ chưa tải được danh sách đầu việc. ' : '') + 'Không cần nhập lại mã, vui lòng bấm Thử lại.</p>' +
+      '<div class="cn-act"><button type="button" class="cn-btn m" data-a="lai">Thử lại</button><button type="button" class="cn-btn" data-a="doi">Đổi tiểu ban</button></div></div>';
   }
   function veExcel() {
     return '<div class="cn-c"><b>Bước 1 · Tải phiếu Excel</b><p class="mu" style="margin:4px 0 10px">Phiếu đã điền sẵn đầu việc và thông tin hiện tại. Chỉ sửa các cột nền trắng rồi lưu.</p>' +
@@ -333,7 +348,7 @@
       chuyen({ k: v });
     }
     else if (a === 'lai') { if (roiDuoc()) taiDanhSach(); }
-    else if (a === 'doi') { if (roiDuoc()) chuyen(null); }
+    else if (a === 'doi') { if (roiDuoc()) veNhapMa(); }
     else if (a === 'molai') chuyen(S.ds.filter(function (x) { return x.ma === b.dataset.m; })[0]);
     else if (a === 'thoat') thoat();
     else if (a === 'thoathet') thoatHet();
