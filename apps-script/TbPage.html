@@ -30,7 +30,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="brand">Dự án SCP · War Room</div>
+  <div class="brand">Quản lý tiến độ SCP</div>
   <h1>Cập nhật tiến độ cả tiểu ban bằng Excel</h1>
   <div id="app"></div>
   <p class="muted">Tải và nộp phiếu đều cần Mã cập nhật tiểu ban (chỉ người báo cáo và Trưởng tiểu ban có). Thành viên khác cập nhật đầu việc của mình bằng link phiếu cá nhân trong email hằng tuần.</p>
@@ -43,7 +43,7 @@ function $(id){ return document.getElementById(id); }
 function busy(id, on, label){ var b = $(id); b.disabled = on; if (label) b.textContent = label; }
 var CAN_MA = 'Cần nhập mã trước khi tải hoặc nộp phiếu Excel.';
 $('app').innerHTML = !VM.tb.length ? '<div class="card warn">Chưa có tiểu ban nào có đầu việc đang mở.</div>' :
-  (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div><a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên War Room</a> <span class="muted">(cũng cần mã)</span></div>' : '') +
+  (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div><a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên trang Quản lý tiến độ SCP</a> <span class="muted">(cũng cần mã)</span></div>' : '') +
   '<div class="card">' +
     '<label for="ma">Mã cập nhật tiểu ban</label>' +
     '<input type="text" id="ma" autocomplete="off" spellcheck="false" style="width:100%" placeholder="Dán mã 32 ký tự trong email của Tổ Thư ký">' +
@@ -85,7 +85,7 @@ function taiPhieu(){
   busy('dl', true, 'Đang tạo phiếu…'); m0.textContent = '';
   var h = setTimeout(function(){
     if (xong) return; busy('dl', false, 'Tải phiếu Excel');
-    m0.innerHTML = '<b>Trình duyệt chưa nhận được phiếu.</b> ' + (VM.nhapUrl ? '<a href="' + esc(VM.nhapUrl) + '">Tải phiếu tại bảng cập nhật trên War Room</a>.' : 'Vui lòng thử lại bằng cửa sổ ẩn danh.');
+    m0.innerHTML = '<b>Trình duyệt chưa nhận được phiếu.</b> ' + (VM.nhapUrl ? '<a href="' + esc(VM.nhapUrl) + '">Tải phiếu tại bảng cập nhật trên trang Quản lý tiến độ SCP</a>.' : 'Vui lòng thử lại bằng cửa sổ ẩn danh.');
   }, CHO_TAI);
   google.script.run.withSuccessHandler(function(r){
     xong = true; clearTimeout(h); busy('dl', false, 'Tải phiếu Excel'); luuFile(r);

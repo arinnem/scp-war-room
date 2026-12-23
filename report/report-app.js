@@ -55,7 +55,7 @@
       render();
     } catch (err) {
       setSrc('err', 'Không tải được dữ liệu: ' + (err && err.message ? err.message : err));
-      $('p1').innerHTML = '<p style="padding:30px">Không tải được dữ liệu War Room. Mở trang từ Dashboard (có tham số <code>?sheet=</code>) và kiểm tra chia sẻ Google Sheet công khai.</p>';
+      $('p1').innerHTML = '<p style="padding:30px">Không tải được dữ liệu hệ thống. Mở trang từ Dashboard (có tham số <code>?sheet=</code>) và kiểm tra chia sẻ Google Sheet công khai.</p>';
     }
   }
   function setSrc(cls, text) {
@@ -188,7 +188,7 @@
     h += '<div class="phd">Lộ trình triển khai các hạng mục chính <small>' + esc(tl.start) + ' – ' + esc(tl.end) + ' (vạch đỏ: chốt kỳ ' + esc(per.endLabel.slice(0, 5)) + ')</small></div>' +
       '<div class="card"><div class="eg" id="eg"></div></div>';
     h += '<div class="pf"><span><b>Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP</b> · Kỳ ' + esc(per.startLabel) + ' – ' + esc(per.endLabel) +
-      ' · Số liệu tự động từ War Room SCP' + (updCount ? ' (kèm ' + updCount + ' cập nhật đầu việc của Tiểu ban Thư ký)' : '') + '</span><span>Trang 1/2</span></div>';
+      ' · Số liệu tự động từ Quản lý tiến độ SCP' + (updCount ? ' (kèm ' + updCount + ' cập nhật đầu việc của Tiểu ban Thư ký)' : '') + '</span><span>Trang 1/2</span></div>';
     $('p1').innerHTML = h;
     renderGantt(m);
   }
@@ -240,7 +240,7 @@
       (m.results.some(function (r) { return !r.free; }) ? '' : '<li class="empty-li">Không có đầu việc nào chạy trong kỳ.</li>') +
       m.results.map(function (r) {
         if (r.free) {
-          return '<li class="ed-host"><span class="hl-tag">Khác</span><div>' + ph(r.phKey, r.extra ? 'Bổ sung kết quả khác ngoài War Room (nếu có)' : 'Kết quả (tự nhập)') + '</div>' + delBtn(r.eid, r.extra ? 'Dòng "Khác"' : 'Dòng tự nhập') + '</li>';
+          return '<li class="ed-host"><span class="hl-tag">Khác</span><div>' + ph(r.phKey, r.extra ? 'Bổ sung kết quả khác ngoài trang Quản lý tiến độ SCP (nếu có)' : 'Kết quả (tự nhập)') + '</div>' + delBtn(r.eid, r.extra ? 'Dòng "Khác"' : 'Dòng tự nhập') + '</li>';
         }
         const facts = (r.active ? (r.done ? 'Xong ' + r.done + '/' + r.active + ' đầu việc trong kỳ' : r.active + ' đầu việc đang chạy') + ' · ' : '') + 'tiến độ ' + r.pct + '%' + (r.lead ? ' · ' + r.lead : '');
         return '<li class="ed-host"><span class="hl-tag' + (r.tag === 'Hoàn thành' ? ' go' : '') + '">' + esc(r.tag) + '</span><div><b>' + esc(r.name) + ':</b> <span class="auto-note">' + esc(facts) + '.</span> ' +
@@ -295,14 +295,14 @@
         measures: ph('risk-' + k + '-measure', 'Giải pháp, đơn vị thực hiện, thời hạn') + bulletList(c.measures, c.measuresList, 'Biện pháp (tự nhập)'),
       });
     });
-    h += '<div class="phd">Nội dung cần lưu ý và biện pháp kiểm soát <small>' + m.findings.length + ' phát hiện từ ' + m.rules.length + ' quy tắc War Room</small></div><div class="risks">' + cards.map(function (c, i) {
+    h += '<div class="phd">Nội dung cần lưu ý và biện pháp kiểm soát <small>' + m.findings.length + ' phát hiện từ ' + m.rules.length + ' quy tắc hệ thống</small></div><div class="risks">' + cards.map(function (c, i) {
       return '<div class="risk-card ed-host ' + c.cls + '">' + delBtn(c.eid, c.delLabel) + '<div class="risk-n">' + (i + 1) + '</div><div class="risk-l"><span class="rag rag-' + c.rag + '"><i></i>' +
         (c.rule ? 'Quy tắc: ' + esc(c.rule) : 'Nội dung cần lưu ý') + '</span>' +
         '<h3>' + (c.titlePh || esc(c.title)) + '</h3>' + c.body + '</div><div class="risk-r"><span class="lb">' + esc(c.lb) + '</span>' + c.measures + '</div></div>';
     }).join('') + (cards.length < 3 ? '<div class="ed-row ed-card">' + addBtn('risk', 'nội dung cần lưu ý') + '</div>' : '') + '</div>';
     const others = m.findings.filter(function (f) { return m.riskSelected.indexOf(f.key) < 0; });
     if (others.length) {
-      h += '<p class="risk-more"><b>Nội dung khác War Room phát hiện:</b> ' + others.map(function (f) { return esc(f.title); }).join(' · ') + '</p>';
+      h += '<p class="risk-more"><b>Nội dung khác hệ thống phát hiện:</b> ' + others.map(function (f) { return esc(f.title); }).join(' · ') + '</p>';
     }
     h += '<div class="pf"><span><b>Báo cáo định kỳ Ban Chỉ đạo – Dự án SCP</b> · Kết quả &amp; Nội dung cần lưu ý · Kỳ ' + esc(per.startLabel) + ' – ' + esc(per.endLabel) + '</span><span>Trang 2/2</span></div>';
     $('p2').innerHTML = h;
@@ -414,7 +414,7 @@
     writeJson(pre + '__task_upd', Object.keys(got.taskUpdates).length ? got.taskUpdates : null);
     render();
     const missing = Object.keys(got.taskUpdates).filter(function (w) { return !data.items.some(function (it) { return String(it.wbs) === w; }); });
-    const warns = got.warnings.concat(missing.map(function (w) { return 'WBS ' + w + ' không có trong War Room, bỏ qua.'; }));
+    const warns = got.warnings.concat(missing.map(function (w) { return 'WBS ' + w + ' không có trong hệ thống, bỏ qua.'; }));
     toast('<b>Đã nạp mẫu Excel</b> kỳ ' + esc(model.period.startLabel) + ' – ' + esc(model.period.endLabel) + ': ' + got.counts.notes + ' nhận định, ' +
       updCount + ' cập nhật đầu việc' + (got.selection ? ', chọn ' + got.selection.length + ' nội dung cần lưu ý' : '') + '.' +
       (moved ? ' Đã chuyển sang kỳ của file.' : '') +
@@ -488,14 +488,14 @@
     if (list === 'risk') {
       const pick = model.findings.filter(function (f) { return model.riskSelected.indexOf(f.key) < 0; });
       if (pick.length) {
-        h += '<div class="em-sec">Phát hiện của War Room</div>' + pick.map(function (f) {
+        h += '<div class="em-sec">Phát hiện của hệ thống</div>' + pick.map(function (f) {
           return '<button type="button" class="em-it" data-finding="' + esc(f.key) + '"><span class="rp-score ' + f.level + '">' + f.score + '</span> ' + esc(f.title) + '</button>';
         }).join('');
       }
       h += '<button type="button" class="em-it em-free" data-free="1">✎ Thẻ tự nhập</button>';
     } else {
       if (list !== 'tb' && list.indexOf('~') < 0) {
-        h += '<div class="em-sec">Hạng mục War Room (số liệu tự tính)</div><input type="search" class="em-q" placeholder="Tìm WBS hoặc tên…" autocomplete="off"><div class="em-res"></div>';
+        h += '<div class="em-sec">Hạng mục trên hệ thống (số liệu tự tính)</div><input type="search" class="em-q" placeholder="Tìm WBS hoặc tên…" autocomplete="off"><div class="em-res"></div>';
       }
       h += '<button type="button" class="em-it em-free" data-free="1">✎ ' + (list === 'tb' ? 'Thẻ tự nhập' : 'Dòng tự nhập') + '</button>';
       if (list.indexOf('~') >= 0 && !hiddenHere.length) { doAdd(list, { free: true }); return; }
@@ -646,7 +646,7 @@
     $('btnImportTpl').addEventListener('click', function () { $('tplFile').value = ''; $('tplFile').click(); });
     $('tplFile').addEventListener('change', function () { if ($('tplFile').files[0]) importTemplate($('tplFile').files[0]); });
     $('btnClearUpd').addEventListener('click', function () {
-      if (!confirm('Bỏ các cập nhật đầu việc từ Excel của kỳ này và quay về số liệu War Room?')) return;
+      if (!confirm('Bỏ các cập nhật đầu việc từ Excel của kỳ này và quay về số liệu hệ thống?')) return;
       writeJson(updKey(), null);
       render();
     });

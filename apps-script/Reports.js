@@ -25,7 +25,7 @@ var Reports = (function () {
       rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td style="' + TD + '">' + (c && typeof c === 'object' && c.html != null ? c.html : (c == null || c === '' ? '—' : esc(c))) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
   }
   function wrap(parts, d) {
-    var link = d.cfg && d.cfg.dashboardUrl ? '<p style="margin-top:16px">Xem chi tiết trên dashboard War room: <a href="' + esc(d.cfg.dashboardUrl) + '">' + esc(d.cfg.dashboardUrl) + '</a></p>' : '';
+    var link = d.cfg && d.cfg.dashboardUrl ? '<p style="margin-top:16px">Xem chi tiết trên trang Quản lý tiến độ SCP: <a href="' + esc(d.cfg.dashboardUrl) + '">' + esc(d.cfg.dashboardUrl) + '</a></p>' : '';
     return '<div style="' + F + '">' + parts.join('') + link + '<p style="margin-top:18px">Trân trọng,<br>Tổ Thư ký dự án SCP</p></div>';
   }
   function recipients(d, onlyBTK) {
@@ -217,7 +217,7 @@ var Reports = (function () {
   }
   function gon(s) { s = String(s == null ? '' : s).trim(); return s.length > 300 ? s.slice(0, 299) + '…' : s; }
   function bangGon(head, rows, max) {
-    return table(head, rows.slice(0, max)) + (rows.length > max ? '<p style="margin:4px 0;color:#52606d">… và ' + (rows.length - max) + ' dòng khác, xem đầy đủ trên War Room.</p>' : '');
+    return table(head, rows.slice(0, max)) + (rows.length > max ? '<p style="margin:4px 0;color:#52606d">… và ' + (rows.length - max) + ' dòng khác, xem đầy đủ trên trang Quản lý tiến độ SCP.</p>' : '');
   }
   /** Tên tiểu ban để xưng hô: thêm "Tiểu ban" nếu tên trong DM_TieuBan chưa có Tiểu ban / Tổ / Ban ở đầu ("Tổ chức …" là tên việc, không phải Tổ). */
   function tenTB(ten) {
@@ -233,7 +233,7 @@ var Reports = (function () {
     return { to: to.join('; '), cc: d.cfg.hopThuChung, subject: '[SCP] ' + d.tb.ma + ' – ' + tieuDe, html: vuaO(function (max) { return wrap([chao].concat(dung(max)), d); }) };
   }
   function cachCapNhat(d) {
-    return d.capNhatUrl ? '<p>Cập nhật cho cả tiểu ban: mở <a href="' + esc(d.capNhatUrl) + '">War Room → Cập nhật tiến độ</a> và nhập Mã cập nhật tiểu ban ' + esc(d.tb.ma) + ' (Tổ Thư ký đã gửi trong email riêng).</p>' : '';
+    return d.capNhatUrl ? '<p>Cập nhật cho cả tiểu ban: mở <a href="' + esc(d.capNhatUrl) + '">Quản lý tiến độ SCP → Cập nhật tiến độ</a> và nhập Mã cập nhật tiểu ban ' + esc(d.tb.ma) + ' (Tổ Thư ký đã gửi trong email riêng).</p>' : '';
   }
   function bangXN(d, max) {
     return ['<p style="' + H + '">Yêu cầu xác nhận đang chờ tiểu ban trả lời (' + d.choXN.length + ')</p>',

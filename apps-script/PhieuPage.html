@@ -45,8 +45,8 @@ if (VM.state !== 'ok') {
     '<div class="card"><div>' + esc(VM.ma) + ' – ' + esc(VM.hoTen) + '</div><div class="muted">' + esc(VM.soViec) + ' đầu việc đang chờ anh/chị cập nhật</div></div>' +
     '<div class="deadline">Hạn nộp: <b>' + esc(VM.han) + '</b></div>' +
     (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div>' +
-      '<div class="muted" style="margin-bottom:8px">Phù hợp khi có ít đầu việc: sửa ngay trên War Room rồi bấm Lưu.</div>' +
-      '<a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên War Room</a></div>' : '') +
+      '<div class="muted" style="margin-bottom:8px">Phù hợp khi có ít đầu việc: sửa ngay trên trang Quản lý tiến độ SCP rồi bấm Lưu.</div>' +
+      '<a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên trang Quản lý tiến độ SCP</a></div>' : '') +
     '<div class="card"><div class="step">Bước 1 · Tải phiếu Excel</div>' +
       '<div class="muted" style="margin-bottom:8px">Phiếu đã điền sẵn đầu việc và thông tin hiện tại của anh/chị. Chỉ sửa các cột nền trắng.</div>' +
       '<button class="b-alt" id="dl">Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div>' +
@@ -55,7 +55,7 @@ if (VM.state !== 'ok') {
       '<input type="file" id="f" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">' +
       '<button class="b-main" id="up">Nộp phiếu</button></div>' +
     '<div id="res"></div>' +
-    (VM.dashboardUrl ? '<div class="card"><div class="step">Xem War Room</div>' +
+    (VM.dashboardUrl ? '<div class="card"><div class="step">Xem trang Quản lý tiến độ SCP</div>' +
       '<div class="muted" style="margin-bottom:8px">Tiến độ chung của dự án, các tiểu ban và biểu đồ Gantt (cập nhật sau mỗi lần nộp).</div>' +
       '<a target="_blank" rel="noopener" href="' + esc(VM.dashboardUrl) + '">Mở trang Tổng quan</a>' +
       (VM.ganttUrl ? ' · <a target="_blank" rel="noopener" href="' + esc(VM.ganttUrl) + '">Mở biểu đồ Gantt</a>' : '') + '</div>' : '');

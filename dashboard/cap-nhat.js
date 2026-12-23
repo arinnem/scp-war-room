@@ -471,7 +471,7 @@
   }
   function ketQua(r) {
     var ghi = (r.loi || []).concat(r.boQua || []);
-    return (r.capNhat.length ? '<b>Đã ghi nhận ' + r.capNhat.length + ' đầu việc:</b> ' + esc(r.capNhat.join(', ')) + '. War Room sẽ hiện số mới sau ít phút.' : '<b>Chưa có đầu việc nào được ghi.</b>') +
+    return (r.capNhat.length ? '<b>Đã ghi nhận ' + r.capNhat.length + ' đầu việc:</b> ' + esc(r.capNhat.join(', ')) + '. Trang Quản lý tiến độ SCP sẽ hiện số mới sau ít phút.' : '<b>Chưa có đầu việc nào được ghi.</b>') +
       (r.khongDoi ? '<div class="mu">' + r.khongDoi + ' dòng không thay đổi được bỏ qua.</div>' : '') +
       (ghi.length ? '<ul>' + ghi.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '');
   }

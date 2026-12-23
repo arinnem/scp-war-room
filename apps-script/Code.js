@@ -904,7 +904,7 @@ function menuApplyValidations() {
 
 // ───────────────────────── menu ─────────────────────────
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('SCP War Room')
+  SpreadsheetApp.getUi().createMenu('Quản lý tiến độ SCP')
     .addItem('Soạn email xác nhận (mới + nhắc)', 'showComposer')
     .addItem('Tạo yêu cầu xác nhận cho đầu việc đang chọn', 'menuTaoXacNhanDauViec')
     .addItem('Hủy và tạo phiên bản mới cho mã XN đang chọn', 'menuPhienBanMoi')
@@ -960,7 +960,7 @@ function menuTaoXacNhanDauViec() {
   if (resp.getSelectedButton() !== ui.Button.OK) return;
   var loai = resp.getResponseText().trim().toUpperCase();
   var ma = xnChoDauViec_(dv, loai);
-  ui.alert('Đã tạo ' + ma + '. Mở menu SCP War Room → Soạn email xác nhận để gửi.');
+  ui.alert('Đã tạo ' + ma + '. Mở menu Quản lý tiến độ SCP → Soạn email xác nhận để gửi.');
 }
 function xnChoDauViec_(dv, loai) {
   var tt = truongTB_(dv['MaTB']);
@@ -2084,7 +2084,7 @@ function tbTaiPhieu(maTB, k) {
   var bytes = Phieu.buildXlsx({
     maTV: 'TB:' + t['Mã TB'], moc: now.getTime(), taoLuc: Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm:ss'), rows: rows,
     tieuDe: 'Phiếu cập nhật tiểu ban – ' + t['Mã TB'] + ' – ' + t['Tên tiểu ban'] + ' – tải lúc ' + Utilities.formatDate(now, TZ, 'HH:mm dd/MM/yyyy'),
-    huongDan: 'Chỉ sửa các cột nền trắng. Dòng không thay đổi được bỏ qua. Nộp tại War Room → "Cập nhật tiến độ" bằng Mã cập nhật tiểu ban. ' +
+    huongDan: 'Chỉ sửa các cột nền trắng. Dòng không thay đổi được bỏ qua. Nộp tại trang Quản lý tiến độ SCP → "Cập nhật tiến độ" bằng Mã cập nhật tiểu ban. ' +
       'Đầu việc đã có người khác cập nhật sau lúc tải phiếu sẽ không bị ghi đè: tải phiếu mới để nhập lại.',
   });
   return { name: 'PhieuTieuBan_' + t['Mã TB'] + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd_HHmm') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length };
@@ -2113,7 +2113,7 @@ function ghiPhieuTB_(k, maTV, layPhieu) {
     var p = layPhieu(maTB);
     if (p.maTV !== 'TB:' + maTB) {
       throw new Error(/^TB:/.test(p.maTV) ? 'Phiếu này là của tiểu ban ' + p.maTV.slice(3) + ', không phải ' + maTB + '.'
-        : 'Đây không phải phiếu tiểu ban ' + maTB + '. Vui lòng tải phiếu tiểu ban tại War Room → Cập nhật tiến độ.');
+        : 'Đây không phải phiếu tiểu ban ' + maTB + '. Vui lòng tải phiếu tiểu ban tại trang Quản lý tiến độ SCP → Cập nhật tiến độ.');
     }
     if (p.moc == null) throw new Error('Phiếu thiếu thời điểm tải. Vui lòng tải phiếu mới.');
     var allowed = {};
@@ -2156,15 +2156,15 @@ function tbEmailMa_(maTB) {
   var link = wr.dashboard ? wr.dashboard.split('#')[0] + '#capnhat' : (web ? web + (web.indexOf('?') >= 0 ? '&' : '?') + 'tb=1' : '');
   var body = Reports.chaoTB(t['Tên tiểu ban']) + '\n\n' +
     'Anh/chị là Trưởng hoặc người báo cáo của ' + Reports.tenTB(t['Tên tiểu ban']) + ' (' + maTB + '). Ngoài link phiếu cá nhân hằng tuần, anh/chị có thể cập nhật tiến độ ' +
-    'MỌI đầu việc của tiểu ban ngay trên War Room:\n\n' +
-    '1. Mở War Room → "Cập nhật tiến độ", hoặc mở thẳng: ' + link + '\n' +
+    'MỌI đầu việc của tiểu ban ngay trên trang Quản lý tiến độ SCP:\n\n' +
+    '1. Mở trang Quản lý tiến độ SCP → "Cập nhật tiến độ", hoặc mở thẳng: ' + link + '\n' +
     '2. Nhập Mã cập nhật tiểu ban dưới đây, chọn tên người nộp.\n' +
     '3. Ít đầu việc: "Nhập trực tiếp" → sửa → "Lưu cập nhật". Nhiều đầu việc: "Dùng Excel" → tải phiếu → điền các cột nền trắng → "Nộp phiếu".\n\n' +
     'Mã cập nhật tiểu ban ' + maTB + ': ' + tok[maTB] + '\n\n' +
     'Mã này chỉ gửi cho người báo cáo và Trưởng tiểu ban, vui lòng không chuyển tiếp. Đầu việc đã có người khác cập nhật sau lúc anh/chị mở danh sách hoặc tải phiếu sẽ không bị ghi đè; khi đó vui lòng tải lại.\n\n' +
     'Trân trọng,\nTổ Thư ký dự án SCP';
   return { to: ds.map(function (m) { return m.email; }).join('; '), cc: String(cfg['HOP_THU_CHUNG'] || '').trim(),
-    subject: '[SCP] Mã cập nhật tiểu ban ' + maTB + ' – cập nhật tiến độ trên War Room', body: body };
+    subject: '[SCP] Mã cập nhật tiểu ban ' + maTB + ' – cập nhật tiến độ trên trang Quản lý tiến độ SCP', body: body };
 }
 /** Tải email (.eml) gửi mã cho một tiểu ban. */
 function tbMaEml(maTB) {
@@ -2496,7 +2496,7 @@ function emailPhieuTuan_(url) {
   var cfg = cfg_(), nguoiCapNhat = nguoiCapNhatFn_(), wr = warRoomLinks_(cfg), cc = String(cfg['HOP_THU_CHUNG'] || '').trim();
   var formUrl = String(cfg['FORM_CAP_NHAT_URL'] || '').trim();
   if (!/^https:\/\/\S+$/.test(formUrl)) formUrl = '';
-  var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (War Room – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
+  var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (Quản lý tiến độ SCP – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
   var now = new Date();
   var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
     var link = linkCaNhan_(url, tok[m.ma], wr);
@@ -2510,7 +2510,7 @@ function emailPhieuTuan_(url) {
         '- Nhiều đầu việc: "Dùng Excel" → tải phiếu → điền các cột nền trắng → lưu → "Nộp phiếu".\n' + link +
         (formUrl ? '\n\nHoặc nhập trực tiếp trên Form cập nhật tuần: ' + formUrl : '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)') + xemWarRoom + '\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
     var ngan = 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị cập nhật tiến độ trước ' + hanTxt + ' tại link cá nhân:\n' + link +
-      (wr.dashboard ? '\n\nWar Room: ' + wr.dashboard : '') + '\n\nTổ Thư ký dự án SCP';
+      (wr.dashboard ? '\n\nQuản lý tiến độ SCP: ' + wr.dashboard : '') + '\n\nTổ Thư ký dự án SCP';
     x.mailto = m.email ? mailtoUrl_(m.email, cc, x.subject, x.body, ngan) : '';
     return x;
   });

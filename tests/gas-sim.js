@@ -193,7 +193,7 @@ class SS {
 function load(opts = {}) {
   const clock = makeClock(opts.now || '2026-11-27T10:00:00+07:00');
   const files = {}; const mails = []; const triggers = []; const forms = [];
-  const main = new SS('SCP War Room');
+  const main = new SS('Quản lý tiến độ SCP');
   const ui = opts.ui || { alerts: [], sidebars: [], alert(m) { this.alerts.push(m); }, showSidebar(o) { this.sidebars.push(o); } };
   const builder = () => {
     const rule = { kind: '', values: null, range: null, min: null, max: null, allowInvalid: true, showDropdown: true };
