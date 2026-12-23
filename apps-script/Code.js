@@ -995,7 +995,7 @@ function menuGhiNhanEmail() {
 function doGet(e) {
   var u = e && e.parameter && e.parameter.u;
   if (u && e.parameter.tai) return phieuKetQua_(String(u), 'tai');
-  if (e && e.parameter && e.parameter.tb) return e.parameter.taiTB ? tbKetQua_(String(e.parameter.taiTB)) : tbPage_();
+  if (e && e.parameter && e.parameter.tb) return tbPage_();
   if (u) return phieuPage_(String(u));
   var t = e && e.parameter && e.parameter.t;
   var tpl = HtmlService.createTemplateFromFile('Confirm');
@@ -1024,7 +1024,7 @@ function jsonOut_(obj) {
 function doPost(e) {
   var p = e && e.parameter;
   if (p && p.action === 'nopPhieu' && p.u) return phieuKetQua_(String(p.u), 'nop', String(p.b64 || ''));
-  if (p && p.action === 'nopPhieuTB') return tbKetQua_('', String(p.ma || ''), String(p.maTV || ''), String(p.b64 || ''));
+  if (p && p.action === 'nopPhieuTB') return tbKetQua_(String(p.ma || ''), String(p.maTV || ''), String(p.b64 || ''));
   try {
     var raw = e && e.postData && e.postData.contents ? String(e.postData.contents) : '';
     if (!raw) return jsonOut_({ ok: false, error: 'Thiếu nội dung JSON gửi lên.' });
@@ -1034,6 +1034,7 @@ function doPost(e) {
     } catch (parseErr) {
       return jsonOut_({ ok: false, error: 'Dữ liệu gửi lên không phải JSON hợp lệ.' });
     }
+    if (body && Object.prototype.hasOwnProperty.call(CAP_NHAT_API, body.action)) return jsonOut_(CAP_NHAT_API[body.action](body));
     if (!body || body.action !== 'syncGantt') {
       return jsonOut_({ ok: false, error: 'Hành động không được hỗ trợ.' });
     }
@@ -1916,11 +1917,18 @@ function warRoomLinks_(cfg) {
   var ok = function (u) { u = String(u || '').trim(); return /^https:\/\/\S+$/.test(u) ? u : ''; };
   return { dashboard: ok(cfg['DASHBOARD_URL']), gantt: ok(cfg['GANTT_URL']) };
 }
+/** Link cá nhân gửi trong email: mở bảng cập nhật ngay trong War Room (mã nằm sau dấu #, không gửi lên máy chủ web); chưa có War Room → trang phiếu cũ. */
+function linkCaNhan_(web, token, wr) {
+  var d = (wr || warRoomLinks_()).dashboard;
+  if (d && /[?&]sheet=/.test(d)) return d.split('#')[0] + '#phieu=' + token;
+  return web ? web + (web.indexOf('?') >= 0 ? '&' : '?') + 'u=' + token : '';
+}
 function phieuPage_(u) {
   var m = phieuMember_(u), han = phieuHan_(), wr = warRoomLinks_();
   var vm = m ? { state: 'ok', hoTen: m.hoTen, ma: m.ma, soViec: phieuDauViec_(m).length, han: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'),
     dashboardUrl: wr.dashboard, ganttUrl: wr.gantt } : { state: 'invalid' };
   var web = webAppUrl_();
+  if (m && wr.dashboard) { var lk = linkCaNhan_('', u, wr); if (lk) vm.nhapUrl = lk; }
   if (m && web) { vm.webUrl = web; vm.taiUrl = web + '?u=' + encodeURIComponent(u) + '&tai=1'; }
   var tpl = HtmlService.createTemplateFromFile('PhieuPage');
   tpl.token = m ? u : '';
@@ -1966,24 +1974,30 @@ function phieuKetQua_(u, cheDo, b64) {
 }
 /** Gọi từ trang phiếu: đọc phiếu đã điền và ghi như Form cập nhật tuần. */
 function nopPhieu(u, b64) {
+  return ghiPhieuCaNhan_(u, function () { return docPhieuB64_(b64); });
+}
+/** Ghi cập nhật của một người. layPhieu() → { maTV, moc, rows, loi }; có moc thì không ghi đè dòng đã được cập nhật sau mốc đó. */
+function ghiPhieuCaNhan_(u, layPhieu) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   var res;
   try {
     var m = phieuMember_(u);
     if (!m) throw new Error('Link phiếu không hợp lệ hoặc đã được cấp lại. Vui lòng liên hệ Tổ Thư ký.');
-    var p = docPhieuB64_(b64);
+    var p = layPhieu(), coMoc = p.kieu === 'nhap';
     if (p.maTV && p.maTV !== m.ma) throw new Error('Phiếu này là của ' + p.maTV + ', không phải của bạn (' + m.ma + '). Vui lòng nộp tại đúng link của người được giao.');
     var allowed = {};
-    phieuDauViec_(m).forEach(function (r) { allowed[r.wbs] = r; });
-    res = apDungPhieu_(p, allowed, m.ma, null);
+    var viec = phieuDauViec_(m);
+    if (coMoc) themCapNhatLuc_(viec);
+    viec.forEach(function (r) { allowed[r.wbs] = r; });
+    res = apDungPhieu_(p, allowed, m.ma, coMoc ? p.moc : null);
+    res.nguoiNop = m.hoTen;
   } finally { lock.releaseLock(); }
-  if (res.capNhat.length) { try { publishPublic(); } catch (e) { Logger.log('publishPublic sau phiếu Excel: ' + e.message); } }
+  if (res.capNhat.length) { try { publishPublic(); } catch (e) { Logger.log('publishPublic sau phiếu cá nhân: ' + e.message); } }
   return res;
 }
 // ───────────── phiếu Excel cả tiểu ban (mở từ War Room) ─────────────
-// Ai cũng tải được phiếu gồm mọi đầu việc đang mở của một tiểu ban (thông tin như War Room công khai, không tên/email).
-// Nộp lại cần "Mã cập nhật tiểu ban" (32 ký tự), chỉ gửi cho người báo cáo đã chọn và Trưởng tiểu ban.
+// Phiếu gồm mọi đầu việc đang mở của một tiểu ban. Cả tải và nộp đều cần "Mã cập nhật tiểu ban" (32 ký tự), chỉ gửi cho người báo cáo đã chọn và Trưởng tiểu ban.
 var TB_COT_MA = 'Mã cập nhật tiểu ban';
 /** Mã TB → mã cập nhật (tạo mới nếu chưa có). */
 function tbTokens_() {
@@ -2038,33 +2052,32 @@ function tbSoViec_() {
   });
   return out;
 }
-/** Trang web "Cập nhật tiểu ban": chọn tiểu ban → tải phiếu; nộp cần mã cập nhật tiểu ban. */
+/** Trang web "Cập nhật tiểu ban": nhập mã cập nhật tiểu ban → tải phiếu, nộp phiếu. */
 function tbPage_() {
   var web = webAppUrl_(), so = tbSoViec_();
   var vm = { webUrl: web, tb: read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB']; }).map(function (t) {
     return { ma: t['Mã TB'], ten: t['Tên tiểu ban'], soViec: so[t['Mã TB']] || 0 };
   }).filter(function (t) { return t.soViec > 0; }) };
+  var wr = warRoomLinks_();
+  if (wr.dashboard) vm.nhapUrl = wr.dashboard.split('#')[0] + '#capnhat';
   var tpl = HtmlService.createTemplateFromFile('TbPage');
   tpl.vm = JSON.stringify(vm).replace(/</g, '\\u003c');
   return tpl.evaluate().setTitle('SCP – Cập nhật tiểu ban').addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
-/**
- * Tải phiếu cả tiểu ban. Không có mã (hoặc mã sai): chỉ gồm thông tin công khai như War Room (trạng thái, %);
- * cột Bước tiếp theo / Ngày dự kiến / Rủi ro / Link để trống. Có mã đúng của tiểu ban: điền đủ thông tin hiện tại.
- */
+/** Tải phiếu cả tiểu ban, điền sẵn thông tin hiện tại. Bắt buộc có mã cập nhật đúng của tiểu ban đó. */
 function tbTaiPhieu(maTB, k) {
-  var t = read_(SH.TIEU_BAN).filter(function (x) { return x['Mã TB'] && x['Mã TB'] === String(maTB || ''); })[0];
-  if (!t) throw new Error('Không tìm thấy tiểu ban ' + maTB + '.');
-  var day = !!(k && tbTheoMa_(k) && tbTheoMa_(k)['Mã TB'] === t['Mã TB']);
-  var rows = tbDauViec_(t['Mã TB']).map(function (r) { return day ? r : Object.assign({}, r, { buoc: '', ngay: '', rui: '', link: '' }); }), now = new Date();
+  var t = tbTheoMa_(k);
+  if (!t) throw new Error(k ? 'Mã cập nhật tiểu ban không đúng hoặc đã được cấp lại. Vui lòng liên hệ Tổ Thư ký.' : 'Cần nhập Mã cập nhật tiểu ban trước khi tải phiếu Excel.');
+  if (maTB && t['Mã TB'] !== String(maTB)) throw new Error('Mã này là của tiểu ban ' + t['Mã TB'] + ', không phải ' + maTB + '.');
+  var rows = tbDauViec_(t['Mã TB']), now = new Date();
   var bytes = Phieu.buildXlsx({
     maTV: 'TB:' + t['Mã TB'], moc: now.getTime(), taoLuc: Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm:ss'), rows: rows,
     tieuDe: 'Phiếu cập nhật tiểu ban – ' + t['Mã TB'] + ' – ' + t['Tên tiểu ban'] + ' – tải lúc ' + Utilities.formatDate(now, TZ, 'HH:mm dd/MM/yyyy'),
-    huongDan: 'Chỉ sửa các cột nền trắng. Dòng không thay đổi được bỏ qua. Nộp tại trang "Cập nhật tiểu ban" (từ War Room) bằng Mã cập nhật tiểu ban. ' +
+    huongDan: 'Chỉ sửa các cột nền trắng. Dòng không thay đổi được bỏ qua. Nộp tại War Room → "Cập nhật tiến độ" bằng Mã cập nhật tiểu ban. ' +
       'Đầu việc đã có người khác cập nhật sau lúc tải phiếu sẽ không bị ghi đè: tải phiếu mới để nhập lại.',
   });
-  return { name: 'PhieuTieuBan_' + t['Mã TB'] + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd_HHmm') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length, day: day };
+  return { name: 'PhieuTieuBan_' + t['Mã TB'] + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd_HHmm') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length };
 }
 /** Kiểm tra mã: trả tên tiểu ban và người giữ mã (để chọn "Người nộp"). Chỉ trả họ tên khi mã đúng. */
 function tbKiemMa(k) {
@@ -2074,6 +2087,10 @@ function tbKiemMa(k) {
 }
 /** Nộp phiếu tiểu ban: mã đúng, người nộp là người giữ mã, phiếu đúng tiểu ban; bỏ qua dòng đã có cập nhật sau lúc tải. */
 function nopPhieuTB(k, maTV, b64) {
+  return ghiPhieuTB_(k, maTV, function () { return docPhieuB64_(b64); });
+}
+/** Ghi cập nhật của tiểu ban. layPhieu(maTB) → { maTV: 'TB:<mã>', moc, rows, loi }. */
+function ghiPhieuTB_(k, maTV, layPhieu) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   var res;
@@ -2083,10 +2100,10 @@ function nopPhieuTB(k, maTV, b64) {
     var maTB = t['Mã TB'];
     var ai = tbNguoiGiuMa_(maTB).filter(function (m) { return m.ma === String(maTV || ''); })[0];
     if (!ai) throw new Error('Vui lòng chọn tên người nộp (người báo cáo hoặc Trưởng tiểu ban ' + maTB + ').');
-    var p = docPhieuB64_(b64);
+    var p = layPhieu(maTB);
     if (p.maTV !== 'TB:' + maTB) {
       throw new Error(/^TB:/.test(p.maTV) ? 'Phiếu này là của tiểu ban ' + p.maTV.slice(3) + ', không phải ' + maTB + '.'
-        : 'Đây không phải phiếu tiểu ban ' + maTB + '. Vui lòng tải phiếu tiểu ban tại trang Cập nhật tiểu ban.');
+        : 'Đây không phải phiếu tiểu ban ' + maTB + '. Vui lòng tải phiếu tiểu ban tại War Room → Cập nhật tiến độ.');
     }
     if (p.moc == null) throw new Error('Phiếu thiếu thời điểm tải. Vui lòng tải phiếu mới.');
     var allowed = {};
@@ -2098,13 +2115,10 @@ function nopPhieuTB(k, maTV, b64) {
   if (res.capNhat.length) { try { publishPublic(); } catch (e) { Logger.log('publishPublic sau phiếu tiểu ban: ' + e.message); } }
   return res;
 }
-/** Đường dự phòng không qua google.script.run: tải phiếu tiểu ban (GET) hoặc nộp (POST). */
-function tbKetQua_(maTBTai, k, maTV, b64) {
-  var web = webAppUrl_(), vm = { cheDo: maTBTai ? 'tai' : 'nop', quayLai: web ? web + '?tb=1' : '' };
-  try {
-    if (maTBTai) { var r = tbTaiPhieu(maTBTai); vm.ok = true; vm.name = r.name; vm.b64 = r.b64; vm.soViec = r.soViec; }
-    else { vm.ok = true; vm.kq = nopPhieuTB(k, maTV, b64); }
-  } catch (e) { vm.ok = false; vm.loi = String(e && e.message ? e.message : e); }
+/** Đường dự phòng không qua google.script.run: nộp phiếu tiểu ban (POST). */
+function tbKetQua_(k, maTV, b64) {
+  var web = webAppUrl_(), vm = { cheDo: 'nop', quayLai: web ? web + '?tb=1' : '' };
+  try { vm.kq = nopPhieuTB(k, maTV, b64); vm.ok = true; } catch (e) { vm.ok = false; vm.loi = String(e && e.message ? e.message : e); }
   var tpl = HtmlService.createTemplateFromFile('PhieuKetQua');
   tpl.vm = JSON.stringify(vm).replace(/</g, '\\u003c');
   return tpl.evaluate().setTitle('SCP – Cập nhật tiểu ban').addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -2129,18 +2143,18 @@ function tbEmailMa_(maTB) {
   var ds = tbNguoiGiuMa_(maTB).filter(function (m) { return m.email; });
   if (!ds.length) throw new Error('Tiểu ban ' + maTB + ' chưa có người báo cáo hoặc Trưởng tiểu ban có email.');
   var web = webAppUrl_(), cfg = cfg_(), wr = warRoomLinks_(cfg);
-  var link = web ? web + (web.indexOf('?') >= 0 ? '&' : '?') + 'tb=1' : '';
+  var link = wr.dashboard ? wr.dashboard.split('#')[0] + '#capnhat' : (web ? web + (web.indexOf('?') >= 0 ? '&' : '?') + 'tb=1' : '');
   var body = 'Kính gửi anh/chị ' + ds.map(function (m) { return m.hoTen; }).join(', ') + ',\n\n' +
     'Anh/chị là người báo cáo / Trưởng tiểu ban ' + t['Tên tiểu ban'] + ' (' + maTB + '). Ngoài link phiếu cá nhân hằng tuần, anh/chị có thể cập nhật tiến độ ' +
-    'MỌI đầu việc của tiểu ban bằng một phiếu Excel:\n\n' +
-    '1. Mở War Room' + (wr.dashboard ? ' (' + wr.dashboard + ')' : '') + ' → "Cập nhật tiểu ban", hoặc mở thẳng: ' + link + '\n' +
-    '2. Chọn tiểu ban → "Tải phiếu Excel" → điền các cột nền trắng → lưu.\n' +
-    '3. Nhập Mã cập nhật tiểu ban dưới đây, chọn tên người nộp → "Nộp phiếu".\n\n' +
+    'MỌI đầu việc của tiểu ban ngay trên War Room:\n\n' +
+    '1. Mở War Room → "Cập nhật tiến độ", hoặc mở thẳng: ' + link + '\n' +
+    '2. Nhập Mã cập nhật tiểu ban dưới đây, chọn tên người nộp.\n' +
+    '3. Ít đầu việc: "Nhập trực tiếp" → sửa → "Lưu cập nhật". Nhiều đầu việc: "Dùng Excel" → tải phiếu → điền các cột nền trắng → "Nộp phiếu".\n\n' +
     'Mã cập nhật tiểu ban ' + maTB + ': ' + tok[maTB] + '\n\n' +
-    'Mã này chỉ gửi cho người báo cáo và Trưởng tiểu ban, vui lòng không chuyển tiếp. Đầu việc đã có người khác cập nhật sau lúc anh/chị tải phiếu sẽ không bị ghi đè; khi đó vui lòng tải phiếu mới.\n\n' +
+    'Mã này chỉ gửi cho người báo cáo và Trưởng tiểu ban, vui lòng không chuyển tiếp. Đầu việc đã có người khác cập nhật sau lúc anh/chị mở danh sách hoặc tải phiếu sẽ không bị ghi đè; khi đó vui lòng tải lại.\n\n' +
     'Trân trọng,\nTổ Thư ký dự án SCP';
   return { to: ds.map(function (m) { return m.email; }).join('; '), cc: String(cfg['HOP_THU_CHUNG'] || '').trim(),
-    subject: '[SCP] Mã cập nhật tiểu ban ' + maTB + ' – phiếu Excel cả tiểu ban', body: body };
+    subject: '[SCP] Mã cập nhật tiểu ban ' + maTB + ' – cập nhật tiến độ trên War Room', body: body };
 }
 /** Tải email (.eml) gửi mã cho một tiểu ban. */
 function tbMaEml(maTB) {
@@ -2154,6 +2168,57 @@ function tbCapMaMoi(maTB) {
   if (!t) throw new Error('Không tìm thấy tiểu ban ' + maTB + '.');
   var o = {}; o[TB_COT_MA] = token_(); set_(SH.TIEU_BAN, t._row, o);
   return tbMaData();
+}
+// ───────────── bảng "Cập nhật tiến độ" trong War Room (dashboard/cap-nhat.js) ─────────────
+// War Room gọi doPost bằng JSON (text/plain). Danh tính: u = mã phiếu cá nhân, hoặc k = mã cập nhật tiểu ban (+ maTV người nộp).
+// Mọi thao tác (mở danh sách, lưu, tải phiếu, nộp phiếu) đều cần mã hợp lệ.
+var CAP_NHAT_API = {
+  /** Mở danh sách đầu việc để nhập trực tiếp. */
+  cnMo: function (b) {
+    var moc = new Date().getTime(), han = phieuHan_(), out = { ok: true, moc: moc, han: han.gio + ' thứ Sáu ' + han.ymd.split('-').reverse().join('/'),
+      trangThai: Phieu.TRANG_THAI, ruiRo: Phieu.RUI_RO };
+    var sach = function (r) { return { wbs: r.wbs, ten: r.ten, tb: r.tb, han: r.han, ttCu: r.ttCu, tt: r.tt, pct: r.pct, buoc: r.buoc, ngay: r.ngay, rui: r.rui, link: r.link }; };
+    if (b.u) {
+      var m = phieuMember_(b.u);
+      if (!m) throw new Error('Link cá nhân không hợp lệ hoặc đã được cấp lại. Vui lòng mở link trong email mới nhất, hoặc liên hệ Tổ Thư ký.');
+      return Object.assign(out, { loai: 'canhan', ma: m.ma, ten: m.hoTen, nguoi: [], rows: phieuDauViec_(m).map(sach) });
+    }
+    var t = tbKiemMa(b.k);
+    return Object.assign(out, { loai: 'tieuban', ma: t.maTB, ten: t.ten, nguoi: t.nguoi, rows: tbDauViec_(t.maTB).map(sach) });
+  },
+  /** Lưu các dòng nhập trực tiếp: rows = [{ wbs, tt?, pct?, viec?, buoc?, ngay?, rui?, vuong?, link? }]. */
+  cnLuu: function (b) {
+    if (b.u) return ghiPhieuCaNhan_(b.u, function () { return phieuTuNhap_(b.rows, b.moc, ''); });
+    return ghiPhieuTB_(b.k, b.maTV, function (maTB) { return phieuTuNhap_(b.rows, b.moc, 'TB:' + maTB); });
+  },
+  cnTai: function (b) { return Object.assign({ ok: true }, b.u ? taiPhieu(b.u) : tbTaiPhieu(b.maTB, b.k)); },
+  cnNop: function (b) { return b.u ? nopPhieu(b.u, b.b64) : nopPhieuTB(b.k, b.maTV, b.b64); },
+};
+/** Dòng nhập trực tiếp trên War Room → cùng dạng với Phieu.parse() (kiểm tra lại mọi ô ở máy chủ). */
+function phieuTuNhap_(rows, moc, maTV) {
+  if (!Array.isArray(rows) || !rows.length) throw new Error('Chưa có đầu việc nào được sửa.');
+  if (rows.length > 500) throw new Error('Quá nhiều dòng trong một lần lưu. Vui lòng dùng phiếu Excel.');
+  moc = Number(moc);
+  if (!isFinite(moc) || moc <= 0) throw new Error('Thiếu thời điểm mở danh sách. Vui lòng tải lại danh sách.');
+  var loi = [];
+  // Chữ bắt đầu bằng = hoặc + sẽ bị Google Sheet hiểu là công thức: thêm dấu ' để giữ nguyên là chữ.
+  var chu = function (v) { var s = String(v == null ? '' : v).trim().slice(0, 2000); return /^[=+]/.test(s) ? "'" + s : s; };
+  return { kieu: 'nhap', maTV: maTV, moc: moc, loi: loi, rows: rows.map(function (r) {
+    r = r || {};
+    var wbs = String(r.wbs || '').trim(), x = { wbs: wbs, tt: String(r.tt || ''), pct: Phieu.toPct(r.pct), viec: chu(r.viec), buoc: chu(r.buoc),
+      ngay: Phieu.toYmd(r.ngay), rui: String(r.rui || ''), vuong: chu(r.vuong), link: chu(r.link) };
+    if (x.tt && Phieu.TRANG_THAI.indexOf(x.tt) < 0) { loi.push(wbs + ': Trạng thái không hợp lệ, bỏ qua ô này.'); x.tt = ''; }
+    if (x.rui && Phieu.RUI_RO.indexOf(x.rui) < 0) { loi.push(wbs + ': Mức rủi ro không hợp lệ, bỏ qua ô này.'); x.rui = ''; }
+    if (r.pct !== undefined && r.pct !== '' && x.pct == null) loi.push(wbs + ': % hoàn thành không phải số, bỏ qua ô này.');
+    if (r.ngay && !x.ngay) loi.push(wbs + ': Ngày dự kiến xong không đọc được, bỏ qua ô này.');
+    return x;
+  }) };
+}
+/** Thêm thời điểm cập nhật gần nhất vào các dòng phiếu. */
+function themCapNhatLuc_(viec) {
+  var luc = {};
+  read_(SH.GANTT_DB).forEach(function (r) { var d = asDate_(r['CapNhatLuc']); luc[String(r['WBS']).trim()] = d ? d.getTime() : 0; });
+  viec.forEach(function (v) { v.capNhatLuc = luc[v.wbs] || 0; });
 }
 /** base64 .xlsx → Phieu.parse(). */
 function docPhieuB64_(b64) {
@@ -2224,10 +2289,10 @@ function viecCanLamData_() {
   var han = phieuHan_(), cfg = cfg_(), tbTen = {};
   read_(SH.TIEU_BAN).forEach(function (t) { tbTen[t['Mã TB']] = t['Tên tiểu ban']; });
   var nguoiCapNhat = nguoiCapNhatFn_(), daCN = daCapNhatTuan_(), xn = choXacNhanTheoTV_();
-  var url = webUrl_(), tok = url ? phieuTokens_() : {};
+  var url = webUrl_(), tok = url ? phieuTokens_() : {}, wr = warRoomLinks_(cfg);
   var nguoi = members_().filter(phaiNhapLieu_).map(function (m) {
     return { ma: m.ma, hoTen: m.hoTen, email: m.email, tb: tbTen[m.maTB] || m.maTB || '', choXN: xn[m.ma] || [],
-      link: url && tok[m.ma] ? url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma] : '',
+      link: url && tok[m.ma] ? linkCaNhan_(url, tok[m.ma], wr) : '',
       viec: phieuDauViec_(m, nguoiCapNhat).map(function (v) { return { wbs: v.wbs, ten: v.ten, han: v.han, pct: v.pct, ttCu: v.ttCu, daCapNhat: !!daCN[v.wbs] }; }) };
   });
   var form = String(cfg['FORM_CAP_NHAT_URL'] || '').trim();
@@ -2278,13 +2343,15 @@ function emailPhieuTuan_(url) {
   var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (War Room – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
   var now = new Date();
   var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
-    var link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'u=' + tok[m.ma];
+    var link = linkCaNhan_(url, tok[m.ma], wr);
     var viec = phieuDauViec_(m, nguoiCapNhat), pl = Reports.phanLoaiViec(viec, now, 7);
     var x = { ma: m.ma, hoTen: m.hoTen, email: m.email, cc: cc, tb: tbTen[m.maTB] || m.maTB || '', soViec: viec.length, link: link,
       soQuaHan: pl.quaHan.length, soSapDen: pl.sapDen.length,
       subject: '[SCP] Cập nhật tiến độ tuần – hạn ' + hanTxt,
       body: 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị anh/chị cập nhật tiến độ các đầu việc được giao trước ' + hanTxt + '.' + nhacHan_(pl) + '\n\n' +
-        'Mở link cá nhân dưới đây → "Tải phiếu Excel" → điền các cột nền trắng → lưu → "Nộp phiếu" tại chính link này:\n' + link +
+        'Mở link cá nhân dưới đây (vui lòng không chuyển tiếp), rồi chọn một trong hai cách:\n' +
+        '- Ít đầu việc: "Nhập trực tiếp" → sửa ngay trên trang → "Lưu cập nhật".\n' +
+        '- Nhiều đầu việc: "Dùng Excel" → tải phiếu → điền các cột nền trắng → lưu → "Nộp phiếu".\n' + link +
         (formUrl ? '\n\nHoặc nhập trực tiếp trên Form cập nhật tuần: ' + formUrl : '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)') + xemWarRoom + '\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
     var ngan = 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị cập nhật tiến độ trước ' + hanTxt + ' tại link cá nhân:\n' + link +
       (wr.dashboard ? '\n\nWar Room: ' + wr.dashboard : '') + '\n\nTổ Thư ký dự án SCP';

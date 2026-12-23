@@ -33,7 +33,7 @@
   <div class="brand">Dự án SCP · War Room</div>
   <h1>Cập nhật tiến độ cả tiểu ban bằng Excel</h1>
   <div id="app"></div>
-  <p class="muted">Ai cũng tải được phiếu. Nộp phiếu cần Mã cập nhật tiểu ban (chỉ người báo cáo và Trưởng tiểu ban có). Thành viên khác cập nhật đầu việc của mình bằng link phiếu cá nhân trong email hằng tuần.</p>
+  <p class="muted">Tải và nộp phiếu đều cần Mã cập nhật tiểu ban (chỉ người báo cáo và Trưởng tiểu ban có). Thành viên khác cập nhật đầu việc của mình bằng link phiếu cá nhân trong email hằng tuần.</p>
 </div>
 <script>
 var VM = <?!= vm ?>;
@@ -41,23 +41,20 @@ var CHO_TAI = 20000, CHO_NOP = 45000, MA = '', TB = null;
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function $(id){ return document.getElementById(id); }
 function busy(id, on, label){ var b = $(id); b.disabled = on; if (label) b.textContent = label; }
-function taiUrl(){ var v = $('tb').value; return VM.webUrl && v ? VM.webUrl + '?tb=1&taiTB=' + encodeURIComponent(v) : ''; }
+var CAN_MA = 'Cần nhập mã trước khi tải hoặc nộp phiếu Excel.';
 $('app').innerHTML = !VM.tb.length ? '<div class="card warn">Chưa có tiểu ban nào có đầu việc đang mở.</div>' :
-  '<div class="card"><label for="tb">Tiểu ban</label><select id="tb" style="width:100%">' +
-    VM.tb.map(function(t){ return '<option value="' + esc(t.ma) + '">' + esc(t.ma + ' – ' + t.ten + ' (' + t.soViec + ' đầu việc)') + '</option>'; }).join('') + '</select>' +
-    '<label for="ma" style="margin-top:12px">Mã cập nhật tiểu ban <span class="muted">(người báo cáo / Trưởng tiểu ban)</span></label>' +
+  (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div><a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên War Room</a> <span class="muted">(cũng cần mã)</span></div>' : '') +
+  '<div class="card">' +
+    '<label for="ma">Mã cập nhật tiểu ban</label>' +
     '<input type="text" id="ma" autocomplete="off" spellcheck="false" style="width:100%" placeholder="Dán mã 32 ký tự trong email của Tổ Thư ký">' +
-    '<div id="maMsg" class="muted" style="margin-top:6px">Có mã: phiếu điền sẵn đủ thông tin và nộp được. Không có mã: chỉ tải phiếu xem (trạng thái, %).</div></div>' +
+    '<div id="maMsg" class="muted" style="margin-top:6px">' + CAN_MA + '</div></div>' +
   '<div class="card"><div class="step">Bước 1 · Tải phiếu Excel cả tiểu ban</div>' +
-    '<button class="b-alt" id="dl">Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div>' +
-    (VM.webUrl ? '<div class="muted" style="margin-top:6px">Bấm mà chờ lâu không thấy file? <a id="dlTT" href="#">Tải trực tiếp (bản xem)</a>.</div>' : '') + '</div>' +
+    '<button class="b-alt" id="dl" disabled>Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div>' + '</div>' +
   '<div class="card"><div class="step">Bước 2 · Nộp phiếu đã điền</div>' +
     '<label for="ai">Người nộp</label><select id="ai" style="width:100%" disabled><option value="">Nhập mã cập nhật tiểu ban ở trên trước</option></select>' +
     '<input type="file" id="f" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="margin-top:10px">' +
-    '<button class="b-main" id="up">Nộp phiếu</button></div><div id="res"></div>';
+    '<button class="b-main" id="up" disabled>Nộp phiếu</button></div><div id="res"></div>';
 if (VM.tb.length) {
-  var dlTT = $('dlTT');
-  if (dlTT) { var sync = function(){ dlTT.href = taiUrl(); }; sync(); $('tb').addEventListener('change', sync); }
   var hen;
   $('ma').addEventListener('input', function(){ clearTimeout(hen); hen = setTimeout(kiemMa, 400); });
   $('dl').addEventListener('click', taiPhieu);
@@ -65,17 +62,16 @@ if (VM.tb.length) {
 }
 function kiemMa(){
   var v = $('ma').value.trim().toLowerCase(), msg = $('maMsg'), ai = $('ai');
-  MA = ''; TB = null; ai.disabled = true; ai.innerHTML = '<option value="">Nhập mã cập nhật tiểu ban ở trên trước</option>';
-  if (!v) { msg.textContent = 'Có mã: phiếu điền sẵn đủ thông tin và nộp được. Không có mã: chỉ tải phiếu xem (trạng thái, %).'; return; }
+  MA = ''; TB = null; ai.disabled = $('dl').disabled = $('up').disabled = true; ai.innerHTML = '<option value="">Nhập mã cập nhật tiểu ban ở trên trước</option>';
+  if (!v) { msg.textContent = CAN_MA; return; }
   if (!/^[0-9a-f]{32}$/.test(v)) { msg.textContent = 'Mã gồm 32 ký tự (chữ a–f và số).'; return; }
   msg.textContent = 'Đang kiểm tra mã…';
   google.script.run.withSuccessHandler(function(r){
     MA = v; TB = r.maTB;
-    $('tb').value = r.maTB; if (dlTT) dlTT.href = taiUrl();
     msg.innerHTML = '✓ Mã đúng: <b>' + esc(r.maTB + ' – ' + r.ten) + '</b>.';
     ai.innerHTML = (r.nguoi.length > 1 ? '<option value="">Chọn tên của anh/chị…</option>' : '') +
       r.nguoi.map(function(m){ return '<option value="' + esc(m.ma) + '">' + esc(m.ma + ' – ' + m.hoTen) + '</option>'; }).join('');
-    ai.disabled = false;
+    ai.disabled = $('dl').disabled = $('up').disabled = false;
   }).withFailureHandler(function(e){ msg.textContent = e.message || String(e); }).tbKiemMa(v);
 }
 function luuFile(r){
@@ -85,19 +81,19 @@ function luuFile(r){
   var a = document.createElement('a'); a.href = url; a.download = r.name; document.body.appendChild(a); a.click(); a.remove();
 }
 function taiPhieu(){
-  var maTB = $('tb').value, m0 = $('dlMsg'), xong = false;
+  var m0 = $('dlMsg'), xong = false;
   busy('dl', true, 'Đang tạo phiếu…'); m0.textContent = '';
   var h = setTimeout(function(){
     if (xong) return; busy('dl', false, 'Tải phiếu Excel');
-    m0.innerHTML = taiUrl() ? '<b>Trình duyệt chưa nhận được phiếu.</b> <a href="' + esc(taiUrl()) + '">Bấm vào đây để tải trực tiếp (bản xem)</a>.' : 'Trình duyệt chưa nhận được phiếu. Vui lòng thử lại bằng cửa sổ ẩn danh.';
+    m0.innerHTML = '<b>Trình duyệt chưa nhận được phiếu.</b> ' + (VM.nhapUrl ? '<a href="' + esc(VM.nhapUrl) + '">Tải phiếu tại bảng cập nhật trên War Room</a>.' : 'Vui lòng thử lại bằng cửa sổ ẩn danh.');
   }, CHO_TAI);
   google.script.run.withSuccessHandler(function(r){
     xong = true; clearTimeout(h); busy('dl', false, 'Tải phiếu Excel'); luuFile(r);
-    m0.innerHTML = 'Đã tạo ' + esc(r.name) + ' (' + esc(r.soViec) + ' đầu việc' + (r.day ? '' : ', bản xem: chưa có Bước tiếp theo / Ngày dự kiến / Rủi ro / Link') + '). ' +
+    m0.innerHTML = 'Đã tạo ' + esc(r.name) + ' (' + esc(r.soViec) + ' đầu việc). ' +
       'Nếu file chưa tự tải về, <a id="dl2" download="' + esc(r.name) + '">bấm vào đây</a>.';
     $('dl2').href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + r.b64;
   }).withFailureHandler(function(e){ xong = true; clearTimeout(h); busy('dl', false, 'Tải phiếu Excel'); m0.textContent = e.message || String(e); })
-    .tbTaiPhieu(maTB, MA && TB === maTB ? MA : '');
+    .tbTaiPhieu(TB, MA);
 }
 function ketQua(r){
   var h = '<div class="card ' + (r.capNhat.length ? 'ok' : 'warn') + '">';

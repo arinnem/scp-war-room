@@ -44,6 +44,9 @@ if (VM.state !== 'ok') {
   app.innerHTML =
     '<div class="card"><div>' + esc(VM.ma) + ' – ' + esc(VM.hoTen) + '</div><div class="muted">' + esc(VM.soViec) + ' đầu việc đang chờ anh/chị cập nhật</div></div>' +
     '<div class="deadline">Hạn nộp: <b>' + esc(VM.han) + '</b></div>' +
+    (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div>' +
+      '<div class="muted" style="margin-bottom:8px">Phù hợp khi có ít đầu việc: sửa ngay trên War Room rồi bấm Lưu.</div>' +
+      '<a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên War Room</a></div>' : '') +
     '<div class="card"><div class="step">Bước 1 · Tải phiếu Excel</div>' +
       '<div class="muted" style="margin-bottom:8px">Phiếu đã điền sẵn đầu việc và thông tin hiện tại của anh/chị. Chỉ sửa các cột nền trắng.</div>' +
       '<button class="b-alt" id="dl">Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div>' +
