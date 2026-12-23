@@ -3,7 +3,7 @@
  *  - Nhập trực tiếp: sửa từng đầu việc trên trang, phù hợp khi ít đầu việc.
  *  - Dùng Excel: tải phiếu điền sẵn, điền rồi nộp lại, phù hợp khi nhiều đầu việc.
  * Danh tính: link cá nhân trong email (#phieu=<mã>) hoặc Mã cập nhật tiểu ban. Mã được xóa khỏi thanh địa chỉ ngay khi đọc
- * và chỉ giữ trong phiên của tab này. Gọi web app bằng POST text/plain (giống gantt-sync.js), không gửi cookie Google.
+ * và chỉ giữ trong phiên của tab này; bấm Thoát là xóa. Gọi web app bằng POST text/plain (giống gantt-sync.js), không gửi cookie Google.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -47,8 +47,8 @@
 
   // ───────────── giao diện ─────────────
   var opt = { webUrl: '', onSaved: function () {} };
-  var S = { u: '', k: '', d: null, ai: '', cach: '', nhap: {}, mo: {}, q: '', ban: false };
-  var dlg = null, choMo = null;
+  var S = { u: '', k: '', d: null, ai: '', cach: '', nhap: {}, mo: {}, q: '', ban: false, tai: false, ds: [] }; // ban = đang lưu/nộp · tai = đang tải danh sách · ds = các mã đã mở trong tab này
+  var dlg = null, choMo = null, luot = 0;
 
   var CSS = '#cn{border:0;padding:0;margin:0 0 0 auto;width:min(760px,100vw);max-width:none;height:100dvh;max-height:none;background:var(--bg);color:var(--ink);font:inherit;box-shadow:-12px 0 40px rgba(16,32,48,.25)}' +
     '#cn::backdrop{background:rgba(16,32,48,.45)}#cn .cn-in{display:flex;flex-direction:column;height:100%}' +
@@ -65,10 +65,10 @@
     '#cn .cn-f{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;padding:2px 14px 14px}#cn .cn-f .w{grid-column:1/-1}' +
     '#cn footer{margin:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:#fff;border-top:1px solid var(--line);font-size:14px;color:var(--ink)}' +
     '#cn footer[hidden]{display:none}#cn .cn-m{border-left:4px solid #c98a00;background:#fff8e6;border-radius:8px;padding:10px 12px;margin-bottom:12px}#cn .cn-m.ok{border-color:#1e7a4c;background:#eaf6ef}#cn .cn-m.err{border-color:#b42318;background:#fdecea}#cn .cn-m ul{margin:6px 0 0 18px;padding:0}' +
-    '#cn .mu{font-size:13px;color:var(--muted)}@media(max-width:560px){#cn .cn-2,#cn .cn-f{grid-template-columns:1fr}#cn .cn-b{padding:12px}#cn footer{padding:10px 12px}}';
+    '#cn .cn-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#cn .cn-act .cn-btn{padding:8px 14px;font-size:13px;text-align:left}#cn .mu{font-size:13px;color:var(--muted)}@media(max-width:560px){#cn .cn-2,#cn .cn-f{grid-template-columns:1fr}#cn .cn-b{padding:12px}#cn footer{padding:10px 12px}}';
 
   function $(id) { return dlg.querySelector('#' + id); }
-  function nhoPhien() { try { sessionStorage.setItem(PHIEN, JSON.stringify({ u: S.u, k: S.k })); } catch (e) { /* chế độ riêng tư: chỉ giữ trong trang */ } }
+  function nhoPhien() { try { sessionStorage.setItem(PHIEN, JSON.stringify({ u: S.u, k: S.k, ds: S.ds })); } catch (e) { /* chế độ riêng tư: chỉ giữ trong trang */ } }
   function docPhien() { try { return JSON.parse(sessionStorage.getItem(PHIEN) || 'null') || {}; } catch (e) { return {}; } }
 
   /** Gọi web app. Hết thời gian chờ → lỗi có hetGio = true (chưa biết máy chủ đã ghi hay chưa). */
@@ -108,41 +108,62 @@
   function bao(html, loai) { $('cnMsg').innerHTML = html ? '<div class="cn-m ' + (loai || '') + '">' + html + '</div>' : ''; if (html) dlg.querySelector('.cn-b').scrollTop = 0; }
   function dsSua() { return !S.d ? [] : S.d.rows.map(function (r) { return thayDoi(r, S.nhap[r.wbs]); }).filter(Boolean); }
   function boSua() { return !dsSua().length || window.confirm('Có ' + dsSua().length + ' đầu việc đã sửa nhưng chưa lưu. Bỏ các thay đổi này?'); }
-  function dong() { if (S.ban || !boSua()) return; S.nhap = {}; dlg.close(); }
+  /** Đang lưu/nộp thì chờ xong mới rời được; còn lại hỏi trước khi bỏ thay đổi chưa lưu. */
+  function roiDuoc() {
+    if (S.ban) { bao('Đang lưu, vui lòng chờ trong giây lát rồi bấm lại.'); return false; }
+    return boSua();
+  }
+  function dong() { if (!roiDuoc()) return; S.nhap = {}; dlg.close(); }
+  /** Bỏ danh sách đang mở (hoặc đang tải) và chuyển sang mã khác; không có mã → màn hình nhập mã. */
+  function chuyen(x) {
+    luot++; S.tai = false; S.u = x && x.u || ''; S.k = x && x.k || ''; S.d = null; S.ai = ''; S.nhap = {}; S.cach = ''; S.q = '';
+    nhoPhien(); bao(''); ve();
+    if (S.u || S.k) taiDanhSach();
+  }
+  function thoat() { if (!roiDuoc()) return; S.ds = []; chuyen(null); dlg.close(); }
+  function cungMa(x) { return x.u === S.u && x.k === S.k; }
 
   function mo(u) {
     dung();
     if (u !== undefined && u !== S.u) { S.u = u; S.k = ''; S.d = null; S.nhap = {}; }
-    if (!S.u && !S.k) { var p = docPhien(); S.u = MA_RE.test(p.u) ? p.u : ''; S.k = !S.u && MA_RE.test(p.k) ? p.k : ''; }
+    var p = docPhien();
+    if (!S.ds.length && Array.isArray(p.ds)) S.ds = p.ds.filter(function (x) { return x && (MA_RE.test(x.u) || MA_RE.test(x.k)); });
+    if (!S.u && !S.k) { S.u = MA_RE.test(p.u) ? p.u : ''; S.k = !S.u && MA_RE.test(p.k) ? p.k : ''; }
     if (!dlg.open) dlg.showModal();
     bao(''); ve();
-    if ((S.u || S.k) && !S.d) taiDanhSach();
+    if ((S.u || S.k) && !S.d && !S.tai) taiDanhSach();
   }
   function taiDanhSach(giuBao) {
-    S.ban = true; S.d = null; ve();
+    var n = ++luot; // đổi tiểu ban hoặc hủy trong lúc tải: bỏ kết quả của lượt cũ
+    S.tai = true; S.d = null; ve();
     if (!giuBao) bao('');
     return goi('cnMo', {}, 60).then(function (r) {
+      if (n !== luot) return;
       S.d = r; S.nhap = {}; S.mo = {};
       if (r.nguoi.length === 1) S.ai = r.nguoi[0].ma;
       else if (!r.nguoi.some(function (n) { return n.ma === S.ai; })) S.ai = '';
       if (r.rows.length <= 3) r.rows.forEach(function (x) { S.mo[x.wbs] = true; });
+      S.ds = S.ds.filter(function (x) { return !cungMa(x); }).concat({ u: S.u, k: S.k, ma: r.ma, ten: r.ten });
       nhoPhien();
     }).catch(function (e) {
-      if (/không hợp lệ|không đúng/.test(e.message)) { S.u = ''; S.k = ''; nhoPhien(); }
+      if (n !== luot) return;
+      if (/không hợp lệ|không đúng/.test(e.message)) { S.ds = S.ds.filter(function (x) { return !cungMa(x); }); S.u = ''; S.k = ''; nhoPhien(); }
       bao(esc(e.message) + (S.u || S.k ? ' <button type="button" class="cn-btn" data-a="lai">Thử lại</button>' : ''), 'err');
-    }).finally(function () { S.ban = false; ve(); });
+    }).finally(function () { if (n === luot) { S.tai = false; ve(); } });
   }
 
   function ve() {
     var d = S.d;
-    if (S.ban && !d) { $('cnAi').innerHTML = '<div class="cn-c">Đang tải danh sách đầu việc…</div>'; $('cnWay').innerHTML = ''; $('cnMain').innerHTML = ''; $('cnFt').hidden = true; return; }
+    if (S.tai) { $('cnAi').innerHTML = '<div class="cn-c">Đang tải danh sách đầu việc…<div class="cn-act"><button type="button" class="cn-btn" data-a="doi">Hủy</button></div></div>'; $('cnWay').innerHTML = ''; $('cnMain').innerHTML = ''; $('cnFt').hidden = true; return; }
     $('cnAi').innerHTML = d
       ? '<div class="cn-c"><b>' + esc(d.ma + ' – ' + d.ten) + '</b> <span class="mu">· ' + d.rows.length + ' đầu việc đang mở · hạn ' + esc(d.han) + '</span>' +
         (d.loai === 'tieuban' ? '<label style="margin-top:10px">Người nộp<select id="cnNg">' + (d.nguoi.length > 1 ? '<option value="">Chọn tên của anh/chị…</option>' : '') +
           d.nguoi.map(function (n) { return '<option value="' + esc(n.ma) + '"' + (n.ma === S.ai ? ' selected' : '') + '>' + esc(n.ma + ' – ' + n.hoTen) + '</option>'; }).join('') + '</select></label>' : '') +
-        '<button type="button" class="cn-btn" data-a="doi" style="display:block;margin-top:10px;padding:6px 12px;font-size:13px">Dùng mã khác</button></div>'
+        '<div class="cn-act"><button type="button" class="cn-btn" data-a="doi">Đổi tiểu ban</button><button type="button" class="cn-btn" data-a="thoat">Thoát</button></div></div>'
       : '<div class="cn-c"><form id="cnF"><label>Mã cập nhật tiểu ban<input id="cnK" autocomplete="off" spellcheck="false" placeholder="Dán mã 32 ký tự trong email của Tổ Thư ký"></label>' +
         '<button class="cn-btn m" data-a="ma" type="submit" style="margin-top:10px">Mở danh sách đầu việc</button></form>' +
+        (S.ds.length ? '<div style="margin-top:14px"><b>Đã mở trước đó</b><div class="cn-act">' + S.ds.map(function (x, i) { return '<button type="button" class="cn-btn" data-a="molai" data-i="' + i + '">' + esc(x.ma + ' – ' + x.ten) + '</button>'; }).join('') +
+          '<button type="button" class="cn-btn" data-a="thoat">Thoát</button></div></div>' : '') +
         '<p class="mu" style="margin:10px 0 0">Cần mã để nhập trực tiếp và để tải, nộp phiếu Excel. Mở xong, anh/chị chọn <b>Nhập trực tiếp</b> hoặc <b>Dùng Excel</b>. Mã dành cho người báo cáo và Trưởng tiểu ban. Thành viên khác mở link cá nhân trong email hằng tuần để cập nhật đầu việc của mình.</p></div>';
     var way = function (k, t, s) { return '<button type="button" class="cn-way" data-a="cach" data-k="' + k + '" aria-pressed="' + (S.cach === k) + '"><b>' + t + '</b><span>' + s + '</span></button>'; };
     if (!d) S.cach = '';
@@ -219,10 +240,12 @@
       e.preventDefault();
       var v = $('cnK').value.trim().toLowerCase();
       if (!MA_RE.test(v)) return bao('Mã gồm 32 ký tự (chữ a–f và số). Vui lòng chép lại mã trong email.', 'err');
-      S.k = v; S.u = ''; taiDanhSach();
+      chuyen({ k: v });
     }
     else if (a === 'lai') { if (boSua()) taiDanhSach(); }
-    else if (a === 'doi') { if (!boSua()) return; S.u = ''; S.k = ''; S.d = null; S.ai = ''; S.nhap = {}; S.cach = ''; nhoPhien(); bao(''); ve(); }
+    else if (a === 'doi') { if (roiDuoc()) chuyen(null); }
+    else if (a === 'molai') chuyen(S.ds[+b.dataset.i]);
+    else if (a === 'thoat') thoat();
     else if (a === 'cach') { S.cach = b.dataset.k; ve(); }
     else if (a === 'tai') taiFile(b, S.d.loai === 'tieuban' ? { maTB: S.d.ma } : {});
     else if (a === 'nop') nopFile(b);
@@ -241,7 +264,7 @@
   function daGhi(r) {
     bao(ketQua(r), r.capNhat.length && !(r.boQua || []).length ? 'ok' : '');
     if (r.capNhat.length) opt.onSaved(r);
-    return taiDanhSach(true);
+    taiDanhSach(true);
   }
   function khongRo(e) {
     bao(esc(e.message) + (e.hetGio ? ' Chưa rõ dữ liệu đã được ghi hay chưa: bấm Tải lại danh sách để kiểm tra trước khi nộp lại. ' +
