@@ -112,3 +112,20 @@ test('CN-N2 nhận ra dòng máy chủ không ghi vì có cập nhật mới hơ
   const r = goi(g, { action: 'cnLuu', k, maTV: 'TV09', moc: m.moc, rows: [{ wbs: w, pct: 20 }, { wbs: '9.9', pct: 1 }] });
   assert.deepEqual(CapNhat.dongBiVuot(r.boQua), [w]);
 });
+
+test('CN-L1 lịch sử: câu thay đổi %, nhận ra % sửa ngoài bảng cập nhật, tách việc chưa có cập nhật khi tìm', () => {
+  const d = CapNhat.doiPct;
+  assert.equal(d({ pct: 40, pctTruoc: 20 }), '20% → 40%');
+  assert.equal(d({ pct: 40, pctTruoc: '' }), '40%');
+  assert.equal(d({ pct: 20, pctTruoc: 0 }), '0% → 20%');
+  assert.equal(d({ pct: 40, pctTruoc: 40 }), 'Giữ nguyên 40%');
+  assert.equal(d({ pct: '', pctTruoc: 40 }), 'Không đổi %');
+  assert.equal(CapNhat.pctLech({ pct: 60, ls: [{ pct: '' }, { pct: 40 }, { pct: 20 }] }), 40);
+  assert.equal(CapNhat.pctLech({ pct: '', ls: [{ pct: 0 }] }), null);
+  assert.equal(CapNhat.pctLech({ pct: 40, ls: [{ pct: 40 }] }), null);
+  assert.equal(CapNhat.pctLech({ pct: 40, ls: [{ pct: '' }] }), null, 'chưa ghi % lần nào thì không so sánh');
+  const rows = [{ wbs: '1.1', ten: 'Khảo sát', ls: [{ pct: 1 }] }, { wbs: '1.2', ten: 'Khảo nghiệm', ls: [] }, { wbs: '2.1', ten: 'Demo', ls: [{ pct: 1 }] }];
+  const c = CapNhat.chiaLichSu(rows, ' KHẢO ');
+  assert.deepEqual([c.co.map((r) => r.wbs), c.chua.map((r) => r.wbs)], [['1.1'], ['1.2']]);
+  assert.equal(CapNhat.chiaLichSu(rows, '').co.length, 2);
+});

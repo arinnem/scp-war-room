@@ -561,7 +561,7 @@
     let css = '';
     try { css = await (await fetch('report.css')).text(); } catch (e) { /* bỏ qua */ }
     const doc = document.documentElement.cloneNode(true);
-    doc.querySelectorAll('script, #gen-bar, .tpl-toast, .ed-x, .ed-row, .ed-menu, link[rel=stylesheet][href="report.css"], #btnSaveHtml').forEach(function (n) { n.remove(); });
+    doc.querySelectorAll('script, #gen-bar, .tpl-toast, .ed-x, .ed-row, .ed-menu, link[rel=stylesheet][href="report.css"], #btnSaveHtml, #homeLink').forEach(function (n) { n.remove(); });
     doc.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable'); });
     doc.querySelectorAll('.ph').forEach(function (n) { if (!n.textContent.trim()) n.remove(); else n.classList.add('filled'); });
     doc.querySelectorAll('ul.ed-ul > li, .tb-parts > .tbp').forEach(function (n) { if (!n.textContent.replace(/−/g, '').trim()) n.remove(); });
@@ -624,6 +624,8 @@
   }
 
   function boot() {
+    if (sheetId) $('homeLink').setAttribute('href', '../dashboard/?sheet=' + encodeURIComponent(sheetId));
+    else if (params.get('src') === 'local') $('homeLink').setAttribute('href', '../dashboard/?src=local');
     const todayIso = RC.utcToIso(Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()));
     const p = RC.defaultPeriod(params.get('today') || todayIso);
     $('inToday').value = params.get('today') || todayIso;

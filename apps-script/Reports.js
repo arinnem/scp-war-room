@@ -219,10 +219,17 @@ var Reports = (function () {
   function bangGon(head, rows, max) {
     return table(head, rows.slice(0, max)) + (rows.length > max ? '<p style="margin:4px 0;color:#52606d">… và ' + (rows.length - max) + ' dòng khác, xem đầy đủ trên War Room.</p>' : '');
   }
+  /** Tên tiểu ban để xưng hô: thêm "Tiểu ban" nếu tên trong DM_TieuBan chưa có Tiểu ban / Tổ / Ban ở đầu ("Tổ chức …" là tên việc, không phải Tổ). */
+  function tenTB(ten) {
+    ten = String(ten == null ? '' : ten).normalize('NFC').trim();
+    return /^(tiểu ban|ban|tổ(?!\s+chức))\s/i.test(ten) ? ten : 'Tiểu ban ' + ten;
+  }
+  /** Email gửi cả tiểu ban: chào theo tên tiểu ban, không liệt kê tên người nhận. */
+  function chaoTB(ten) { return 'Kính gửi anh/chị ' + tenTB(ten) + ','; }
   function guiTB(d, tieuDe, dung) {
     var to = (d.nhan || []).map(function (n) { return n.email; }).filter(function (e, i, a) { return e && a.indexOf(e) === i; });
     if (!to.length) throw new Error('Tiểu ban ' + d.tb.ma + ' chưa có người báo cáo hoặc Trưởng tiểu ban có email');
-    var chao = '<p>Kính gửi anh/chị ' + esc(d.nhan.map(function (n) { return n.hoTen; }).join(', ')) + ', phụ trách ' + esc(d.tb.ten) + ',</p>';
+    var chao = '<p>' + esc(chaoTB(d.tb.ten)) + '</p>';
     return { to: to.join('; '), cc: d.cfg.hopThuChung, subject: '[SCP] ' + d.tb.ma + ' – ' + tieuDe, html: vuaO(function (max) { return wrap([chao].concat(dung(max)), d); }) };
   }
   function cachCapNhat(d) {
@@ -297,6 +304,6 @@ var Reports = (function () {
     });
   }
 
-  return { congViecTB: congViecTB, tuanTB: tuanTB, tinNhanh: tinNhanh, lichTuan: lichTuan, banTinTuan: banTinTuan, baoCaoBTK: baoCaoBTK, viecCanLam: viecCanLam, phanLoaiViec: phanLoaiViec, mondayOf: mondayOf, ymdAdd: ymdAdd, dmy: dmy };
+  return { tenTB: tenTB, chaoTB: chaoTB, congViecTB: congViecTB, tuanTB: tuanTB, tinNhanh: tinNhanh, lichTuan: lichTuan, banTinTuan: banTinTuan, baoCaoBTK: baoCaoBTK, viecCanLam: viecCanLam, phanLoaiViec: phanLoaiViec, mondayOf: mondayOf, ymdAdd: ymdAdd, dmy: dmy };
 })();
 if (typeof module !== 'undefined') module.exports = Reports;
