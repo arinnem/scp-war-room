@@ -97,3 +97,31 @@ test('AC-98 lich-hop.js: kiểm tra ô nhập, chia lịch sắp tới / đã qu
   assert.deepEqual(c.toi.map((x) => x.ngay), ['', '2026-12-23', '2026-12-25']);
   assert.deepEqual(c.qua.map((x) => x.ngay), ['2026-12-21', '2026-12-20']); assert.equal(c.xoa.length, 1);
 });
+
+test('AC-99 "+ Thêm cuộc họp": tải xong thì mở thẳng form, không báo lỗi, con trỏ ở ô Nội dung', async () => {
+  // DOM tối thiểu: form chỉ tồn tại khi #lhMain đang chứa nó, giống trình duyệt
+  const CN = require('../dashboard/cap-nhat.js');
+  const el = () => ({ innerHTML: '', hidden: false, dataset: {}, setAttribute() {}, addEventListener() {}, querySelectorAll: () => [], appendChild() {} });
+  const nut = { lhMsg: el(), lhMain: el(), lhFt: el(), lhTP: el() };
+  let focus = 0;
+  const o = () => ({ value: '', focus() { focus = nut.lhMain.innerHTML; } });
+  const form = { elements: { tieuDe: o(), ngay: o(), gio: o(), gioKT: o(), maTB: o(), loai: { value: 'Họp' }, diaDiem: o(), mucTieu: o() } };
+  const dlg = Object.assign(el(), { open: false, showModal() { this.open = true; }, querySelector: (s) => (s === '#lhF' ? (/id="lhF"/.test(nut.lhMain.innerHTML) ? form : null) : nut[s.slice(1)] || el()) });
+  const cu = { document: global.document, goiVoi: CN.goiVoi, docKho: CN.docKho, nhoMa: CN.nhoMa };
+  let tra;
+  global.document = { createElement: (t) => (t === 'dialog' ? dlg : el()), head: el(), body: el() };
+  CN.docKho = () => ({ u: '', k: 'a'.repeat(32), ds: [] });
+  CN.nhoMa = () => {};
+  CN.goiVoi = () => new Promise((ok) => { tra = ok; });
+  try {
+    L.mo(true);
+    assert.match(nut.lhMain.innerHTML, /Đang tải lịch họp/);
+    tra({ ma: 'TB-SH', ten: 'Số hóa', toanBo: false, tb: [{ ma: 'TB-SH', ten: 'Số hóa' }], tv: [], hop: [], loai: ['Họp'] });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(nut.lhMsg.innerHTML, '');
+    assert.match(nut.lhMain.innerHTML, /Thêm cuộc họp/);
+    assert.equal(focus, nut.lhMain.innerHTML); // form không bị vẽ lại sau khi đặt con trỏ
+  } finally {
+    global.document = cu.document; CN.goiVoi = cu.goiVoi; CN.docKho = cu.docKho; CN.nhoMa = cu.nhoMa;
+  }
+});

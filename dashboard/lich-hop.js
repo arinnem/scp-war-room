@@ -89,13 +89,15 @@
     var n = ++luot, ai = S.ai; S.tai = true; S.d = null; ve();
     return CN.goiVoi(ai, 'lhMo', {}, 60).then(function (r) {
       if (n !== luot) return;
-      S.d = r; CN.nhoMa({ u: ai.u || '', k: ai.k || '', ma: r.ma, ten: r.ten });
-      if (S.them) moForm(null);
+      S.d = r; S.tai = false; // hết tải trước khi vẽ form, nếu không moForm chỉ gặp dòng "Đang tải"
+      CN.nhoMa({ u: ai.u || '', k: ai.k || '', ma: r.ma, ten: r.ten });
+      if (S.them) moForm(null); else ve();
     }).catch(function (e) {
       if (n !== luot) return;
-      bao(loi(e), 'err');
+      S.tai = false; bao(loi(e), 'err');
       if (/không hợp lệ|không đúng|chưa có quyền/.test(e.message)) S.ai = null;
-    }).finally(function () { if (n === luot) { S.tai = false; ve(); } });
+      ve();
+    });
   }
   function nhapMa() {
     var v = $('lhK').value.trim().toLowerCase();
