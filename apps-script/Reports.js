@@ -202,6 +202,101 @@ var Reports = (function () {
     return { to: uniq.join('; '), cc: d.cfg.hopThuChung, subject: '[SCP] Việc cần làm tuần ' + dmy(mon) + ' – ' + dmy(fri) + ' (hạn cập nhật ' + (d.hanTxt || '') + ')', html: wrap(parts, d) };
   }
 
-  return { tinNhanh: tinNhanh, lichTuan: lichTuan, banTinTuan: banTinTuan, baoCaoBTK: baoCaoBTK, viecCanLam: viecCanLam, phanLoaiViec: phanLoaiViec, mondayOf: mondayOf, ymdAdd: ymdAdd, dmy: dmy };
+  // ───────────── báo cáo của từng tiểu ban (gửi người phụ trách tiểu ban) ─────────────
+  // d: { cfg, tb: { ma, ten }, nhan: [{ hoTen, email }], hanTxt, capNhatUrl, tong: { soViec, hoanThanh, pct },
+  //      viec: [đầu việc chưa xong: { wbs, ten, han: 'yyyy-MM-dd', pct, ttCu, nguoi: [họ tên], rui, buoc, daCapNhat }],
+  //      xong: [{ wbs, ten, nguoi, luc: Date }], capNhat: [{ wbs, ten, nguoiNop, tt, pct, viec, buoc, vuong }],
+  //      choXN: [{ ma, tieuDe, hoTen, han: Date }], lich: [{ ngay, gio, noiDung, loai, diaDiem }] }
+  var CA_TB = 'Cả tiểu ban';
+  var MAX_HTML = 44000; // tab HopThuOutlook cắt nội dung ở 45.000 ký tự: rút bớt số dòng để bảng không bị cắt giữa chừng
+  function tenNguoi(v) { return (v.nguoi || []).join(', ') || CA_TB; }
+  function vuaO(dung) {
+    var muc = [60, 40, 25, 15, 8, 4], html = '';
+    for (var i = 0; i < muc.length; i++) { html = dung(muc[i]); if (html.length <= MAX_HTML) break; }
+    return html;
+  }
+  function gon(s) { s = String(s == null ? '' : s).trim(); return s.length > 300 ? s.slice(0, 299) + '…' : s; }
+  function bangGon(head, rows, max) {
+    return table(head, rows.slice(0, max)) + (rows.length > max ? '<p style="margin:4px 0;color:#52606d">… và ' + (rows.length - max) + ' dòng khác, xem đầy đủ trên War Room.</p>' : '');
+  }
+  function guiTB(d, tieuDe, dung) {
+    var to = (d.nhan || []).map(function (n) { return n.email; }).filter(function (e, i, a) { return e && a.indexOf(e) === i; });
+    if (!to.length) throw new Error('Tiểu ban ' + d.tb.ma + ' chưa có người báo cáo hoặc Trưởng tiểu ban có email');
+    var chao = '<p>Kính gửi anh/chị ' + esc(d.nhan.map(function (n) { return n.hoTen; }).join(', ')) + ', phụ trách ' + esc(d.tb.ten) + ',</p>';
+    return { to: to.join('; '), cc: d.cfg.hopThuChung, subject: '[SCP] ' + d.tb.ma + ' – ' + tieuDe, html: vuaO(function (max) { return wrap([chao].concat(dung(max)), d); }) };
+  }
+  function cachCapNhat(d) {
+    return d.capNhatUrl ? '<p>Cập nhật cho cả tiểu ban: mở <a href="' + esc(d.capNhatUrl) + '">War Room → Cập nhật tiến độ</a> và nhập Mã cập nhật tiểu ban ' + esc(d.tb.ma) + ' (Tổ Thư ký đã gửi trong email riêng).</p>' : '';
+  }
+  function bangXN(d, max) {
+    return ['<p style="' + H + '">Yêu cầu xác nhận đang chờ tiểu ban trả lời (' + d.choXN.length + ')</p>',
+      bangGon(['Mã XN', 'Nội dung', 'Người xác nhận', 'Hạn'], d.choXN.map(function (x) { return [x.ma, gon(x.tieuDe), x.hoTen, x.han ? C.formatShort(new Date(x.han)) : '']; }), max)];
+  }
+  function bangLich(d, tu, den, tieuDe, max) {
+    var ds = (d.lich || []).filter(function (l) { return l.ngay >= tu && l.ngay <= den; }).sort(function (a, b) { return a.ngay + a.gio < b.ngay + b.gio ? -1 : 1; });
+    return ['<p style="' + H + '">' + tieuDe + ' (' + ds.length + ')</p>',
+      bangGon(['Ngày', 'Giờ', 'Nội dung', 'Loại', 'Địa điểm'], ds.map(function (l) { return [dayLabel(l.ngay), l.gio, gon(l.noiDung), l.loai, gon(l.diaDiem)]; }), max)];
+  }
+
+  /** Báo cáo công việc của một tiểu ban, kiêm email nhắc cập nhật cho cả tiểu ban trước hạn thứ Sáu. */
+  function congViecTB(d, now) {
+    var pl = phanLoaiViec(d.viec, now, 7), nhom = {};
+    pl.quaHan.forEach(function (v) { nhom[v.wbs] = 0; });
+    pl.sapDen.forEach(function (v) { nhom[v.wbs] = 1; });
+    var hang = function (v) { return nhom[v.wbs] === undefined ? 2 : nhom[v.wbs]; };
+    var viec = d.viec.slice().sort(function (a, b) { return hang(a) - hang(b) || (String(a.han || '9') < String(b.han || '9') ? -1 : 1); });
+    var chua = viec.filter(function (v) { return !v.daCapNhat; });
+    var theo = {}, ds = [];
+    viec.forEach(function (v) {
+      ((v.nguoi || []).length ? v.nguoi : [CA_TB]).forEach(function (n) {
+        if (!theo[n]) { theo[n] = { ten: n, tong: 0, qh: 0, sd: 0, chua: 0 }; ds.push(theo[n]); }
+        var x = theo[n]; x.tong++;
+        if (hang(v) === 0) x.qh++; else if (hang(v) === 1) x.sd++;
+        if (!v.daCapNhat) x.chua++;
+      });
+    });
+    ds.sort(function (a, b) { return b.qh - a.qh || b.sd - a.sd || b.chua - a.chua || a.ten.localeCompare(b.ten, 'vi'); });
+    var today = C.ymdOf(now);
+    return guiTB(d, 'Báo cáo công việc và nhắc cập nhật – hạn ' + d.hanTxt, function (max) {
+      return [
+        '<p>Tiểu ban đang có <b>' + viec.length + ' đầu việc chưa xong</b>: ' + pl.quaHan.length + ' quá hạn, ' + pl.sapDen.length + ' đến hạn trong 7 ngày tới, ' +
+          chua.length + ' chưa cập nhật tuần này. Đề nghị anh/chị đôn đốc và cập nhật cho cả tiểu ban trước <b>' + esc(d.hanTxt) + '</b>.</p>', cachCapNhat(d),
+        '<p style="' + H + '">Theo người phụ trách</p>',
+        bangGon(['Người phụ trách', 'Chưa xong', 'Quá hạn', 'Đến hạn trong 7 ngày', 'Chưa cập nhật tuần này'], ds.map(function (x) { return [x.ten, String(x.tong), String(x.qh), String(x.sd), String(x.chua)]; }), max),
+        '<p style="' + H + '">Đầu việc chưa xong (' + viec.length + ')</p>',
+        bangGon(['Mã', 'Đầu việc', 'Người phụ trách', 'Hạn', 'Tiến độ', 'Cần chú ý'], viec.map(function (v) {
+          return [v.wbs, gon(v.ten), tenNguoi(v), v.han ? dmy(v.han) : '', (Number(v.pct) || 0) + '%',
+            [['Quá hạn', 'Sắp đến hạn', ''][hang(v)], v.daCapNhat ? '' : 'Chưa cập nhật', v.rui === 'Đỏ' || v.rui === 'Vàng' ? 'Rủi ro ' + v.rui : ''].filter(Boolean).join(' · ')];
+        }), max),
+      ].concat(bangXN(d, max), bangLich(d, today, ymdAdd(today, 7), 'Lịch trong 7 ngày tới', max));
+    });
+  }
+
+  /** Báo cáo tuần của một tiểu ban: kết quả, nội dung đã cập nhật, vướng mắc, quá hạn, việc và lịch tuần tới. */
+  function tuanTB(d, now) {
+    var mon = mondayOf(C.ymdOf(now)), fri = ymdAdd(mon, 4), monToi = ymdAdd(mon, 7), sunToi = ymdAdd(mon, 13);
+    var pl = phanLoaiViec(d.viec, now, 0), chua = d.viec.filter(function (v) { return !v.daCapNhat; });
+    var toi = d.viec.filter(function (v) { return v.han >= monToi && v.han <= sunToi; }).sort(function (a, b) { return a.han < b.han ? -1 : 1; });
+    var vuong = d.capNhat.filter(function (c) { return c.vuong; }), ruiRo = d.viec.filter(function (v) { return v.rui === 'Đỏ' || v.rui === 'Vàng'; });
+    var dongViec = function (v) { return [v.wbs, gon(v.ten), tenNguoi(v), v.han ? dmy(v.han) : '', (Number(v.pct) || 0) + '%']; };
+    var cotViec = ['Mã', 'Đầu việc', 'Người phụ trách', 'Hạn', 'Tiến độ'];
+    return guiTB(d, 'Báo cáo tuần ' + dmy(mon) + ' – ' + dmy(fri), function (max) {
+      var muc = function (ten, n) { return '<p style="' + H + '">' + ten + ' (' + n + ')</p>'; };
+      return [
+        '<p>Tổ Thư ký gửi báo cáo tuần của tiểu ban. Tiến độ trung bình <b>' + d.tong.pct + '%</b>, hoàn thành <b>' + d.tong.hoanThanh + '/' + d.tong.soViec + '</b> đầu việc, <b>' + pl.quaHan.length +
+          '</b> quá hạn, <b>' + chua.length + '</b> chưa cập nhật tuần này.</p>',
+        muc('Hoàn thành trong tuần', d.xong.length), bangGon(['Mã', 'Đầu việc', 'Người phụ trách', 'Xong lúc'], d.xong.map(function (v) { return [v.wbs, gon(v.ten), tenNguoi(v), C.formatShort(new Date(v.luc)).slice(6)]; }), max),
+        muc('Nội dung đã cập nhật trong tuần', d.capNhat.length), bangGon(['Mã', 'Đầu việc', 'Trạng thái', 'Tiến độ', 'Việc đã làm', 'Bước tiếp theo'], d.capNhat.map(function (c) {
+          return [c.wbs, gon(c.ten), c.tt, c.pct === '' || c.pct == null ? '' : c.pct + '%', gon(c.viec), gon(c.buoc)]; }), max),
+        muc('Vướng mắc, đề xuất', vuong.length), bangGon(['Mã', 'Đầu việc', 'Vướng mắc / cần hỗ trợ', 'Người báo'], vuong.map(function (c) { return [c.wbs, gon(c.ten), gon(c.vuong), c.nguoiNop]; }), max),
+        muc('Đầu việc có rủi ro Đỏ, Vàng', ruiRo.length), bangGon(cotViec.concat('Rủi ro'), ruiRo.map(function (v) { return dongViec(v).concat(v.rui); }), max),
+        muc('Đầu việc quá hạn', pl.quaHan.length), bangGon(cotViec, pl.quaHan.map(dongViec), max),
+        muc('Chưa cập nhật tuần này', chua.length), bangGon(cotViec, chua.map(dongViec), max),
+        muc('Đến hạn tuần tới', toi.length), bangGon(cotViec, toi.map(dongViec), max),
+      ].concat(bangXN(d, max), bangLich(d, monToi, sunToi, 'Lịch tuần tới', max));
+    });
+  }
+
+  return { congViecTB: congViecTB, tuanTB: tuanTB, tinNhanh: tinNhanh, lichTuan: lichTuan, banTinTuan: banTinTuan, baoCaoBTK: baoCaoBTK, viecCanLam: viecCanLam, phanLoaiViec: phanLoaiViec, mondayOf: mondayOf, ymdAdd: ymdAdd, dmy: dmy };
 })();
 if (typeof module !== 'undefined') module.exports = Reports;

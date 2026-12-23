@@ -208,7 +208,9 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     <div class="card"><div id="c4"></div></div>
   </section>
 
-  <section class="panel" id="p-lich"><div class="card"><div class="tl" id="cal"></div></div></section>
+  <section class="panel" id="p-lich">
+    <div class="filters" id="lhBar" style="display:none"><button type="button" class="chip on" id="lhThem">+ Thêm cuộc họp</button><button type="button" class="chip" id="lhMo">Sửa, xóa lịch họp</button></div>
+    <div class="card"><div class="tl" id="cal"></div></div></section>
 
   <section class="panel" id="p-dauviec">
     <div class="card">
@@ -232,6 +234,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
 <div id="tip"></div>
 <script src="../gantt/gantt-sync.js"></script>
 <script src="cap-nhat.js"></script>
+<script src="lich-hop.js"></script>
 <script>
 (function () {
   var P = new URLSearchParams(location.search);
@@ -519,6 +522,8 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     if (GanttSync.isValidWebAppUrl(tq.webAppUrl)) {
       $('tbLink').style.display = '';
       CapNhat.cauHinh({ webUrl: String(tq.webAppUrl).trim(), onSaved: refresh });
+      $('lhBar').style.display = '';
+      LichHop.cauHinh({ webUrl: String(tq.webAppUrl).trim(), onSaved: refresh });
     }
     $('upd').textContent = (LOCAL ? 'Dữ liệu mẫu · ' : 'Cập nhật ') + (tq.capNhatLuc || '—');
     $('live').classList.toggle('demo', LOCAL);
@@ -669,6 +674,8 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   });
   $('tbLink').addEventListener('click', function () { CapNhat.mo(); });
+  $('lhThem').addEventListener('click', function () { LichHop.mo(true); });
+  $('lhMo').addEventListener('click', function () { LichHop.mo(); });
   captureAdminHash();
   CapNhat.nhanHash(location, history);
   show(location.hash.slice(1) || 'tongquan');

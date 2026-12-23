@@ -6,7 +6,8 @@
  * Hệ thống không tự gửi email.
  *
  * Tự động (hourlyJob): email xác nhận mới + email nhắc đến hạn; từ 08:00 thứ Hai: email tổng hợp "Việc cần làm"
- * (bảng theo người) + email cập nhật tuần riêng cho người có đầu việc (kèm đầu việc quá hạn / sắp đến hạn). Bản tin/báo cáo: nút "Tải bản nháp Outlook (.eml)" trên màn hình soạn báo cáo.
+ * (bảng theo người) + email cập nhật tuần riêng cho người có đầu việc (kèm đầu việc quá hạn / sắp đến hạn) + báo cáo công việc
+ * của từng tiểu ban gửi người phụ trách tiểu ban; sau hạn thứ Sáu: báo cáo tuần của từng tiểu ban. Bản tin/báo cáo: nút "Tải bản nháp Outlook (.eml)" trên màn hình soạn báo cáo.
  * Tab này có email và link cá nhân: chỉ nằm ở file chính, không xuất ra file Public.
  */
 var HOP_THU_CHO = 'Chờ tạo nháp';
@@ -72,6 +73,14 @@ function hopThuViecCanLam_() {
   var m = Reports.viecCanLam(d, new Date());
   return [{ ma: 'VIEC-' + d.hanYmd, loai: 'Tổng hợp việc cần làm', to: m.to, cc: m.cc, subject: m.subject, html: m.html }];
 }
+/** Báo cáo của từng tiểu ban gửi người phụ trách tiểu ban. loai: 'congviec' (kiêm nhắc cập nhật) | 'tuan'. Khóa theo thứ Sáu của tuần. */
+function hopThuTieuBan_(loai) {
+  var fri = loai === 'tuan' ? Reports.ymdAdd(Reports.mondayOf(Core.ymdOf(new Date())), 4) : phieuHan_().ymd;
+  return baoCaoTB_(loai).filter(function (x) { return x.mail; }).map(function (x) {
+    return { ma: (loai === 'tuan' ? 'TBTUAN-' : 'TBVIEC-') + fri + '-' + x.ma, loai: loai === 'tuan' ? 'Báo cáo tuần tiểu ban' : 'Báo cáo công việc tiểu ban',
+      to: x.mail.to, cc: x.mail.cc, subject: x.mail.subject, html: x.mail.html };
+  });
+}
 /**
  * Dọn hộp thư: xóa dòng "Đã tạo nháp" quá 14 ngày, CHỈ khi không còn dòng nào "Chờ tạo nháp"
  * (để không làm lệch số dòng khi màn hình tải bản nháp đang mở và đánh dấu theo số dòng).
@@ -84,7 +93,7 @@ function hopThuDon_() {
     .reverse().forEach(function (r) { sh.deleteRow(r._row); n++; });
   return n;
 }
-/** Chạy mỗi giờ: xác nhận/nhắc luôn; email cập nhật tuần từ 08:00 thứ Hai đến trước hạn thứ Sáu. */
+/** Chạy mỗi giờ: xác nhận/nhắc luôn; email cập nhật tuần + báo cáo công việc tiểu ban từ 08:00 thứ Hai đến trước hạn thứ Sáu; sau hạn: báo cáo tuần tiểu ban. */
 function hopThuTuDong_() {
   var items = hopThuXacNhan_();
   var now = new Date(), ymd = Core.ymdOf(now);
@@ -92,7 +101,8 @@ function hopThuTuDong_() {
   var gio = Number(Utilities.formatDate(now, TZ, 'HH'));
   var han = phieuHan_();
   var hanTuanNay = han.ymd === Reports.ymdAdd(Reports.mondayOf(ymd), 4); // sau hạn thứ Sáu thì chờ sang thứ Hai tuần sau
-  if (hanTuanNay && dow >= 1 && dow <= 5 && !(dow === 1 && gio < 8)) items = items.concat(hopThuViecCanLam_(), hopThuPhieuTuan_());
+  if (hanTuanNay && dow >= 1 && dow <= 5 && !(dow === 1 && gio < 8)) items = items.concat(hopThuViecCanLam_(), hopThuPhieuTuan_(), hopThuTieuBan_('congviec'));
+  if (!hanTuanNay) items = items.concat(hopThuTieuBan_('tuan'));
   hopThuDon_();
   return hopThuGhi_(items);
 }
@@ -199,7 +209,7 @@ function hopThuTaiLai(row, ma) {
 }
 /** Menu: đưa ngay mọi email đang cần gửi (xác nhận, nhắc, cập nhật tuần) vào hộp thư rồi mở màn hình tải bản nháp. */
 function menuHopThuOutlook() {
-  hopThuGhi_(hopThuXacNhan_().concat(hopThuViecCanLam_(), hopThuPhieuTuan_()));
+  hopThuGhi_(hopThuXacNhan_().concat(hopThuViecCanLam_(), hopThuPhieuTuan_(), hopThuTieuBan_('congviec')));
   var html = HtmlService.createHtmlOutputFromFile('HopThuEml').setWidth(1000).setHeight(720);
   SpreadsheetApp.getUi().showModalDialog(html, 'Bản nháp Outlook (.eml) – mọi email cần gửi');
 }

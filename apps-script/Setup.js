@@ -401,6 +401,7 @@ function ensureDefaultConfig_() {
     ['GANTT_URL', 'https://arinnem.github.io/scp-war-room/gantt/', 'Sau setup: tự gắn ?sheet=<PUBLIC_SHEET_ID>'],
     ['WEB_APP_URL', '', 'Tự lấy sau khi Triển khai ứng dụng web; chỉ điền tay nếu cần'],
     ['GIO_HAN_CAP_NHAT_TUAN', GIO_HAN_CAP_NHAT_TUAN, 'Hạn nộp Form "Cập nhật tuần" vào thứ Sáu hằng tuần (HH:mm); dùng để tính "đúng deadline"'],
+    ['NHAN_BAO_CAO_TIEU_BAN', 'Cả hai', 'Ai nhận báo cáo và email nhắc của cả tiểu ban: Cả hai (Trưởng + người báo cáo) | Người báo cáo | Trưởng tiểu ban'],
     ['GANTT_SYNC_KEY', token_(), 'Mã bí mật đồng bộ Gantt từ web War Room lên Google Sheet (CHỈ lưu nội bộ, KHÔNG công khai)'],
   ];
   var missing = defaults.filter(function (r) { return existing[r[0]] === undefined; });
