@@ -133,10 +133,12 @@
   }
   function thoatTheo() { S.biThoat = false; datMa(null); bao('Đã thoát ở một tab khác của trình duyệt.'); ve(); }
 
-  /** Gọi web app. Hết thời gian chờ → lỗi có hetGio = true (chưa biết máy chủ đã ghi hay chưa). */
-  function goi(action, data, giay) {
+  /** Gọi web app bằng mã đang mở trong bảng này. */
+  function goi(action, data, giay) { return goiVoi(S, action, data, giay); }
+  /** Gọi web app bằng mã ai = { u | k }. Hết thời gian chờ → lỗi có hetGio = true (chưa biết máy chủ đã ghi hay chưa). */
+  function goiVoi(ai, action, data, giay) {
     var ctl = new AbortController(), hen = setTimeout(function () { ctl.abort(); }, giay * 1000);
-    var body = Object.assign({ action: action }, S.u ? { u: S.u } : (S.k ? { k: S.k } : {}), data || {});
+    var body = Object.assign({ action: action }, ai.u ? { u: ai.u } : (ai.k ? { k: ai.k } : {}), data || {});
     return fetch(opt.webUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), credentials: 'omit', redirect: 'follow', signal: ctl.signal })
       .then(function (r) { return r.text(); })
       .then(function (t) {
@@ -432,6 +434,26 @@
       .finally(function () { S.ban = false; b.disabled = false; b.textContent = 'Nộp phiếu'; });
   }
 
+  // ── dùng chung với bảng Quản lý lịch họp (lich-hop.js): một lần đăng nhập cho cả hai bảng ──
+  /** Ghi nhớ mã vừa mở thành công: x = { u, k, ma, ten }. */
+  function nhoMa(x) {
+    ghiKho(function (p) {
+      var cu = p.ds.filter(function (y) { return y.u === x.u && y.k === x.k; })[0];
+      p.u = x.u; p.k = x.k;
+      p.ds = p.ds.filter(function (y) { return y !== cu && y.ma !== x.ma; }).concat({ u: x.u, k: x.k, ma: x.ma, ten: x.ten, ai: cu && cu.ai || '' });
+    });
+  }
+  /** Thoát một mã trên máy này. Trả về false nếu người dùng muốn giữ nội dung tiến độ chưa lưu. */
+  function quenMa(x) {
+    if (x.ma && docKho().nhap[x.ma] && !window.confirm('Có nội dung tiến độ đã nhập nhưng chưa lưu ở ' + x.ma + '. Thoát sẽ xóa các nội dung này. Vẫn thoát?')) return false;
+    ghiKho(function (p) {
+      p.ds = p.ds.filter(function (y) { return !(y.u === x.u && y.k === x.k); }); delete p.nhap[x.ma];
+      if (p.u === x.u && p.k === x.k) { p.u = ''; p.k = ''; }
+    });
+    if (cungMa(x)) datMa(null);
+    return true;
+  }
+
   /** Đọc và xóa mã khỏi thanh địa chỉ; gọi trước khi trang xử lý tab. Trả về true nếu đã nhận. */
   function nhanHash(loc, hist) {
     var h = docHash(loc.hash);
@@ -450,5 +472,6 @@
   /** Gọi mỗi lần trang tải xong dữ liệu (webUrl đã được trang kiểm tra). */
   function cauHinh(o) { Object.assign(opt, o); if (opt.webUrl) moCho(); }
 
-  return { docHash: docHash, thayDoi: thayDoi, loiDong: loiDong, napNhap: napNhap, dongBiVuot: dongBiVuot, nhanHash: nhanHash, cauHinh: cauHinh, mo: mo };
+  return { docHash: docHash, thayDoi: thayDoi, loiDong: loiDong, napNhap: napNhap, dongBiVuot: dongBiVuot, nhanHash: nhanHash, cauHinh: cauHinh, mo: mo,
+    MA_RE: MA_RE, esc: esc, goiVoi: goiVoi, docKho: docKho, nhoMa: nhoMa, quenMa: quenMa, css: function (id) { return CSS.replace(/#cn\b/g, '#' + id); } };
 });

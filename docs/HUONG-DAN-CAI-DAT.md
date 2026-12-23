@@ -15,8 +15,8 @@
 
 1. Tạo Google Sheet trống, đặt tên `"SCP War Room"`.
 2. Mở **Tiện ích mở rộng → Apps Script**. Tạo các file và dán nội dung tương ứng trong thư mục `apps-script/`:
-   - Script (`.gs`): `Core.gs`, `Reports.gs`, `Qr.gs`, `Phieu.gs`, `Code.gs`, `Setup.gs` (lấy từ file `.js` cùng tên).
-   - Giao diện (`.html`): `Confirm.html`, `Composer.html`, `Report.html`, `GanttImport.html`, `PhieuPage.html`, `PhieuKetQua.html`, `PhieuLinks.html`, `NguoiBaoCao.html`, `TbPage.html`, `TbMa.html`.
+   - Script (`.gs`): `Core.gs`, `Reports.gs`, `Qr.gs`, `Phieu.gs`, `Outlook.gs`, `LichHop.gs`, `Code.gs`, `Setup.gs` (lấy từ file `.js` cùng tên).
+   - Giao diện (`.html`): `Confirm.html`, `Composer.html`, `Report.html`, `GanttImport.html`, `PhieuPage.html`, `PhieuKetQua.html`, `PhieuLinks.html`, `NguoiBaoCao.html`, `TbPage.html`, `TbMa.html`, `HopThuEml.html`, `BaoCaoTB.html`.
    - Bật **"Hiển thị tệp kê khai appsscript.json"** trong Cài đặt dự án rồi dán nội dung `appsscript.json`.
 3. Chọn hàm `setup` → **Chạy** → cấp quyền (Sheets, Forms, Drive, gửi email). Khi xong:
    - Hệ thống tự khởi tạo đủ 5 tab Gantt từ bộ mẫu chuẩn `SCP_Gantt_MVPs_Resilient_Database-v4.xlsx` kèm công thức Google Sheets động (`WORKDAY.INTL`, `NETWORKDAYS.INTL`, `MIN`/`MAX`, `COUNTIF`, và công thức gộp tiến độ `TrangThai`/`Pct_HoanThanh` 3 cấp WBS) và **khóa Data Validation dạng danh sách chọn (Dropdown)** cho mọi cột chuẩn (`Row_Type`, `CauPhan`, `Priority`, `Show_Gate_Line`, `MaTB`, `PhuTrach_MaTV`, `TrangThai`, `Pct_HoanThanh` 0–100, `NghiemThu`...).
@@ -56,6 +56,8 @@
 | Khi nào | Ai | Làm gì |
 |---|---|---|
 | Hằng tuần, **trước 14:00 thứ Sáu** | Người phụ trách đầu việc; với đầu việc giao cả tiểu ban (`Loai_PhuTrach = Tiểu ban`) là **Đầu mối cập nhật** của tiểu ban | Gửi Form "Cập nhật công việc hằng tuần" cho MỖI đầu việc đang làm (trạng thái, %, bước tiếp theo, ngày dự kiến xong, mức rủi ro Xanh/Vàng/Đỏ). Nộp đúng hạn được tính vào điểm "đúng deadline". Thư ký/PM vẫn có thể sửa trực tiếp `TrangThai` / `Pct_HoanThanh` trên Google Sheet (trigger `onEdit` tự đồng bộ % ↔ Trạng thái, gộp WBS 3 cấp và đẩy ra Dashboard/Gantt ngay) hoặc sửa trên `/gantt/` |
+| 08:00 thứ Hai | Tổ Thư ký | Menu → **Tải bản nháp Outlook (.eml)**: gửi báo cáo công việc kiêm nhắc cập nhật cho người phụ trách từng tiểu ban (cùng các email cá nhân) |
+| Sau 14:00 thứ Sáu | Tổ Thư ký | Menu → **Tải bản nháp Outlook (.eml)**: gửi báo cáo tuần của từng tiểu ban |
 | Trong 24 giờ sau họp | Thư ký tiểu ban | Gửi Form "Biên bản: điểm danh và kết luận cuộc họp" (cập nhật `Weekly_Meetings`, `DiemDanh`, `KetLuan`, `XacNhan`) |
 | Hằng ngày, trước 17:00 | Tổ Thư ký | Menu → Soạn email xác nhận: gửi email mới và email nhắc từ Outlook, bấm "Đã gửi từ Outlook" |
 | 17:30 hằng ngày | Tổ Thư ký | Menu → Soạn Tin nhanh hôm nay → gửi toàn ban |
@@ -92,8 +94,22 @@
 - **Bản nháp Outlook (.eml):** mọi email cần gửi được ghi vào tab `HopThuOutlook` (cột `Ma, Loai, To, Cc, Subject, BodyHtml, TrangThai, TaoLuc, NhapLuc, GhiChu`, trạng thái `Chờ tạo nháp`). `hourlyJob` tự thêm email xác nhận mới/nhắc đến hạn và, từ 08:00 thứ Hai đến trước hạn thứ Sáu, email cập nhật tuần cho người có đầu việc. Menu **"Tải bản nháp Outlook (.eml) cho mọi email cần gửi"** thêm ngay rồi mở màn hình tải: bấm **Tải bản nháp** từng dòng hoặc **Tải tất cả (.zip)** → mở file `.eml` → Outlook bản cài (classic) mở sẵn email mới (người nhận, CC, tiêu đề, nội dung HTML có link; file có dòng `X-Unsent: 1`) → kiểm tra → Gửi. Dòng đã tải chuyển `Đã tạo nháp` (có nút "Tải lại" / "Đưa về chờ"). Màn hình bản tin/báo cáo có nút **"Tải bản nháp Outlook (.eml)"**. Mỗi email có `Ma` duy nhất nên không lặp. Ảnh QR nhúng được bỏ (link xác nhận vẫn còn). Dòng `Đã tạo nháp` quá 14 ngày được dọn khi không còn dòng chờ. Tab này có email và link cá nhân: chỉ ở file chính, không xuất ra Public. Hệ thống không tự gửi.
   - Không dùng Power Automate: connector Office 365 Outlook chỉ tạo nháp được trong hộp thư Exchange Online, còn hộp thư chung đang đặt trên Exchange nội bộ ("REST API is not yet supported for this mailbox"). Outlook web và "New Outlook" chưa mở được file nháp `.eml`: dùng Outlook bản cài.
 - **Email tổng hợp "Việc cần làm":** menu **"Soạn email Việc cần làm (tổng hợp mọi người)"** (và tự vào hộp thư `HopThuOutlook` từ 08:00 thứ Hai, mã `VIEC-<hạn thứ Sáu>`) soạn một email gửi mọi người phải nhập liệu, CC hộp thư chung: bảng theo thành viên (đầu việc đang phụ trách, quá hạn, đến hạn trong 7 ngày, chưa cập nhật tuần này, chờ xác nhận) + chi tiết đầu việc quá hạn, đến hạn và yêu cầu xác nhận đang chờ. "Chưa cập nhật tuần này" = đầu việc chưa có bản cập nhật (Form hoặc phiếu) từ 00:00 thứ Hai. Email cập nhật tuần riêng từng người cũng liệt kê đầu việc quá hạn / đến hạn trong 7 ngày của người đó (tối đa 15 dòng mỗi nhóm). Tổ Thư ký xem bảng tổng hợp rồi chọn gửi các email cần thiết.
+- **Báo cáo từng tiểu ban** (thêm vào các email cá nhân, không thay thế): mỗi tiểu ban có một email **báo cáo công việc** kiêm nhắc cập nhật cho cả tiểu ban, và một email **báo cáo tuần**. Người nhận là người phụ trách tiểu ban, CC hộp thư chung.
+  - `hourlyJob` tự đưa vào `HopThuOutlook`: báo cáo công việc (mã `TBVIEC-<hạn thứ Sáu>-<mã tiểu ban>`) từ 08:00 thứ Hai đến hạn thứ Sáu; báo cáo tuần (mã `TBTUAN-…`) từ sau hạn thứ Sáu đến hết Chủ nhật. Hệ thống không tự gửi.
+  - Xem trước hoặc tải bất cứ lúc nào: menu **SCP War Room → "Báo cáo từng tiểu ban (tuần / công việc)"**.
+  - Chọn người nhận ở `CauHinh.NHAN_BAO_CAO_TIEU_BAN`: `Cả hai` (mặc định: Trưởng tiểu ban và người báo cáo đã chọn), `Người báo cáo` hoặc `Trưởng tiểu ban`. Tiểu ban không có người nhận thì màn hình báo "Chưa có người phụ trách" và không tạo email.
 - Email soạn sẵn trong Outlook: mỗi dòng của danh sách link phiếu có nút **Mở email trong Outlook** (link `mailto:`) mở sẵn email mới với người nhận, CC `HOP_THU_CHUNG`, tiêu đề và nội dung (link phiếu cá nhân + link War Room); Thư ký kiểm tra rồi bấm Gửi. Cần đặt Outlook làm ứng dụng email mặc định (Windows: Default apps → MAILTO). Nội dung quá ~1900 ký tự tự rút gọn, vẫn giữ link.
 - War Room cho mọi thành viên: trang phiếu cá nhân (thẻ **Xem War Room**), nội dung email link phiếu và mô tả Form cập nhật tuần đều kèm link Tổng quan/Gantt lấy từ `DASHBOARD_URL`/`GANTT_URL` (tab `CauHinh`, chỉ nhận link `https`). Trang này đọc file Public nên không có email, token hay họ tên. Sau khi cập nhật mã, chạy lại `setup()` để mô tả Form có link.
+
+### Thêm, sửa, xóa cuộc họp trên War Room
+
+- Trang Tổng quan → tab **Lịch** → **+ Thêm cuộc họp** hoặc **Sửa, xóa lịch họp** (`dashboard/lich-hop.js`). Đăng nhập bằng Mã cập nhật tiểu ban hoặc link cá nhân, giống bảng Cập nhật tiến độ.
+- Quyền: Mã cập nhật tiểu ban sửa được lịch của tiểu ban đó. Link cá nhân sửa được lịch của tiểu ban mà người đó là Trưởng, thư ký hoặc người báo cáo. Tổ Thư ký sửa được mọi cuộc họp.
+- Xóa là chuyển `TrangThai_Hop` sang `Hủy`: cuộc họp ẩn khỏi mọi trang và khôi phục được trong cùng màn hình. Cuộc họp đã có biên bản hoặc điểm danh thì không xóa được.
+- Nếu người khác vừa sửa cùng cuộc họp, hệ thống không ghi đè mà yêu cầu mở lại bản mới.
+- Nội dung, địa điểm và mục tiêu hiện công khai: không ghi thông tin mật.
+- **Lưu ý khi đồng bộ Gantt:** file Excel hoặc trang Gantt mở từ trước khi sửa lịch vẫn mang lịch cũ và có thể ghi đè thay đổi. Tải lại trang Gantt hoặc xuất file mới trước khi đồng bộ.
+- Khi nâng cấp: thêm các file mới, chạy lại `setup`, rồi triển khai **Phiên bản mới** của Ứng dụng web. Chưa triển khai thì màn hình lịch họp báo web app là bản cũ.
 
 ## 5. Cơ chế xác nhận
 

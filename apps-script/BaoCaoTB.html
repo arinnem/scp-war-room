@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; color:#1f2933; font-size:13px; margin:0; padding:12px 16px; }
+  .guide { background:#f8f3e6; border-radius:8px; padding:10px 12px; margin-bottom:10px; line-height:1.5; }
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  .muted { color:#52606d; }
+  button { font:inherit; padding:7px 12px; border-radius:6px; border:1px solid #c9ced4; background:#fff; cursor:pointer; }
+  button.on { background:#f5efe0; border-color:#c98a00; font-weight:bold; }
+  button.chinh { background:#0b5cad; color:#fff; border-color:#0b5cad; font-weight:bold; }
+  button:disabled { opacity:.6; cursor:default; }
+  .hai { display:grid; grid-template-columns:300px 1fr; gap:12px; }
+  #ds { max-height:560px; overflow:auto; }
+  #ds button { display:block; width:100%; text-align:left; margin-bottom:6px; }
+  .preview { border:1px dashed #d9dee3; border-radius:8px; padding:10px; margin-top:8px; max-height:470px; overflow:auto; }
+</style>
+</head>
+<body>
+<div class="guide">Mỗi tiểu ban một email, gửi <b>Trưởng tiểu ban</b> và <b>người báo cáo đã chọn</b> của tiểu ban (đổi ở tab CauHinh, dòng NHAN_BAO_CAO_TIEU_BAN), CC hộp thư chung.
+  <b>Báo cáo công việc</b> kiêm email nhắc cập nhật trước hạn thứ Sáu. <b>Báo cáo tuần</b> tổng kết từ thứ Hai tuần này đến lúc mở.
+  Hệ thống không tự gửi: tải file .eml, mở bằng Outlook, kiểm tra rồi bấm Gửi.</div>
+<div class="bar"><button data-l="congviec">Báo cáo công việc</button><button data-l="tuan">Báo cáo tuần</button><button class="chinh" id="zip" disabled>Tải tất cả (.zip)</button><span id="msg" class="muted"></span></div>
+<div class="hai"><div id="ds"></div><div id="xem"></div></div>
+<script>
+var D = [], LOAI = '', CHON = 0, LUOT = 0;
+function $(i){ return document.getElementById(i); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function loi(e){ $('msg').textContent = 'Lỗi: ' + (e.message || e); }
+function luu(ten, b64, mime){ var a = document.createElement('a'); a.href = 'data:' + mime + ';base64,' + b64; a.download = ten; document.body.appendChild(a); a.click(); a.remove(); }
+function nap(loai){
+  var n = ++LUOT; LOAI = loai; D = []; CHON = 0; ve(); $('msg').textContent = 'Đang tạo báo cáo…';
+  google.script.run.withSuccessHandler(function(d){ if (n !== LUOT) return; D = d; $('msg').textContent = ''; ve(); })
+    .withFailureHandler(function(e){ if (n === LUOT) loi(e); }).baoCaoTBData(loai);
+}
+function ve(){
+  [].forEach.call(document.querySelectorAll('[data-l]'), function(b){ b.className = b.getAttribute('data-l') === LOAI ? 'on' : ''; });
+  $('zip').disabled = !D.some(function(x){ return x.mail; });
+  $('ds').innerHTML = D.map(function(x, i){
+    return '<button data-i="' + i + '" class="' + (i === CHON ? 'on' : '') + '">' + esc(x.ma + ' – ' + x.ten) + '<br><span class="muted">' + (x.nhan.length ? esc(x.nhan.join(', ')) : 'Chưa có người phụ trách') + ' · ' + x.soViec + ' việc chưa xong</span></button>';
+  }).join('');
+  var x = D[CHON];
+  $('xem').innerHTML = !x ? '' : x.loi ? '<p>' + esc(x.loi) + '. Chọn người ở menu "Chọn người báo cáo cho từng tiểu ban".</p>'
+    : '<div><b>' + esc(x.mail.subject) + '</b><br><span class="muted">Đến: ' + esc(x.mail.to) + (x.mail.cc ? ' · CC: ' + esc(x.mail.cc) : '') + '</span></div><p style="margin:8px 0 0"><button class="chinh" id="eml">Tải bản nháp Outlook (.eml)</button></p><div class="preview">' + x.mail.html + '</div>';
+}
+document.addEventListener('click', function(e){
+  var b = e.target.closest('button'); if (!b) return;
+  if (b.hasAttribute('data-l')) return nap(b.getAttribute('data-l'));
+  if (b.hasAttribute('data-i')) { CHON = Number(b.getAttribute('data-i')); return ve(); }
+  if (b.id !== 'eml' && b.id !== 'zip') return;
+  b.disabled = true; $('msg').textContent = 'Đang tạo file…';
+  var run = google.script.run.withFailureHandler(function(e){ b.disabled = false; loi(e); }).withSuccessHandler(function(r){
+    b.disabled = false; luu(r.ten, r.b64, b.id === 'zip' ? 'application/zip' : 'message/rfc822');
+    $('msg').textContent = 'Đã tải ' + r.ten + (b.id === 'zip' ? ' (' + r.n + ' email)' : '') + '.';
+  });
+  if (b.id === 'zip') run.baoCaoTBZip(LOAI); else run.hopThuBaoCao(D[CHON].mail);
+});
+nap('congviec');
+</script>
+</body>
+</html>

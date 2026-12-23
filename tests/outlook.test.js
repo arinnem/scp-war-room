@@ -58,7 +58,7 @@ test('AC-55 email cập nhật tuần chỉ tự vào hộp thư từ 08:00 th�
   g.ctx.hourlyJob(); assert.equal(tuan(g), 0);
   g = boot('2026-12-21T08:30:00+07:00'); // thứ Hai sau 08:00
   g.ctx.hourlyJob(); assert.ok(tuan(g) > 0);
-  assert.ok(hopThu(g).every((r) => String(r.Ma).startsWith('PHIEU-2026-12-25-') || String(r.Ma).startsWith('XN-') || r.Ma === 'VIEC-2026-12-25'));
+  assert.ok(hopThu(g).every((r) => String(r.Ma).startsWith('PHIEU-2026-12-25-') || String(r.Ma).startsWith('XN-') || r.Ma === 'VIEC-2026-12-25' || String(r.Ma).startsWith('TBVIEC-2026-12-25-')));
   assert.equal(hopThu(g).filter((r) => String(r.Ma).startsWith('VIEC-')).length, 1);
   g = boot('2026-12-25T15:00:00+07:00'); // thứ Sáu sau hạn: tuần này đã qua hạn
   g.ctx.hourlyJob(); assert.equal(tuan(g), 0);
