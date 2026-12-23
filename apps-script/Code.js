@@ -995,7 +995,7 @@ function menuGhiNhanEmail() {
 function doGet(e) {
   var u = e && e.parameter && e.parameter.u;
   if (u && e.parameter.tai) return phieuKetQua_(String(u), 'tai');
-  if (e && e.parameter && e.parameter.tb) return e.parameter.taiTB ? tbKetQua_(String(e.parameter.taiTB)) : tbPage_();
+  if (e && e.parameter && e.parameter.tb) return tbPage_();
   if (u) return phieuPage_(String(u));
   var t = e && e.parameter && e.parameter.t;
   var tpl = HtmlService.createTemplateFromFile('Confirm');
@@ -1024,7 +1024,7 @@ function jsonOut_(obj) {
 function doPost(e) {
   var p = e && e.parameter;
   if (p && p.action === 'nopPhieu' && p.u) return phieuKetQua_(String(p.u), 'nop', String(p.b64 || ''));
-  if (p && p.action === 'nopPhieuTB') return tbKetQua_('', String(p.ma || ''), String(p.maTV || ''), String(p.b64 || ''));
+  if (p && p.action === 'nopPhieuTB') return tbKetQua_(String(p.ma || ''), String(p.maTV || ''), String(p.b64 || ''));
   try {
     var raw = e && e.postData && e.postData.contents ? String(e.postData.contents) : '';
     if (!raw) return jsonOut_({ ok: false, error: 'Thiếu nội dung JSON gửi lên.' });
@@ -1997,8 +1997,7 @@ function ghiPhieuCaNhan_(u, layPhieu) {
   return res;
 }
 // ───────────── phiếu Excel cả tiểu ban (mở từ War Room) ─────────────
-// Ai cũng tải được phiếu gồm mọi đầu việc đang mở của một tiểu ban (thông tin như War Room công khai, không tên/email).
-// Nộp lại cần "Mã cập nhật tiểu ban" (32 ký tự), chỉ gửi cho người báo cáo đã chọn và Trưởng tiểu ban.
+// Phiếu gồm mọi đầu việc đang mở của một tiểu ban. Cả tải và nộp đều cần "Mã cập nhật tiểu ban" (32 ký tự), chỉ gửi cho người báo cáo đã chọn và Trưởng tiểu ban.
 var TB_COT_MA = 'Mã cập nhật tiểu ban';
 /** Mã TB → mã cập nhật (tạo mới nếu chưa có). */
 function tbTokens_() {
@@ -2053,7 +2052,7 @@ function tbSoViec_() {
   });
   return out;
 }
-/** Trang web "Cập nhật tiểu ban": chọn tiểu ban → tải phiếu; nộp cần mã cập nhật tiểu ban. */
+/** Trang web "Cập nhật tiểu ban": nhập mã cập nhật tiểu ban → tải phiếu, nộp phiếu. */
 function tbPage_() {
   var web = webAppUrl_(), so = tbSoViec_();
   var vm = { webUrl: web, tb: read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB']; }).map(function (t) {
@@ -2066,22 +2065,19 @@ function tbPage_() {
   return tpl.evaluate().setTitle('SCP – Cập nhật tiểu ban').addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
-/**
- * Tải phiếu cả tiểu ban. Không có mã (hoặc mã sai): chỉ gồm thông tin công khai như War Room (trạng thái, %);
- * cột Bước tiếp theo / Ngày dự kiến / Rủi ro / Link để trống. Có mã đúng của tiểu ban: điền đủ thông tin hiện tại.
- */
+/** Tải phiếu cả tiểu ban, điền sẵn thông tin hiện tại. Bắt buộc có mã cập nhật đúng của tiểu ban đó. */
 function tbTaiPhieu(maTB, k) {
-  var t = read_(SH.TIEU_BAN).filter(function (x) { return x['Mã TB'] && x['Mã TB'] === String(maTB || ''); })[0];
-  if (!t) throw new Error('Không tìm thấy tiểu ban ' + maTB + '.');
-  var day = !!(k && tbTheoMa_(k) && tbTheoMa_(k)['Mã TB'] === t['Mã TB']);
-  var rows = tbDauViec_(t['Mã TB']).map(function (r) { return day ? r : Object.assign({}, r, { buoc: '', ngay: '', rui: '', link: '' }); }), now = new Date();
+  var t = tbTheoMa_(k);
+  if (!t) throw new Error(k ? 'Mã cập nhật tiểu ban không đúng hoặc đã được cấp lại. Vui lòng liên hệ Tổ Thư ký.' : 'Cần nhập Mã cập nhật tiểu ban trước khi tải phiếu Excel.');
+  if (maTB && t['Mã TB'] !== String(maTB)) throw new Error('Mã này là của tiểu ban ' + t['Mã TB'] + ', không phải ' + maTB + '.');
+  var rows = tbDauViec_(t['Mã TB']), now = new Date();
   var bytes = Phieu.buildXlsx({
     maTV: 'TB:' + t['Mã TB'], moc: now.getTime(), taoLuc: Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm:ss'), rows: rows,
     tieuDe: 'Phiếu cập nhật tiểu ban – ' + t['Mã TB'] + ' – ' + t['Tên tiểu ban'] + ' – tải lúc ' + Utilities.formatDate(now, TZ, 'HH:mm dd/MM/yyyy'),
     huongDan: 'Chỉ sửa các cột nền trắng. Dòng không thay đổi được bỏ qua. Nộp tại War Room → "Cập nhật tiến độ" bằng Mã cập nhật tiểu ban. ' +
       'Đầu việc đã có người khác cập nhật sau lúc tải phiếu sẽ không bị ghi đè: tải phiếu mới để nhập lại.',
   });
-  return { name: 'PhieuTieuBan_' + t['Mã TB'] + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd_HHmm') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length, day: day };
+  return { name: 'PhieuTieuBan_' + t['Mã TB'] + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd_HHmm') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length };
 }
 /** Kiểm tra mã: trả tên tiểu ban và người giữ mã (để chọn "Người nộp"). Chỉ trả họ tên khi mã đúng. */
 function tbKiemMa(k) {
@@ -2119,13 +2115,10 @@ function ghiPhieuTB_(k, maTV, layPhieu) {
   if (res.capNhat.length) { try { publishPublic(); } catch (e) { Logger.log('publishPublic sau phiếu tiểu ban: ' + e.message); } }
   return res;
 }
-/** Đường dự phòng không qua google.script.run: tải phiếu tiểu ban (GET) hoặc nộp (POST). */
-function tbKetQua_(maTBTai, k, maTV, b64) {
-  var web = webAppUrl_(), vm = { cheDo: maTBTai ? 'tai' : 'nop', quayLai: web ? web + '?tb=1' : '' };
-  try {
-    if (maTBTai) { var r = tbTaiPhieu(maTBTai); vm.ok = true; vm.name = r.name; vm.b64 = r.b64; vm.soViec = r.soViec; }
-    else { vm.ok = true; vm.kq = nopPhieuTB(k, maTV, b64); }
-  } catch (e) { vm.ok = false; vm.loi = String(e && e.message ? e.message : e); }
+/** Đường dự phòng không qua google.script.run: nộp phiếu tiểu ban (POST). */
+function tbKetQua_(k, maTV, b64) {
+  var web = webAppUrl_(), vm = { cheDo: 'nop', quayLai: web ? web + '?tb=1' : '' };
+  try { vm.kq = nopPhieuTB(k, maTV, b64); vm.ok = true; } catch (e) { vm.ok = false; vm.loi = String(e && e.message ? e.message : e); }
   var tpl = HtmlService.createTemplateFromFile('PhieuKetQua');
   tpl.vm = JSON.stringify(vm).replace(/</g, '\\u003c');
   return tpl.evaluate().setTitle('SCP – Cập nhật tiểu ban').addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -2178,7 +2171,7 @@ function tbCapMaMoi(maTB) {
 }
 // ───────────── bảng "Cập nhật tiến độ" trong War Room (dashboard/cap-nhat.js) ─────────────
 // War Room gọi doPost bằng JSON (text/plain). Danh tính: u = mã phiếu cá nhân, hoặc k = mã cập nhật tiểu ban (+ maTV người nộp).
-// Không có mã hợp lệ thì chỉ tải được phiếu Excel bản xem của một tiểu ban (thông tin như War Room công khai).
+// Mọi thao tác (mở danh sách, lưu, tải phiếu, nộp phiếu) đều cần mã hợp lệ.
 var CAP_NHAT_API = {
   /** Mở danh sách đầu việc để nhập trực tiếp. */
   cnMo: function (b) {

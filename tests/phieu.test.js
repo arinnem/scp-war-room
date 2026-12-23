@@ -402,7 +402,7 @@ test('AC-64 hộp thoại Link phiếu: ẩn nút mở Outlook, tải email cậ
   assert.throws(() => g.ctx.phieuLinkEml('TV99'), /Không tìm thấy/);
 });
 
-test('AC-65 phiếu Excel cả tiểu ban từ War Room: ai cũng tải bản xem; mã tiểu ban chỉ người báo cáo + Trưởng giữ, tải bản đủ và nộp; bỏ qua dòng đã có cập nhật sau lúc tải', () => {
+test('AC-65 phiếu Excel cả tiểu ban từ War Room: tải và nộp đều cần mã tiểu ban, chỉ người báo cáo + Trưởng giữ; bỏ qua dòng đã có cập nhật sau lúc tải', () => {
   const g = boot();
   const tok = g.ctx.tbTokens_();
   assert.match(tok['TB-SH'], /^[0-9a-f]{32}$/);
@@ -421,18 +421,15 @@ test('AC-65 phiếu Excel cả tiểu ban từ War Room: ai cũng tải bản xe
   assert.equal(kiem.maTB, 'TB-SH');
   assert.throws(() => g.ctx.tbKiemMa('0'.repeat(32)), /không đúng/);
 
-  // Tải bản xem (không mã): không có Bước tiếp theo / link; bản đủ (có mã) thì có
+  // Không có mã đúng của tiểu ban: không tải được phiếu
   const wbs = [...g.ctx.tbDauViec_('TB-SH').map((r) => r.wbs)];
   assert.ok(wbs.length >= 2);
   g.ctx.set_(g.ctx.SH.GANTT_DB, g.ctx.read_(g.ctx.SH.GANTT_DB).find((r) => String(r.WBS) === wbs[0])._row, { BuocTiepTheo: 'Bước bí mật', Link_SanPham: 'https://intra/x' });
-  const xem = g.ctx.tbTaiPhieu('TB-SH');
-  assert.equal(xem.day, false);
-  const filesXem = filesOf(Array.from(Buffer.from(xem.b64, 'base64')));
-  assert.doesNotMatch(filesXem['xl/worksheets/sheet1.xml'], /Bước bí mật|intra/);
+  assert.throws(() => g.ctx.tbTaiPhieu('TB-SH'), /Cần nhập Mã cập nhật tiểu ban/);
+  assert.throws(() => g.ctx.tbTaiPhieu('TB-SH', '0'.repeat(32)), /không đúng/);
+  assert.throws(() => g.ctx.tbTaiPhieu('TB-SH', tok['TB-QT']), /của tiểu ban TB-QT/, 'mã tiểu ban khác');
   const day = g.ctx.tbTaiPhieu('TB-SH', tok['TB-SH']);
-  assert.equal(day.day, true);
   assert.match(filesOf(Array.from(Buffer.from(day.b64, 'base64')))['xl/worksheets/sheet1.xml'], /Bước bí mật/);
-  assert.equal(g.ctx.tbTaiPhieu('TB-SH', tok['TB-QT']).day, false, 'mã tiểu ban khác: chỉ bản xem');
 
   // Điền phiếu: đổi 2 dòng
   g.clock.set('2026-12-09T10:00:00+07:00');
@@ -466,9 +463,10 @@ test('AC-65 phiếu Excel cả tiểu ban từ War Room: ai cũng tải bản xe
   const ca = g.ctx.taiPhieu(g.ctx.phieuTokens_().TV07);
   assert.throws(() => g.ctx.nopPhieuTB(tok['TB-SH'], 'TV09', ca.b64), /không phải phiếu tiểu ban/);
 
-  // Đường dự phòng (GET tải bản xem, POST nộp) và cấp mã mới
-  const kq = JSON.parse(g.ctx.doGet({ parameter: { tb: '1', taiTB: 'TB-SH' } }).tpl.vm);
-  assert.equal(kq.ok, true);
+  // Đường dự phòng (POST nộp); link tải trực tiếp cũ chỉ mở trang nhập mã và cấp mã mới
+  const cu = g.ctx.doGet({ parameter: { tb: '1', taiTB: 'TB-SH' } });
+  assert.equal(cu.tpl.name, 'TbPage');
+  assert.equal(JSON.parse(cu.tpl.vm).b64, undefined);
   const post = JSON.parse(g.ctx.doPost({ parameter: { action: 'nopPhieuTB', ma: tok['TB-SH'], maTV: 'TV09', b64: b64file }, postData: { contents: 'x' } }).tpl.vm);
   assert.equal(post.ok, true);
   g.ctx.tbCapMaMoi('TB-SH');

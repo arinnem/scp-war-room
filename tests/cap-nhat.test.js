@@ -59,11 +59,14 @@ test('CN-2 mã tiểu ban: cần đúng mã và người nộp hợp lệ; khôn
   assert.equal(Number(row(g, w1).Pct_HoanThanh), 70);
 });
 
-test('CN-3 Excel qua cùng đường: tải bản xem không cần mã, tải và nộp phiếu bằng mã', () => {
+test('CN-3 Excel qua cùng đường: tải và nộp phiếu đều cần mã', () => {
   const g = boot(), u = g.ctx.phieuTokens_().TV07, k = tbSH(g);
-  const xem = goi(g, { action: 'cnTai', maTB: 'TB-SH' });
-  assert.deepEqual([xem.ok, xem.day], [true, false]);
-  assert.equal(goi(g, { action: 'cnTai', k, maTB: 'TB-SH' }).day, true);
+  const khong = goi(g, { action: 'cnTai', maTB: 'TB-SH' });
+  assert.deepEqual([khong.ok, khong.b64], [false, undefined]);
+  assert.match(khong.error, /Cần nhập Mã cập nhật tiểu ban/);
+  assert.match(goi(g, { action: 'cnTai', k: '0'.repeat(32), maTB: 'TB-SH' }).error, /không đúng/);
+  assert.equal(goi(g, { action: 'cnTai', u: '0'.repeat(32) }).ok, false);
+  assert.match(goi(g, { action: 'cnTai', k, maTB: 'TB-SH' }).name, /^PhieuTieuBan_TB-SH_/);
   const p = goi(g, { action: 'cnTai', u });
   assert.match(p.name, /^PhieuCapNhat_TV07_/);
   assert.equal(goi(g, { action: 'cnNop', u, b64: p.b64 }).khongDoi, 2);
@@ -72,7 +75,7 @@ test('CN-3 Excel qua cùng đường: tải bản xem không cần mã, tải v�
 
 test('CN-4 máy chủ từ chối yêu cầu thiếu mã, thiếu mốc, rỗng; ô sai bị bỏ qua; chữ dạng công thức giữ nguyên là chữ', () => {
   const g = boot(), u = g.ctx.phieuTokens_().TV07, moc = Date.now() * 2;
-  for (const a of ['cnMo', 'cnLuu', 'cnNop']) assert.equal(goi(g, { action: a, moc, rows: [{ wbs: '1.1', pct: 1 }] }).ok, false, a);
+  for (const a of ['cnMo', 'cnLuu', 'cnTai', 'cnNop']) assert.equal(goi(g, { action: a, moc, rows: [{ wbs: '1.1', pct: 1 }] }).ok, false, a);
   assert.match(goi(g, { action: 'cnLuu', u, rows: [{ wbs: '1.1', pct: 1 }] }).error, /thời điểm/);
   assert.match(goi(g, { action: 'cnLuu', u, moc, rows: [] }).error, /Chưa có đầu việc/);
   assert.equal(goi(g, { action: 'toString' }).ok, false);

@@ -518,8 +518,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     var tq = {}; (D.P_TongQuan || []).forEach(function (r) { tq[r['Khóa']] = r['Giá trị']; });
     if (GanttSync.isValidWebAppUrl(tq.webAppUrl)) {
       $('tbLink').style.display = '';
-      CapNhat.cauHinh({ webUrl: String(tq.webAppUrl).trim(), onSaved: refresh,
-        tieuBan: (D.P_TieuBan || []).filter(function (t) { return num(t.soDV) > num(t.hoanThanh); }).map(function (t) { return { ma: t.ma, ten: t.ten }; }) });
+      CapNhat.cauHinh({ webUrl: String(tq.webAppUrl).trim(), onSaved: refresh });
     }
     $('upd').textContent = (LOCAL ? 'Dữ liệu mẫu · ' : 'Cập nhật ') + (tq.capNhatLuc || '—');
     $('live').classList.toggle('demo', LOCAL);

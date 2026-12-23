@@ -46,7 +46,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   // ───────────── giao diện ─────────────
-  var opt = { webUrl: '', tieuBan: [], onSaved: function () {} };
+  var opt = { webUrl: '', onSaved: function () {} };
   var S = { u: '', k: '', d: null, ai: '', cach: '', nhap: {}, mo: {}, q: '', ban: false };
   var dlg = null, choMo = null;
 
@@ -143,20 +143,13 @@
         '<button type="button" class="cn-btn" data-a="doi" style="display:block;margin-top:10px;padding:6px 12px;font-size:13px">Dùng mã khác</button></div>'
       : '<div class="cn-c"><form id="cnF"><label>Mã cập nhật tiểu ban<input id="cnK" autocomplete="off" spellcheck="false" placeholder="Dán mã 32 ký tự trong email của Tổ Thư ký"></label>' +
         '<button class="cn-btn m" data-a="ma" type="submit" style="margin-top:10px">Mở danh sách đầu việc</button></form>' +
-        '<p class="mu" style="margin:10px 0 0">Mở xong, anh/chị chọn <b>Nhập trực tiếp</b> hoặc <b>Dùng Excel</b>. Mã dành cho người báo cáo và Trưởng tiểu ban. Thành viên khác mở link cá nhân trong email hằng tuần để cập nhật đầu việc của mình.</p></div>';
+        '<p class="mu" style="margin:10px 0 0">Cần mã để nhập trực tiếp và để tải, nộp phiếu Excel. Mở xong, anh/chị chọn <b>Nhập trực tiếp</b> hoặc <b>Dùng Excel</b>. Mã dành cho người báo cáo và Trưởng tiểu ban. Thành viên khác mở link cá nhân trong email hằng tuần để cập nhật đầu việc của mình.</p></div>';
     var way = function (k, t, s) { return '<button type="button" class="cn-way" data-a="cach" data-k="' + k + '" aria-pressed="' + (S.cach === k) + '"><b>' + t + '</b><span>' + s + '</span></button>'; };
-    if (!d && S.cach !== 'excel') S.cach = '';
-    if (d && !S.cach) S.cach = 'nhap';
+    if (!d) S.cach = '';
+    else if (!S.cach) S.cach = 'nhap';
     $('cnWay').innerHTML = d ? '<div class="cn-2">' + way('nhap', 'Nhập trực tiếp', 'Khi có ít đầu việc cần cập nhật') + way('excel', 'Dùng Excel', 'Khi có nhiều đầu việc: tải phiếu, điền, nộp lại') + '</div>' : '';
-    $('cnMain').innerHTML = !d ? veTaiXem() : (S.cach === 'excel' ? veExcel() : veNhap());
+    $('cnMain').innerHTML = !d ? '' : (S.cach === 'excel' ? veExcel() : veNhap());
     veChan();
-  }
-  function veTaiXem() {
-    var tb = opt.tieuBan || [];
-    if (!tb.length) return '';
-    return '<div class="cn-c"><b>Chỉ cần xem?</b><p class="mu" style="margin:4px 0 8px">Tải phiếu Excel bản xem (trạng thái, %) của một tiểu ban, không cần mã.</p>' +
-      '<label>Tiểu ban<select id="cnTB">' + tb.map(function (t) { return '<option value="' + esc(t.ma) + '">' + esc(t.ma + ' – ' + t.ten) + '</option>'; }).join('') + '</select></label>' +
-      '<button type="button" class="cn-btn" data-a="taixem" style="margin-top:10px">Tải phiếu bản xem</button></div>';
   }
   function veExcel() {
     return '<div class="cn-c"><b>Bước 1 · Tải phiếu Excel</b><p class="mu" style="margin:4px 0 10px">Phiếu đã điền sẵn đầu việc và thông tin hiện tại. Chỉ sửa các cột nền trắng rồi lưu.</p>' +
@@ -231,7 +224,6 @@
     else if (a === 'lai') { if (boSua()) taiDanhSach(); }
     else if (a === 'doi') { if (!boSua()) return; S.u = ''; S.k = ''; S.d = null; S.ai = ''; S.nhap = {}; S.cach = ''; nhoPhien(); bao(''); ve(); }
     else if (a === 'cach') { S.cach = b.dataset.k; ve(); }
-    else if (a === 'taixem') taiFile(b, { maTB: $('cnTB').value });
     else if (a === 'tai') taiFile(b, S.d.loai === 'tieuban' ? { maTB: S.d.ma } : {});
     else if (a === 'nop') nopFile(b);
     else if (a === 'luu') luu();
