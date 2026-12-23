@@ -35,7 +35,7 @@ const body = [
     ['Form "Cập nhật công việc hằng ngày"', 'Cập nhật trạng thái, % hoàn thành, link sản phẩm, vướng mắc, đóng góp thêm', 'Từng thành viên'],
     ['Form "Đăng ký lịch tuần tới"', 'Đăng ký lịch họp, lịch làm việc, hạn nộp sản phẩm của tuần sau', 'Thư ký các tiểu ban'],
     ['Form "Biên bản: điểm danh và kết luận cuộc họp"', 'Điểm danh, ghi kết luận, chỉ định người xác nhận', 'Thư ký tiểu ban chủ trì họp'],
-    ['Dashboard War room SCP', 'Theo dõi tiến độ 3 cấu phần Quy trình – Dữ liệu – Số hóa, việc quá hạn, xác nhận đang chờ, lịch 14 ngày', 'Toàn thể thành viên'],
+    ['Quản lý tiến độ SCP', 'Theo dõi tiến độ 3 cấu phần Quy trình – Dữ liệu – Số hóa, việc quá hạn, xác nhận đang chờ, lịch 14 ngày', 'Toàn thể thành viên'],
     ['Email Outlook, luôn CC scp.hub@sungroup.com.vn', 'Gửi đề nghị xác nhận, nhắc hạn, bản tin, báo cáo', 'Tổ Thư ký dự án SCP'],
   ], [30, 45, 25]),
   p('Đường link các Form và dashboard được Tổ Thư ký gửi kèm văn bản này. Dashboard chỉ hiển thị số liệu theo tiểu ban và đầu việc; đánh giá đóng góp cá nhân chỉ gửi Ban Triển khai.', { i: true, color: '52606D' }),

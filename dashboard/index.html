@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>War room dự án SCP</title>
+<title>Quản lý tiến độ SCP</title>
 <link rel="icon" href="assets/favicon-32.png">
 <style>
 @font-face{font-family:"SVN-Gilroy";src:url("fonts/SVN-Gilroy-Regular.woff2") format("woff2");font-weight:400;font-display:swap}
@@ -154,7 +154,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
 <body>
 <header class="hero">
   <div class="hero-top">
-    <div class="brand"><img src="assets/sungroup.png" alt="Sun Group"><span class="sep"></span><div><div class="t1">Sun Construction Platform</div><div class="t2">War room dự án SCP</div></div></div>
+    <div class="brand"><img src="assets/sungroup.png" alt="Sun Group"><span class="sep"></span><div><div class="t1">Sun Construction Platform</div><div class="t2">Quản lý tiến độ SCP</div></div></div>
     <div class="hero-actions">
       <a class="hero-link" id="ganttLink" href="../gantt/">Biểu đồ Gantt ›</a>
       <a class="hero-link" id="reportLink" href="../report/">Báo cáo BCĐ ›</a>
@@ -227,7 +227,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   <section class="panel" id="p-xacnhan"><div class="card tbl" id="xns"></div></section>
 
   <footer>
-    Nguồn: Google Sheet "SCP War Room – Public" (dùng chung cho Dashboard &amp; Gantt) do Tổ Thư ký dự án SCP cập nhật; hệ thống làm mới mỗi giờ và sau mỗi lần gửi Form. Trang tự tải lại dữ liệu mỗi 10 phút.<br>
+    Nguồn: Google Sheet "Quản lý tiến độ SCP – Public" (dùng chung cho Dashboard &amp; Gantt) do Tổ Thư ký dự án SCP cập nhật; hệ thống làm mới mỗi giờ và sau mỗi lần gửi Form. Trang tự tải lại dữ liệu mỗi 10 phút.<br>
     Dashboard chỉ hiển thị số liệu theo tiểu ban và đầu việc; đánh giá đóng góp cá nhân chỉ gửi Ban Triển khai.
   </footer>
 </main>
@@ -527,7 +527,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     }
     $('upd').textContent = (LOCAL ? 'Dữ liệu mẫu · ' : 'Cập nhật ') + (tq.capNhatLuc || '—');
     $('live').classList.toggle('demo', LOCAL);
-    $('banner').innerHTML = LOCAL ? '<div class="banner">Đang hiển thị dữ liệu mẫu. Mở trang với <code>?sheet=&lt;ID file SCP War Room – Public&gt;</code> để xem dữ liệu thật.</div>' : '';
+    $('banner').innerHTML = LOCAL ? '<div class="banner">Đang hiển thị dữ liệu mẫu. Mở trang với <code>?sheet=&lt;ID file Quản lý tiến độ SCP – Public&gt;</code> để xem dữ liệu thật.</div>' : '';
     var dv = leafList(), phases = D.P_Phases || [], xn = D.P_XacNhan || [], tb = D.P_TieuBan || [], lich = D.P_Lich || [];
     var cnt = countBy(dv), total = dv.length;
     var nobao = dv.filter(function (v) { return v.baoCao === BAO_CHUA; });

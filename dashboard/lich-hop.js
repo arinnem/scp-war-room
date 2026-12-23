@@ -152,7 +152,7 @@
       o('loai', 'Loại', '<select §' + (S.khoaLoai ? ' disabled' : '') + '>' + chon(d.loai.map(function (x) { return { ma: x, ten: x }; }), f.loai) + '</select>') +
       o('diaDiem', 'Địa điểm hoặc link họp', '<input § maxlength="500" value="' + esc(f.diaDiem) + '">', 1) +
       o('mucTieu', 'Mục tiêu, kết quả cần có', '<textarea § maxlength="1000">' + esc(f.mucTieu) + '</textarea>', 1) +
-      '</div><p class="mu" style="margin:10px 0 0">Nội dung, địa điểm và mục tiêu hiện công khai trên War Room, không ghi thông tin mật.</p></form><div id="lhTP"></div>';
+      '</div><p class="mu" style="margin:10px 0 0">Nội dung, địa điểm và mục tiêu hiện công khai trên trang Quản lý tiến độ SCP, không ghi thông tin mật.</p></form><div id="lhTP"></div>';
     veTP(); veChan();
   }
   function veChan() {
@@ -225,7 +225,7 @@
     else if (a === 'thoat') { if (CN.quenMa({ u: S.ai.u, k: S.ai.k, ma: S.d.ma })) { var t = S.d.ma; dat(null); ve(); bao('Đã thoát <b>' + esc(t) + '</b> trên máy này.', 'ok'); } }
     else if (a === 'them') moForm(null);
     else if (a === 'sua') moForm(h);
-    else if (a === 'xoa') { if (window.confirm('Xóa "' + h.tieuDe + '", ' + nhanNgay(h.ngay) + '? Mục này sẽ ẩn khỏi War Room, có thể khôi phục ở phần Đã xóa.')) gui('lhXoa', { row: h.row, dau: h.dau }); }
+    else if (a === 'xoa') { if (window.confirm('Xóa "' + h.tieuDe + '", ' + nhanNgay(h.ngay) + '? Mục này sẽ ẩn khỏi trang Quản lý tiến độ SCP, có thể khôi phục ở phần Đã xóa.')) gui('lhXoa', { row: h.row, dau: h.dau }); }
     else if (a === 'khoiphuc') gui('lhKhoiPhuc', { row: h.row, dau: h.dau });
   }
   function cauHinh(o) { Object.assign(opt, o); }

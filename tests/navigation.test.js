@@ -56,20 +56,29 @@ test('NAV-1 root index.html: redirects ?sheet=<ID> directly to dashboard/?sheet=
   assert.deepEqual(rPortal.links, ['dashboard/?sheet=SHEET_ABC_123', 'gantt/?sheet=SHEET_ABC_123']);
 });
 
-test('NAV-2 gantt/index.html & gantt-app.js: back button (#homeLink) labels "← Tổng quan" and returns directly to ../dashboard/ with ?sheet= or ?src=local preserved', () => {
+test('NAV-2 gantt: #homeLink "← Về trang chính" is the first item of the header and returns to ../dashboard/ with ?sheet= or ?src=local preserved', () => {
   const ganttHtml = fs.readFileSync(path.join(ROOT, 'gantt', 'index.html'), 'utf8');
-  const homeMatch = ganttHtml.match(/<a[^>]*id="homeLink"[^>]*>([^<]+)<\/a>/);
-  assert.ok(homeMatch, 'gantt/index.html must include #homeLink anchor');
-  assert.match(homeMatch[0], /href="\.\.\/dashboard\/"/, '#homeLink default href must point to ../dashboard/');
-  assert.match(homeMatch[1], /Tổng quan/i, '#homeLink label must indicate returning to Tổng quan');
+  assert.equal(ganttHtml.match(/id="homeLink"/g).length, 1);
+  assert.match(ganttHtml, /<div class="header-main">\s*<a class="home-btn no-print" id="homeLink" href="\.\.\/dashboard\/"[^>]*>← Về trang chính<\/a>\s*<div class="brand-box">/);
 
   const appJs = fs.readFileSync(path.join(ROOT, 'gantt', 'gantt-app.js'), 'utf8');
   assert.match(appJs, /homeLink\.setAttribute\(\s*'href'\s*,\s*'\.\.\/dashboard\/\?sheet='\s*\+\s*encodeURIComponent\(sheetId\)/, 'gantt-app.js must wire #homeLink to ../dashboard/?sheet=<ID>');
   assert.match(appJs, /homeLink\.setAttribute\(\s*'href'\s*,\s*'\.\.\/dashboard\/\?src=local'\s*\)/, 'gantt-app.js must wire #homeLink to ../dashboard/?src=local in local CSV mode');
 
-  // Standalone CSS must keep hiding .home-link in offline single-file HTML
+  // Bản offline (một file HTML) không có trang chính để về: gỡ khỏi markup, CSS ẩn thêm một lớp
+  assert.match(fs.readFileSync(path.join(ROOT, 'gantt', 'gantt-offline.js'), 'utf8'), /querySelectorAll\('script, #homeLink'\)/);
   const css = fs.readFileSync(path.join(ROOT, 'gantt', 'gantt.css'), 'utf8');
-  assert.match(css, /body\[data-standalone="1"\]\s+\.home-link[\s\S]*?\{[^}]*display:\s*none/i);
+  assert.match(css, /body\[data-standalone="1"\]\s+\.home-btn[\s\S]*?\{[^}]*display:\s*none/i);
+});
+
+test('NAV-2b report: #homeLink is the first item of #pres-bar, keeps ?sheet= / ?src=local, and is removed from print and the downloaded HTML', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'report', 'index.html'), 'utf8');
+  assert.match(html, /<nav id="pres-bar"[^>]*>\s*<a class="pb-home" id="homeLink" href="\.\.\/dashboard\/"[^>]*>← Về trang chính<\/a>/);
+  const js = fs.readFileSync(path.join(ROOT, 'report', 'report-app.js'), 'utf8');
+  assert.match(js, /\$\('homeLink'\)\.setAttribute\('href', '\.\.\/dashboard\/\?sheet=' \+ encodeURIComponent\(sheetId\)\)/);
+  assert.match(js, /\$\('homeLink'\)\.setAttribute\('href', '\.\.\/dashboard\/\?src=local'\)/);
+  assert.match(js, /doc\.querySelectorAll\('[^']*#homeLink[^']*'\)\.forEach\(function \(n\) \{ n\.remove\(\)/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'report', 'report.css'), 'utf8'), /@media print \{[\s\S]*?#pres-bar \{ display: none !important; \}/);
 });
 
 test('NAV-3 dashboard/index.html: Biểu đồ Gantt link propagates both ?sheet=<ID> and ?src=local cleanly', () => {

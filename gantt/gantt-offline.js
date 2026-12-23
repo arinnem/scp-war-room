@@ -156,7 +156,8 @@
 
   function extractCleanBodyMarkup(doc) {
     const clone = doc.body.cloneNode(true);
-    clone.querySelectorAll('script').forEach(function (el) { el.remove(); });
+    // #homeLink trỏ về trang web, mở từ file offline sẽ là link hỏng
+    clone.querySelectorAll('script, #homeLink').forEach(function (el) { el.remove(); });
     ['leftHeader', 'leftBody', 'ganttHeader', 'ganttGrid', 'meetingsAccordion', 'blocksLeft', 'periodSeg', 'warnList', 'dpBody'].forEach(function (id) {
       const el = clone.querySelector('#' + id);
       if (el) el.innerHTML = '';

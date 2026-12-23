@@ -904,7 +904,7 @@ function menuApplyValidations() {
 
 // ───────────────────────── menu ─────────────────────────
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('SCP War Room')
+  SpreadsheetApp.getUi().createMenu('Quản lý tiến độ SCP')
     .addItem('Soạn email xác nhận (mới + nhắc)', 'showComposer')
     .addItem('Tạo yêu cầu xác nhận cho đầu việc đang chọn', 'menuTaoXacNhanDauViec')
     .addItem('Hủy và tạo phiên bản mới cho mã XN đang chọn', 'menuPhienBanMoi')
@@ -960,7 +960,7 @@ function menuTaoXacNhanDauViec() {
   if (resp.getSelectedButton() !== ui.Button.OK) return;
   var loai = resp.getResponseText().trim().toUpperCase();
   var ma = xnChoDauViec_(dv, loai);
-  ui.alert('Đã tạo ' + ma + '. Mở menu SCP War Room → Soạn email xác nhận để gửi.');
+  ui.alert('Đã tạo ' + ma + '. Mở menu Quản lý tiến độ SCP → Soạn email xác nhận để gửi.');
 }
 function xnChoDauViec_(dv, loai) {
   var tt = truongTB_(dv['MaTB']);
@@ -2084,7 +2084,7 @@ function tbTaiPhieu(maTB, k) {
   var bytes = Phieu.buildXlsx({
     maTV: 'TB:' + t['Mã TB'], moc: now.getTime(), taoLuc: Utilities.formatDate(now, TZ, 'yyyy-MM-dd HH:mm:ss'), rows: rows,
     tieuDe: 'Phiếu cập nhật tiểu ban – ' + t['Mã TB'] + ' – ' + t['Tên tiểu ban'] + ' – tải lúc ' + Utilities.formatDate(now, TZ, 'HH:mm dd/MM/yyyy'),
-    huongDan: 'Chỉ sửa các cột nền trắng. Dòng không thay đổi được bỏ qua. Nộp tại War Room → "Cập nhật tiến độ" bằng Mã cập nhật tiểu ban. ' +
+    huongDan: 'Chỉ sửa các cột nền trắng. Dòng không thay đổi được bỏ qua. Nộp tại trang Quản lý tiến độ SCP → "Cập nhật tiến độ" bằng Mã cập nhật tiểu ban. ' +
       'Đầu việc đã có người khác cập nhật sau lúc tải phiếu sẽ không bị ghi đè: tải phiếu mới để nhập lại.',
   });
   return { name: 'PhieuTieuBan_' + t['Mã TB'] + '_' + Utilities.formatDate(now, TZ, 'yyyyMMdd_HHmm') + '.xlsx', b64: Phieu.toBase64(bytes), soViec: rows.length };
@@ -2113,7 +2113,7 @@ function ghiPhieuTB_(k, maTV, layPhieu) {
     var p = layPhieu(maTB);
     if (p.maTV !== 'TB:' + maTB) {
       throw new Error(/^TB:/.test(p.maTV) ? 'Phiếu này là của tiểu ban ' + p.maTV.slice(3) + ', không phải ' + maTB + '.'
-        : 'Đây không phải phiếu tiểu ban ' + maTB + '. Vui lòng tải phiếu tiểu ban tại War Room → Cập nhật tiến độ.');
+        : 'Đây không phải phiếu tiểu ban ' + maTB + '. Vui lòng tải phiếu tiểu ban tại trang Quản lý tiến độ SCP → Cập nhật tiến độ.');
     }
     if (p.moc == null) throw new Error('Phiếu thiếu thời điểm tải. Vui lòng tải phiếu mới.');
     var allowed = {};
@@ -2154,17 +2154,17 @@ function tbEmailMa_(maTB) {
   if (!ds.length) throw new Error('Tiểu ban ' + maTB + ' chưa có người báo cáo hoặc Trưởng tiểu ban có email.');
   var web = webAppUrl_(), cfg = cfg_(), wr = warRoomLinks_(cfg);
   var link = wr.dashboard ? wr.dashboard.split('#')[0] + '#capnhat' : (web ? web + (web.indexOf('?') >= 0 ? '&' : '?') + 'tb=1' : '');
-  var body = 'Kính gửi anh/chị ' + ds.map(function (m) { return m.hoTen; }).join(', ') + ',\n\n' +
-    'Anh/chị là người báo cáo / Trưởng tiểu ban ' + t['Tên tiểu ban'] + ' (' + maTB + '). Ngoài link phiếu cá nhân hằng tuần, anh/chị có thể cập nhật tiến độ ' +
-    'MỌI đầu việc của tiểu ban ngay trên War Room:\n\n' +
-    '1. Mở War Room → "Cập nhật tiến độ", hoặc mở thẳng: ' + link + '\n' +
+  var body = Reports.chaoTB(t['Tên tiểu ban']) + '\n\n' +
+    'Anh/chị là Trưởng hoặc người báo cáo của ' + Reports.tenTB(t['Tên tiểu ban']) + ' (' + maTB + '). Ngoài link phiếu cá nhân hằng tuần, anh/chị có thể cập nhật tiến độ ' +
+    'MỌI đầu việc của tiểu ban ngay trên trang Quản lý tiến độ SCP:\n\n' +
+    '1. Mở trang Quản lý tiến độ SCP → "Cập nhật tiến độ", hoặc mở thẳng: ' + link + '\n' +
     '2. Nhập Mã cập nhật tiểu ban dưới đây, chọn tên người nộp.\n' +
     '3. Ít đầu việc: "Nhập trực tiếp" → sửa → "Lưu cập nhật". Nhiều đầu việc: "Dùng Excel" → tải phiếu → điền các cột nền trắng → "Nộp phiếu".\n\n' +
     'Mã cập nhật tiểu ban ' + maTB + ': ' + tok[maTB] + '\n\n' +
     'Mã này chỉ gửi cho người báo cáo và Trưởng tiểu ban, vui lòng không chuyển tiếp. Đầu việc đã có người khác cập nhật sau lúc anh/chị mở danh sách hoặc tải phiếu sẽ không bị ghi đè; khi đó vui lòng tải lại.\n\n' +
     'Trân trọng,\nTổ Thư ký dự án SCP';
   return { to: ds.map(function (m) { return m.email; }).join('; '), cc: String(cfg['HOP_THU_CHUNG'] || '').trim(),
-    subject: '[SCP] Mã cập nhật tiểu ban ' + maTB + ' – cập nhật tiến độ trên War Room', body: body };
+    subject: '[SCP] Mã cập nhật tiểu ban ' + maTB + ' – cập nhật tiến độ trên trang Quản lý tiến độ SCP', body: body };
 }
 /** Tải email (.eml) gửi mã cho một tiểu ban. */
 function tbMaEml(maTB) {
@@ -2189,12 +2189,22 @@ var CAP_NHAT_API = {
       trangThai: Phieu.TRANG_THAI, ruiRo: Phieu.RUI_RO };
     var sach = function (r) { return { wbs: r.wbs, ten: r.ten, tb: r.tb, han: r.han, ttCu: r.ttCu, tt: r.tt, pct: r.pct, buoc: r.buoc, ngay: r.ngay, rui: r.rui, link: r.link }; };
     if (b.u) {
-      var m = phieuMember_(b.u);
-      if (!m) throw new Error('Link cá nhân không hợp lệ hoặc đã được cấp lại. Vui lòng mở link trong email mới nhất, hoặc liên hệ Tổ Thư ký.');
+      var m = cnThanhVien_(b.u);
       return Object.assign(out, { loai: 'canhan', ma: m.ma, ten: m.hoTen, nguoi: [], rows: phieuDauViec_(m).map(sach) });
     }
     var t = tbKiemMa(b.k);
     return Object.assign(out, { loai: 'tieuban', ma: t.maTB, ten: t.ten, nguoi: t.nguoi, rows: tbDauViec_(t.maTB).map(sach) });
+  },
+  /** Lịch sử cập nhật của mọi đầu việc thuộc mã này, kể cả đã Hoàn thành. */
+  cnLichSu: function (b) {
+    if (b.u) {
+      var m = cnThanhVien_(b.u), nguoiCapNhat = nguoiCapNhatFn_();
+      return { ok: true, rows: lichSuDauViec_(function (r) {
+        return nguoiCapNhat({ owners: r['PhuTrach_MaTV'], maTB: r['MaTB'], loai: r['Loai_PhuTrach'] }).indexOf(m.ma) >= 0;
+      }) };
+    }
+    var maTB = tbKiemMa(b.k).maTB;
+    return { ok: true, rows: lichSuDauViec_(function (r) { return r['MaTB'] === maTB; }) };
   },
   /** Lưu các dòng nhập trực tiếp: rows = [{ wbs, tt?, pct?, viec?, buoc?, ngay?, rui?, vuong?, link? }]. */
   cnLuu: function (b) {
@@ -2209,6 +2219,64 @@ var CAP_NHAT_API = {
   lhKhoiPhuc: function (b) { return lhDoiTrangThai_(b, 'Dự kiến'); },
   cnNop: function (b) { return b.u ? nopPhieu(b.u, b.b64) : nopPhieuTB(b.k, b.maTV, b.b64); },
 };
+/** Thành viên giữ link cá nhân; link sai → báo lỗi cho người dùng. */
+function cnThanhVien_(u) {
+  var m = phieuMember_(u);
+  if (!m) throw new Error('Link cá nhân không hợp lệ hoặc đã được cấp lại. Vui lòng mở link trong email mới nhất, hoặc liên hệ Tổ Thư ký.');
+  return m;
+}
+var LICH_SU_TOI_DA = 60; // số lần cập nhật gần nhất trả về cho mỗi đầu việc
+/** Thời điểm ở CapNhatNgay: ô ngày giờ, hoặc chữ "dd/MM/yyyy HH:mm" (dòng chép tay). */
+function thoiDiemCapNhat_(v) {
+  var m = v instanceof Date ? null : /^(\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{4})(?:[T\s]+(\d{1,2}):(\d{2}))?/.exec(String(v || '').trim());
+  if (!m) return asDate_(v);
+  var ymd = ymdCell_(m[1]);
+  return ymd ? Core.atLocal(ymd, m[2] ? ('0' + m[2]).slice(-2) + ':' + m[3] : '00:00') : null;
+}
+/**
+ * Đầu việc lá thỏa loc(dòng Gantt_Database), kèm các lần cập nhật (CapNhatNgay), mới nhất trước.
+ * pctTruoc = % gần nhất đã báo trước lần đó. Không trả cột "Đóng góp thêm" vì dùng để đánh giá cá nhân.
+ */
+function lichSuDauViec_(loc) {
+  var pctFmts = function (def, cot) {
+    var sh = sheet_(def), last = sh.getLastRow();
+    var f = last >= 2 ? sh.getRange(2, def.head.indexOf(cot) + 1, last - 1, 1).getNumberFormats() : [];
+    return function (row) { return (f[row - 2] || [''])[0]; };
+  };
+  var fmtG = pctFmts(SH.GANTT_DB, 'Pct_HoanThanh'), fmtC = pctFmts(SH.CAP_NHAT, '% hoàn thành');
+  var chu = function (v) { return String(v == null ? '' : v).trim(); };
+  var ten = {}, theo = {}, hasChild = {};
+  members_().forEach(function (m) { ten[m.ma] = m.hoTen; });
+  var all = read_(SH.GANTT_DB);
+  all.forEach(function (r) { if (r['Parent']) hasChild[chu(r['Parent'])] = true; });
+  var rows = all.filter(function (r) {
+    var wbs = chu(r['WBS']);
+    return wbs && !hasChild[wbs] && String(r['Row_Type'] || 'task').toLowerCase() === 'task' && loc(r);
+  }).map(function (r) {
+    var x = { wbs: chu(r['WBS']), ten: chu(r['Task_Name']), han: ymdCell_(r['End_Date']), tt: r['TrangThai'] || 'Chưa bắt đầu',
+      pct: normalizePct_(r['Pct_HoanThanh'], fmtG(r._row)), ls: [] };
+    theo[x.wbs] = x;
+    return x;
+  });
+  read_(SH.CAP_NHAT).forEach(function (r) {
+    var x = theo[chu(r['Mã ĐV'])], t = x && thoiDiemCapNhat_(r['Thời điểm']);
+    if (!t) return;
+    var tt = chu(r['Trạng thái']), pct = chu(r['% hoàn thành']);
+    pct = /^\d+([.,]\d+)?\s*%?$/.test(pct) ? normalizePct_(pct, fmtC(r._row)) : '';
+    if (/^Hoàn thành/.test(tt)) pct = 100;
+    x.ls.push({ t: t.getTime(), luc: Utilities.formatDate(t, TZ, 'HH:mm dd/MM/yyyy'), nguoi: chu(ten[r['Mã TV']] || r['Mã TV']), tt: tt, pct: pct, pctTruoc: '',
+      viec: chu(r['Việc đã làm']), buoc: chu(r['Bước tiếp theo']), vuong: chu(r['Vướng mắc']), rui: chu(r['Mức rủi ro']),
+      ngay: ymdCell_(r['Ngày dự kiến xong']), link: chu(r['Link sản phẩm']) });
+  });
+  rows.forEach(function (x) {
+    var truoc = '';
+    x.ls.sort(function (a, b) { return a.t - b.t; });
+    x.ls.forEach(function (c) { c.pctTruoc = truoc; if (c.pct !== '') truoc = c.pct; });
+    x.ls.reverse();
+    if (x.ls.length > LICH_SU_TOI_DA) { x.ls = x.ls.slice(0, LICH_SU_TOI_DA); x.cat = true; }
+  });
+  return rows;
+}
 /** Chữ người dùng nhập, bỏ khoảng trắng thừa. Bắt đầu bằng = hoặc + sẽ bị Google Sheet hiểu là công thức: thêm dấu ' để giữ nguyên là chữ. */
 function chuAnToan_(v) { var s = String(v == null ? '' : v).trim().slice(0, 2000); return /^[=+]/.test(s) ? "'" + s : s; }
 /** Dòng nhập trực tiếp trên War Room → cùng dạng với Phieu.parse() (kiểm tra lại mọi ô ở máy chủ). */
@@ -2428,7 +2496,7 @@ function emailPhieuTuan_(url) {
   var cfg = cfg_(), nguoiCapNhat = nguoiCapNhatFn_(), wr = warRoomLinks_(cfg), cc = String(cfg['HOP_THU_CHUNG'] || '').trim();
   var formUrl = String(cfg['FORM_CAP_NHAT_URL'] || '').trim();
   if (!/^https:\/\/\S+$/.test(formUrl)) formUrl = '';
-  var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (War Room – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
+  var xemWarRoom = wr.dashboard ? '\n\nTheo dõi tiến độ chung của dự án (Quản lý tiến độ SCP – Tổng quan, Gantt, tiểu ban): ' + wr.dashboard : '';
   var now = new Date();
   var list = members_().filter(phaiNhapLieu_).filter(function (m) { return tok[m.ma]; }).map(function (m) {
     var link = linkCaNhan_(url, tok[m.ma], wr);
@@ -2442,7 +2510,7 @@ function emailPhieuTuan_(url) {
         '- Nhiều đầu việc: "Dùng Excel" → tải phiếu → điền các cột nền trắng → lưu → "Nộp phiếu".\n' + link +
         (formUrl ? '\n\nHoặc nhập trực tiếp trên Form cập nhật tuần: ' + formUrl : '\n\n(Có thể dùng Form cập nhật tuần như trước nếu tiện hơn.)') + xemWarRoom + '\n\nTrân trọng,\nTổ Thư ký dự án SCP' };
     var ngan = 'Kính gửi anh/chị ' + m.hoTen + ',\n\nĐề nghị cập nhật tiến độ trước ' + hanTxt + ' tại link cá nhân:\n' + link +
-      (wr.dashboard ? '\n\nWar Room: ' + wr.dashboard : '') + '\n\nTổ Thư ký dự án SCP';
+      (wr.dashboard ? '\n\nQuản lý tiến độ SCP: ' + wr.dashboard : '') + '\n\nTổ Thư ký dự án SCP';
     x.mailto = m.email ? mailtoUrl_(m.email, cc, x.subject, x.body, ngan) : '';
     return x;
   });

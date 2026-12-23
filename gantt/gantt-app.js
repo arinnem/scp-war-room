@@ -1212,7 +1212,7 @@
         const effSt = item.effTrangThai || item.trangThai || 'Chưa bắt đầu';
         const effPctNum = Math.max(0, Math.min(100, Math.round(Number(item.effPct != null ? item.effPct : item.pct) || 0)));
         const statusSummary = `<div class="dp-section dp-grid">
-            <div class="dp-card"><div class="dp-label">Tiến độ War Room${item.type === 'phase' || item.hasChildren ? ' (Tổng hợp)' : ''}</div><div class="dp-val">${esc(effSt)} · ${effPctNum}%</div></div>
+            <div class="dp-card"><div class="dp-label">Tiến độ hiện tại${item.type === 'phase' || item.hasChildren ? ' (Tổng hợp)' : ''}</div><div class="dp-val">${esc(effSt)} · ${effPctNum}%</div></div>
             <div class="dp-card"><div class="dp-label">Cấu phần / Tiểu ban</div><div class="dp-val">${esc(item.cauPhan || '—')}${item.maTB ? ' · ' + esc(item.maTB) : ''}${item.maXN ? ' · ' + esc(item.maXN) : ''}</div></div>
           </div>`;
         body.innerHTML = `
@@ -1882,8 +1882,8 @@
       renderModeUI();
       showToast(
         isAuto
-          ? `Đã tự động đồng bộ ${res.items} hạng mục & ${res.meetings} lịch họp từ ${sourceLabel} lên Google Sheet — toàn bộ War Room đã cập nhật!`
-          : `Đã đồng bộ ${res.items} hạng mục & ${res.meetings} lịch họp lên Google Sheet — toàn bộ War Room đã cập nhật!`
+          ? `Đã tự động đồng bộ ${res.items} hạng mục & ${res.meetings} lịch họp từ ${sourceLabel} lên Google Sheet — trang Quản lý tiến độ SCP đã cập nhật!`
+          : `Đã đồng bộ ${res.items} hạng mục & ${res.meetings} lịch họp lên Google Sheet — trang Quản lý tiến độ SCP đã cập nhật!`
       );
       return res;
     }
@@ -2092,7 +2092,7 @@
         state.sourceMode = 'offline';
         state.loadError = msg;
         state.sourceLabel = 'Lỗi tải Google Sheet';
-        renderAll([{ wbs: '', type: 'load', msg: `Không tải được dữ liệu Google Sheet (${msg}). Kiểm tra chia sẻ file "SCP War Room – Public" (Bất kỳ ai có đường liên kết – Người xem).` }]);
+        renderAll([{ wbs: '', type: 'load', msg: `Không tải được dữ liệu Google Sheet (${msg}). Kiểm tra chia sẻ file "Quản lý tiến độ SCP – Public" (Bất kỳ ai có đường liên kết – Người xem).` }]);
         if (!silent) {
           showToast(`Không tải được Google Sheet: ${msg}`, true);
         }
@@ -2122,7 +2122,7 @@
     if (btnCancelSyncSheet) {
       btnCancelSyncSheet.addEventListener('click', function () {
         closeSyncModal();
-        showToast('Đang xem tạm trên trình duyệt — bấm "↑ Lưu lên Google Sheet" khi muốn đồng bộ lên War Room.', true);
+        showToast('Đang xem tạm trên trình duyệt — bấm "↑ Lưu lên Google Sheet" khi muốn đồng bộ lên trang Quản lý tiến độ SCP.', true);
       });
     }
     if (btnCloseSyncModal) {

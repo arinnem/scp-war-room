@@ -19,6 +19,7 @@
   <!-- 1. HEADER -->
   <header class="app-header">
     <div class="header-main">
+      <a class="home-btn no-print" id="homeLink" href="../dashboard/" title="Quay về trang chính (Tổng quan)">← Về trang chính</a>
       <div class="brand-box">
         <img class="brand-logo" alt="Sun Group" src="../dashboard/assets/sungroup.png" />
         <div class="title-group">
@@ -43,10 +44,9 @@
       <div class="blocks-left" id="blocksLeft"></div>
       <div class="ribbon-actions no-print">
         <span class="mode-pill mode-offline" id="sourceModePill" title="Nguồn dữ liệu hiện tại"><span class="mode-dot"></span><span id="sourceModeText">Offline · Mẫu chuẩn v4</span></span>
-        <button type="button" class="sync-pill-btn" id="btnSyncToSheet" style="display:none;" title="Đồng bộ dữ liệu hiện tại lên Google Sheet SCP War Room (cập nhật cả Dashboard &amp; Gantt)">↑ Lưu lên Google Sheet</button>
+        <button type="button" class="sync-pill-btn" id="btnSyncToSheet" style="display:none;" title="Đồng bộ dữ liệu hiện tại lên Google Sheet Quản lý tiến độ SCP (cập nhật cả Dashboard &amp; Gantt)">↑ Lưu lên Google Sheet</button>
         <button type="button" class="ghost-btn" id="btnBackToSheet" style="display:none;" title="Tải lại dữ liệu mới nhất từ Google Sheet">↺ Quay lại Google Sheet</button>
-        <a class="home-link" id="homeLink" href="../dashboard/" title="Quay lại trang Tổng quan SCP War Room">← Tổng quan</a>
-        <a class="home-link" id="reportLink" href="../report/" title="Tạo báo cáo định kỳ Ban Chỉ đạo từ dữ liệu War Room">Báo cáo BCĐ</a>
+        <a class="home-link" id="reportLink" href="../report/" title="Tạo báo cáo định kỳ Ban Chỉ đạo từ dữ liệu hệ thống">Báo cáo BCĐ</a>
         <button type="button" class="ghost-btn" id="btnToggleWeeklyBar">
           <span id="weeklyBarToggleText">Hiện lịch họp</span>
           <span id="weeklyBarToggleIcon">▾</span>
@@ -257,7 +257,7 @@
   <div id="syncSheetModal" class="sync-modal-backdrop no-print" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
     <div class="sync-modal-card">
       <div class="sync-modal-head">
-        <h3 id="syncModalTitle">Đồng bộ dữ liệu lên Google Sheet War Room</h3>
+        <h3 id="syncModalTitle">Đồng bộ dữ liệu lên Google Sheet Quản lý tiến độ SCP</h3>
         <button type="button" id="btnCloseSyncModal" class="drawer-close" aria-label="Đóng">✕</button>
       </div>
       <div class="sync-modal-body">

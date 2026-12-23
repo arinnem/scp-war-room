@@ -87,10 +87,10 @@
     try {
       parsed = new URL(str(pageUrl));
     } catch (_err) {
-      throw new Error('URL trang War Room không hợp lệ để tạo link Bookmark.');
+      throw new Error('URL trang Quản lý tiến độ SCP không hợp lệ để tạo link Bookmark.');
     }
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      throw new Error('URL trang War Room phải dùng giao thức https:// hoặc http://.');
+      throw new Error('URL trang Quản lý tiến độ SCP phải dùng giao thức https:// hoặc http://.');
     }
     parsed.hash = 'key=' + encodeURIComponent(key);
     return parsed.toString();

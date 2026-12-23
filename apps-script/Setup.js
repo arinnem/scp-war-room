@@ -16,13 +16,13 @@ function setup() {
   cleanupLegacyMasterTabs_();
   var cfg = cfg_();
   if (!cfg['PUBLIC_SHEET_ID']) {
-    var pub = SpreadsheetApp.create('SCP War Room – Public (dữ liệu dashboard & Gantt)');
+    var pub = SpreadsheetApp.create('Quản lý tiến độ SCP – Public (dữ liệu dashboard & Gantt)');
     pub.setSpreadsheetTimeZone(TZ);
     DriveApp.getFileById(pub.getId()).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     setCfg_('PUBLIC_SHEET_ID', pub.getId());
   }
   if (!cfg['DONGGOP_SHEET_ID']) {
-    var dg = SpreadsheetApp.create('SCP War Room – Đóng góp thành viên (HẠN CHẾ: Ban Triển khai + TT&KSRR)');
+    var dg = SpreadsheetApp.create('Quản lý tiến độ SCP – Đóng góp thành viên (HẠN CHẾ: Ban Triển khai + TT&KSRR)');
     dg.setSpreadsheetTimeZone(TZ);
     var hd = dg.getSheets()[0].setName('HuongDan');
     hd.getRange(1, 1, 6, 1).setValues([
@@ -402,7 +402,7 @@ function ensureDefaultConfig_() {
     ['WEB_APP_URL', '', 'Tự lấy sau khi Triển khai ứng dụng web; chỉ điền tay nếu cần'],
     ['GIO_HAN_CAP_NHAT_TUAN', GIO_HAN_CAP_NHAT_TUAN, 'Hạn nộp Form "Cập nhật tuần" vào thứ Sáu hằng tuần (HH:mm); dùng để tính "đúng deadline"'],
     ['NHAN_BAO_CAO_TIEU_BAN', 'Cả hai', 'Ai nhận báo cáo và email nhắc của cả tiểu ban: Cả hai (Trưởng + người báo cáo) | Người báo cáo | Trưởng tiểu ban'],
-    ['GANTT_SYNC_KEY', token_(), 'Mã bí mật đồng bộ Gantt từ web War Room lên Google Sheet (CHỈ lưu nội bộ, KHÔNG công khai)'],
+    ['GANTT_SYNC_KEY', token_(), 'Mã bí mật đồng bộ Gantt từ web trang Quản lý tiến độ SCP lên Google Sheet (CHỈ lưu nội bộ, KHÔNG công khai)'],
   ];
   var missing = defaults.filter(function (r) { return existing[r[0]] === undefined; });
   if (missing.length) {
@@ -564,7 +564,7 @@ var FORM_CAP_NHAT_DESC = 'Hạn: 14:00 thứ Sáu hằng tuần. Người phụ 
 /** Mô tả Form cập nhật tuần, kèm link War Room (nếu đã có) để mọi người xem tiến độ chung. */
 function formCapNhatDesc_() {
   var d = warRoomLinks_().dashboard;
-  return FORM_CAP_NHAT_DESC + (d ? ' Xem tiến độ chung của dự án (War Room): ' + d : '');
+  return FORM_CAP_NHAT_DESC + (d ? ' Xem tiến độ chung của dự án (Quản lý tiến độ SCP): ' + d : '');
 }
 /** 3 câu hỏi cập nhật tuần: bước tiếp theo, ngày dự kiến xong, mức rủi ro. */
 function addCapNhatTuanItems_(f) {

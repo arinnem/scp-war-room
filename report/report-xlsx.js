@@ -75,7 +75,7 @@
     });
     m.results.forEach(function (r) {
       if (r.free) {
-        add(r.phKey, 'Kết quả trong kỳ', r.extra ? 'Khác (ngoài War Room)' : 'Khác (dòng tự nhập)', r.extra ? 'Bổ sung kết quả khác ngoài War Room (nếu có)' : 'Kết quả (tự nhập)');
+        add(r.phKey, 'Kết quả trong kỳ', r.extra ? 'Khác (ngoài trang Quản lý tiến độ SCP)' : 'Khác (dòng tự nhập)', r.extra ? 'Bổ sung kết quả khác ngoài trang Quản lý tiến độ SCP (nếu có)' : 'Kết quả (tự nhập)');
         return;
       }
       const facts = (r.active ? (r.done ? 'Xong ' + r.done + '/' + r.active + ' đầu việc trong kỳ' : r.active + ' đầu việc đang chạy') + ' · ' : '') + 'tiến độ ' + r.pct + '%' + (r.lead ? ' · ' + r.lead : '');
@@ -289,14 +289,14 @@
         [{ v: 'Ky_Den', s: S.ro }, { v: per.end, s: S.ro }, { v: 'Ngày chốt số liệu (yyyy-mm-dd) — nhận định được lưu theo ngày này', s: S.ro }],
         [{ v: 'Ngay_Lap', s: S.ro }, { v: per.today || '', s: S.ro }, { v: 'Ngày lập báo cáo', s: S.ro }],
         [{ v: 'Tuan', s: S.ro }, { v: per.week, s: S.ro }, { v: 'Tuần ISO của kỳ', s: S.ro }],
-        [{ v: 'Nguon', s: S.ro }, { v: st.source || '', s: S.ro }, { v: 'Nguồn số liệu War Room lúc xuất', s: S.ro }],
+        [{ v: 'Nguon', s: S.ro }, { v: st.source || '', s: S.ro }, { v: 'Nguồn số liệu hệ thống lúc xuất', s: S.ro }],
         [{ v: 'Xuat_Luc', s: S.ro }, { v: st.exportedAt || '', s: S.ro }, { v: 'Thời điểm xuất mẫu', s: S.ro }],
         null,
         [{ v: 'Cách dùng', s: S.sec }, { v: '', s: S.sec }, { v: '', s: S.sec }],
         [{ v: '1', s: S.cell }, { v: 'Sheet Nhap_lieu', s: S.cell }, { v: 'Điền cột "Nhận định" (ô vàng) cho từng ô của báo cáo. Đã có sẵn những gì bạn điền trên web. Xóa trắng ô = bỏ nhận định đó. Xuống dòng bằng Alt+Enter.', s: S.cell }],
-        [{ v: '2', s: S.cell }, { v: 'Nội dung cần lưu ý', s: S.cell }, { v: 'Ở các dòng phát hiện của War Room, ghi "Có" vào cột "Đưa lên báo cáo" cho tối đa 3 nội dung. Để trống cả cột = lấy 3 nội dung điểm cao nhất. Thêm / bớt mục và thẻ tự nhập bằng nút + / − trên trang báo cáo; mẫu này theo đúng bố cục lúc xuất.', s: S.cell }],
-        [{ v: '3', s: S.cell }, { v: 'Sheet Cap_nhat_dau_viec', s: S.cell }, { v: 'Chỉ gồm các hạng mục / đầu việc báo cáo đang dùng (cột "Dùng ở phần"). Muốn sửa số liệu thì điền 3 cột "mới" (ô vàng): tiến độ %, trạng thái, báo cáo tuần. Để trống = giữ số liệu War Room. Hoàn thành luôn đi với 100%. Với dòng Hạng mục: % mới thay cho % gộp trên báo cáo; Hoàn thành / Báo cáo tuần áp cho mọi đầu việc bên trong.', s: S.cell }],
-        [{ v: '4', s: S.cell }, { v: 'Nạp lại', s: S.cell }, { v: 'Lưu file, mở trang Báo cáo BCĐ → "Nạp Excel". Báo cáo được dựng lại ngay. Cập nhật đầu việc chỉ áp vào báo cáo trên máy này, không ghi về War Room — nhớ cập nhật War Room/Gantt sau.', s: S.cell }],
+        [{ v: '2', s: S.cell }, { v: 'Nội dung cần lưu ý', s: S.cell }, { v: 'Ở các dòng phát hiện của hệ thống, ghi "Có" vào cột "Đưa lên báo cáo" cho tối đa 3 nội dung. Để trống cả cột = lấy 3 nội dung điểm cao nhất. Thêm / bớt mục và thẻ tự nhập bằng nút + / − trên trang báo cáo; mẫu này theo đúng bố cục lúc xuất.', s: S.cell }],
+        [{ v: '3', s: S.cell }, { v: 'Sheet Cap_nhat_dau_viec', s: S.cell }, { v: 'Chỉ gồm các hạng mục / đầu việc báo cáo đang dùng (cột "Dùng ở phần"). Muốn sửa số liệu thì điền 3 cột "mới" (ô vàng): tiến độ %, trạng thái, báo cáo tuần. Để trống = giữ số liệu hệ thống. Hoàn thành luôn đi với 100%. Với dòng Hạng mục: % mới thay cho % gộp trên báo cáo; Hoàn thành / Báo cáo tuần áp cho mọi đầu việc bên trong.', s: S.cell }],
+        [{ v: '4', s: S.cell }, { v: 'Nạp lại', s: S.cell }, { v: 'Lưu file, mở trang Báo cáo BCĐ → "Nạp Excel". Báo cáo được dựng lại ngay. Cập nhật đầu việc chỉ áp vào báo cáo trên máy này, không ghi về trang Quản lý tiến độ SCP — nhớ cập nhật trang chính hoặc Gantt sau.', s: S.cell }],
         [{ v: '5', s: S.cell }, { v: 'Sheet Du_lieu', s: S.cell }, { v: 'Số liệu tính tự động để đối chiếu (chỉ đọc, không được nạp lại).', s: S.cell }],
       ],
     };
@@ -304,7 +304,7 @@
     // Nhap_lieu
     const boxes = templateBoxes(m);
     const inputRows = [[
-      { v: 'Mã ô', s: S.head }, { v: 'Phần', s: S.head }, { v: 'Nội dung / số liệu War Room', s: S.head },
+      { v: 'Mã ô', s: S.head }, { v: 'Phần', s: S.head }, { v: 'Nội dung / số liệu hệ thống', s: S.head },
       { v: 'Gợi ý', s: S.head }, { v: 'Nhận định (điền)', s: S.head }, { v: 'Đưa lên báo cáo (Có)', s: S.head },
     ]];
     let lastSec = '';
@@ -335,7 +335,7 @@
     const taskRows = [[
       { v: 'WBS', s: S.head }, { v: 'Hạng mục / đầu việc', s: S.head }, { v: 'Loại', s: S.head }, { v: 'Dùng ở phần', s: S.head }, { v: 'Tiểu ban', s: S.head },
       { v: 'Bắt đầu', s: S.head }, { v: 'Kết thúc', s: S.head },
-      { v: 'Tiến độ War Room (%)', s: S.head }, { v: 'Trạng thái War Room', s: S.head }, { v: 'Báo cáo tuần War Room', s: S.head },
+      { v: 'Tiến độ hiện tại (%)', s: S.head }, { v: 'Trạng thái hiện tại', s: S.head }, { v: 'Báo cáo tuần hiện tại', s: S.head },
       { v: 'Tiến độ mới (%)', s: S.head }, { v: 'Trạng thái mới', s: S.head }, { v: 'Báo cáo tuần mới', s: S.head },
     ]];
     (m.usedItems || []).forEach(function (ui) {
@@ -389,7 +389,7 @@
       dr.push([{ v: t.short, s: S.cell }, { v: t.statusLabel, s: S.cell }, { v: t.taskCount + ' đầu việc · ' + t.pct + '% · ' + t.done + ' xong', s: S.cell },
         { v: t.flagged ? t.flagged + ' gắn cờ' : '', s: S.cell }]);
     });
-    sec('Phát hiện từ quy tắc War Room');
+    sec('Phát hiện từ quy tắc hệ thống');
     m.findings.forEach(function (f) {
       dr.push([{ v: f.score + ' điểm', s: S.cell }, { v: f.ruleName, s: S.cell }, { v: f.title, s: S.cell }, { v: f.facts.join('\n'), s: S.cell }]);
     });
