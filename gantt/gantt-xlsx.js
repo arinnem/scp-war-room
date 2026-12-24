@@ -1467,6 +1467,7 @@
     let meetings = base.meetings;
     let updatedAt = '';
     let webAppUrl = '';
+    let demo = false;
 
     if (src.tongQuanCsv) {
       const tqRows = csvTextToObjects(src.tongQuanCsv);
@@ -1475,6 +1476,7 @@
         const val = String(tqRows[i]['Giá trị'] || tqRows[i].Value || '').trim();
         if (key === 'capNhatLuc' && val) updatedAt = val;
         if (key === 'webAppUrl' && val) webAppUrl = val;
+        if (key === 'cheDoDemo') demo = val === '1';
       }
     }
 
@@ -1509,6 +1511,7 @@
         isEmpty: true,
         updatedAt,
         webAppUrl,
+        demo,
         importWarnings: [],
         sheetNames: ['P_Gantt_Database', 'P_Weekly_Meetings', 'P_Prioritized_Blocks_Ref', 'P_Config_Metadata'],
       };
@@ -1523,6 +1526,7 @@
       isEmpty: false,
       updatedAt,
       webAppUrl,
+      demo,
       importWarnings: [],
       sheetNames: ['P_Gantt_Database', 'P_Weekly_Meetings', 'P_Prioritized_Blocks_Ref', 'P_Config_Metadata'],
     };

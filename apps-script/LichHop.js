@@ -61,9 +61,9 @@ function lhCoBienBan_() {
   return function (h) { return !!(h['MaXN_KetLuan'] || (h['MaHop'] && co[h['MaHop']])); };
 }
 function lhMo_(b) {
-  var q = lhQuyen_(b), bienBan = lhCoBienBan_();
+  var q = lhQuyen_(b), bienBan = lhCoBienBan_(), demo = !b.u && laMaDemo_(b.k);
   return { ok: true, ma: q.ma, ten: q.ten, toanBo: q.toanBo, tb: q.tb, loai: LOAI_LICH,
-    tv: members_().filter(function (m) { return m.active && m.ma; }).map(function (m) { return { ma: m.ma, hoTen: m.hoTen, maTB: m.maTB || '' }; }),
+    tv: members_().filter(function (m) { return m.active && m.ma; }).map(function (m) { return { ma: m.ma, hoTen: tenHien_(m, demo), maTB: m.maTB || '' }; }),
     hop: read_(SH.WEEKLY_MEETINGS).filter(function (h) { return lhDuoc_(q, h['MaTB']); }).map(function (h) {
       return { row: h._row, dau: lhDau_(h), maHop: h['MaHop'] || '', tieuDe: String(h['Session_Title'] || ''), maTB: h['MaTB'] || '', ngay: ymdCell_(h['Ngay']), gio: hmCell_(h['Gio_BatDau']),
         gioKT: hmCell_(h['Gio_KetThuc']), loai: h['Loai'] || 'Họp', diaDiem: String(h['DiaDiem'] || ''), mucTieu: String(h['Deliverable_Goal'] || ''),

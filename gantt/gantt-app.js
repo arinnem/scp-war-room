@@ -145,6 +145,7 @@
       sourceLabel: sheetId ? 'Đang tải Google Sheet…' : 'Mẫu chuẩn v4',
       loadError: '',
       webAppUrl: '',
+      demo: false, // Google Sheet đang bật CHE_DO_DEMO: đồng bộ không cần mã
       pendingSyncLabel: '',
       hasAdminKey: Boolean(capturedBookmarkKey || readSessionValue(SYNC_KEY_SESSION)),
       hasProgressEdits: false,
@@ -1840,6 +1841,8 @@
       if (syncKeyInput) {
         syncKeyInput.value = readSessionValue(SYNC_KEY_SESSION);
       }
+      const syncKeyWrap = document.getElementById('syncKeyWrap');
+      if (syncKeyWrap) syncKeyWrap.style.display = state.demo ? 'none' : '';
       if (syncOverwriteStatus) syncOverwriteStatus.checked = Boolean(state.hasProgressEdits);
       if (initialError) {
         showSyncError(initialError);
@@ -1864,12 +1867,15 @@
       const res = await window.GanttSync.pushGanttToSheet({
         webAppUrl,
         syncKey,
+        demo: state.demo,
         data,
         overwriteStatus,
       });
       state.hasProgressEdits = false;
-      writeSessionValue(SYNC_KEY_SESSION, syncKey);
-      state.hasAdminKey = true;
+      if (syncKey) {
+        writeSessionValue(SYNC_KEY_SESSION, syncKey);
+        state.hasAdminKey = true;
+      }
       if (!state.webAppUrl) {
         state.webAppUrl = webAppUrl;
         writeSessionValue(SYNC_URL_SESSION, webAppUrl);
@@ -2065,6 +2071,8 @@
         state.loadError = '';
         state.pendingSyncLabel = '';
         if (imported.webAppUrl) state.webAppUrl = imported.webAppUrl;
+        state.demo = Boolean(imported.demo);
+        if (window.Cong) window.Cong.trangCon('gantt', state.demo);
         if (isLocalCsv) {
           state.sourceMode = 'offline';
           state.sourceLabel = 'Dữ liệu đồng bộ · ' + (imported.updatedAt || 'cục bộ');
