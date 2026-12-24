@@ -12,11 +12,16 @@
   else root.CapNhat = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  var MA_RE = /^[0-9a-f]{32}$/;
+  var MA_RE = /^[0-9a-f]{32}$/; // mã trong link cá nhân
   var PHIEN = 'scp_cap_nhat';
   var XONG_RE = /^Hoàn thành/;
   var COT = ['tt', 'pct', 'viec', 'buoc', 'ngay', 'rui', 'vuong', 'link'];
 
+  /** Mã tiểu ban người dùng gõ → dạng so sánh với Google Sheet (không phân biệt hoa thường); ngắn hơn 6 ký tự → ''. Giống tbChuanMa_ ở Code.js. */
+  function chuanMa(v) {
+    var k = String(v == null ? '' : v).normalize('NFC').trim().toLowerCase();
+    return k.length >= 6 && k.length <= 64 ? k : '';
+  }
   /** '#phieu=<mã>' → { mo:true, u } · '#capnhat' → { mo:true, u:'' } · khác → null. */
   function docHash(hash) {
     var h = String(hash || '').replace(/^#/, '');
@@ -120,7 +125,7 @@
     '#cn details:not(.sua) .cn-bo{display:none}#cn .cn-f .cn-m{margin:0}#cn .cn-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#cn .cn-act .cn-btn{padding:8px 14px;font-size:13px;text-align:left}#cn .mu{font-size:13px;color:var(--muted)}@media(max-width:560px){#cn .cn-2,#cn .cn-f,#cn .cn-ls dl{grid-template-columns:1fr}#cn .cn-ls dd{margin-bottom:4px}#cn .cn-2.cn-3{grid-template-columns:repeat(3,1fr);gap:8px}#cn .cn-3 .cn-way{padding:10px 8px;text-align:center;justify-content:center}#cn .cn-3 .cn-way b{font-size:14px}#cn .cn-3 .cn-way span{display:none}#cn .cn-b{padding:12px}#cn footer{padding:10px 12px}}';
 
   function $(id) { return dlg.querySelector('#' + id); }
-  function hopLe(x) { return !!x && (MA_RE.test(x.u) || MA_RE.test(x.k)); }
+  function hopLe(x) { return !!x && (MA_RE.test(x.u) || !!chuanMa(x.k)); }
   /** { u, k: mã mở gần nhất; ds: [{ u, k, ma, ten, ai }]; nhap: { <mã TB/TV>: { nhap, moc, canh } } } */
   function docKho() {
     var p = khoTam;
@@ -132,11 +137,12 @@
       } catch (e) { p = null; }
     }
     p = p && typeof p === 'object' ? p : {};
-    return { u: MA_RE.test(p.u) ? p.u : '', k: MA_RE.test(p.k) ? p.k : '', ds: Array.isArray(p.ds) ? p.ds.filter(hopLe) : [], nhap: p.nhap && typeof p.nhap === 'object' ? p.nhap : {} };
+    return { u: MA_RE.test(p.u) ? p.u : '', k: chuanMa(p.k), ds: Array.isArray(p.ds) ? p.ds.filter(hopLe) : [], nhap: p.nhap && typeof p.nhap === 'object' ? p.nhap : {} };
   }
   /** Đọc bản mới nhất rồi mới ghi, vì có thể nhiều tab cùng mở. */
   function ghiKho(sua) {
     var p = docKho(); sua(p); S.ds = p.ds;
+    setTimeout(function () { window.dispatchEvent(new Event('cnkho')); }, 0); // báo cho cổng vào trang (cong.js), sau khi đã ghi xong
     if (khoTam) { khoTam = p; return; }
     try {
       if (p.u || p.k || p.ds.length || Object.keys(p.nhap).length) localStorage.setItem(PHIEN, JSON.stringify(p));
@@ -163,11 +169,11 @@
 
   /** Gọi web app bằng mã đang mở trong bảng này. */
   function goi(action, data, giay) { return goiVoi(S, action, data, giay); }
-  /** Gọi web app bằng mã ai = { u | k }. Hết thời gian chờ → lỗi có hetGio = true (chưa biết máy chủ đã ghi hay chưa). */
-  function goiVoi(ai, action, data, giay) {
+  /** Gọi web app bằng mã ai = { u | k }. Hết thời gian chờ → lỗi có hetGio = true (chưa biết máy chủ đã ghi hay chưa). url: cổng vào trang gọi khi bảng này chưa được cấu hình. */
+  function goiVoi(ai, action, data, giay, url) {
     var ctl = new AbortController(), hen = setTimeout(function () { ctl.abort(); }, giay * 1000);
     var body = Object.assign({ action: action }, ai.u ? { u: ai.u } : (ai.k ? { k: ai.k } : {}), data || {});
-    return fetch(opt.webUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), credentials: 'omit', redirect: 'follow', signal: ctl.signal })
+    return fetch(url || opt.webUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), credentials: 'omit', redirect: 'follow', signal: ctl.signal })
       .then(function (r) { return r.text(); })
       .then(function (t) {
         var j;
@@ -287,7 +293,7 @@
         (d.loai === 'tieuban' ? '<label style="margin-top:10px">Người nộp<select id="cnNg">' + (d.nguoi.length > 1 ? '<option value="">Chọn tên của anh/chị…</option>' : '') +
           d.nguoi.map(function (n) { return '<option value="' + esc(n.ma) + '"' + (n.ma === S.ai ? ' selected' : '') + '>' + esc(n.ma + ' – ' + n.hoTen) + '</option>'; }).join('') + '</select></label>' : '') +
         '<div class="cn-act"><button type="button" class="cn-btn" data-a="doi">Đổi tiểu ban</button><button type="button" class="cn-btn" data-a="thoat">Thoát</button></div></div>'
-      : '<div class="cn-c"><form id="cnF"><label>Mã cập nhật tiểu ban<input id="cnK" autocomplete="off" spellcheck="false" placeholder="Dán mã 32 ký tự trong email của Tổ Thư ký"></label>' +
+      : '<div class="cn-c"><form id="cnF"><label>Mã cập nhật tiểu ban<input id="cnK" autocomplete="off" spellcheck="false" placeholder="Dán mã trong email của Tổ Thư ký"></label>' +
         '<button class="cn-btn m" data-a="ma" type="submit" style="margin-top:10px">Mở danh sách đầu việc</button></form>' +
         (S.ds.length ? '<div style="margin-top:14px"><b>Đã mở trước đó</b><div class="cn-act">' + S.ds.map(function (x) { return '<button type="button" class="cn-btn" data-a="molai" data-m="' + esc(x.ma) + '">' + esc(x.ma + ' – ' + x.ten) + '</button>'; }).join('') +
           '<button type="button" class="cn-btn" data-a="thoathet">Thoát tất cả</button></div></div>' : '') +
@@ -443,8 +449,8 @@
     var a = b.dataset.a;
     if (a === 'ma') {
       e.preventDefault();
-      var v = $('cnK').value.trim().toLowerCase();
-      if (!MA_RE.test(v)) return bao('Mã gồm 32 ký tự (chữ a–f và số). Vui lòng chép lại mã trong email.', 'err');
+      var v = chuanMa($('cnK').value);
+      if (!v) return bao('Mã cần có ít nhất 6 ký tự. Vui lòng chép lại mã trong email.', 'err');
       chuyen({ k: v });
     }
     else if (a === 'lai') { if (roiDuoc()) taiDanhSach(); }
@@ -582,5 +588,5 @@
   function cauHinh(o) { Object.assign(opt, o); if (opt.webUrl) moCho(); }
 
   return { docHash: docHash, thayDoi: thayDoi, loiDong: loiDong, napNhap: napNhap, dongBiVuot: dongBiVuot, doiPct: doiPct, pctLech: pctLech, chiaLichSu: chiaLichSu, nhanHash: nhanHash, cauHinh: cauHinh, mo: mo,
-    MA_RE: MA_RE, esc: esc, goiVoi: goiVoi, docKho: docKho, nhoMa: nhoMa, quenMa: quenMa, css: function (id) { return CSS.replace(/#cn\b/g, '#' + id); } };
+    chuanMa: chuanMa, esc: esc, goiVoi: goiVoi, docKho: docKho, nhoMa: nhoMa, quenMa: quenMa, css: function (id) { return CSS.replace(/#cn\b/g, '#' + id); } };
 });

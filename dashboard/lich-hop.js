@@ -100,8 +100,8 @@
     });
   }
   function nhapMa() {
-    var v = $('lhK').value.trim().toLowerCase();
-    if (!CN.MA_RE.test(v)) return bao('Mã gồm 32 ký tự (chữ a–f và số). Vui lòng chép lại mã trong email.', 'err');
+    var v = CN.chuanMa($('lhK').value);
+    if (!v) return bao('Mã cần có ít nhất 6 ký tự. Vui lòng chép lại mã trong email.', 'err');
     bao(''); dat({ u: '', k: v }); tai();
   }
 
@@ -115,7 +115,7 @@
   }
   function veNhapMa() {
     var ds = CN.docKho().ds;
-    return '<div class="cn-c"><form><label>Mã cập nhật tiểu ban<input id="lhK" autocomplete="off" spellcheck="false" placeholder="Dán mã 32 ký tự trong email của Tổ Thư ký"></label>' +
+    return '<div class="cn-c"><form><label>Mã cập nhật tiểu ban<input id="lhK" autocomplete="off" spellcheck="false" placeholder="Dán mã trong email của Tổ Thư ký"></label>' +
       '<button class="cn-btn m" type="submit" style="margin-top:10px">Mở lịch họp</button></form>' +
       (ds.length ? '<div style="margin-top:14px"><b>Đã mở trước đó</b><div class="cn-act">' + ds.map(function (x, i) { return '<button type="button" class="cn-btn" data-a="molai" data-i="' + i + '">' + esc(x.ma + ' – ' + x.ten) + '</button>'; }).join('') + '</div></div>' : '') +
       '<p class="mu" style="margin:10px 0 0">Dùng cùng mã với bảng Cập nhật tiến độ. Mỗi tiểu ban sửa lịch của mình, Tổ Thư ký sửa được mọi lịch. Thư ký tiểu ban mở link cá nhân trong email hằng tuần trước, rồi quay lại đây.</p></div>';

@@ -46,7 +46,7 @@ $('app').innerHTML = !VM.tb.length ? '<div class="card warn">Chưa có tiểu ba
   (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div><a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên trang Quản lý tiến độ SCP</a> <span class="muted">(cũng cần mã)</span></div>' : '') +
   '<div class="card">' +
     '<label for="ma">Mã cập nhật tiểu ban</label>' +
-    '<input type="text" id="ma" autocomplete="off" spellcheck="false" style="width:100%" placeholder="Dán mã 32 ký tự trong email của Tổ Thư ký">' +
+    '<input type="text" id="ma" autocomplete="off" spellcheck="false" style="width:100%" placeholder="Dán mã trong email của Tổ Thư ký">' +
     '<div id="maMsg" class="muted" style="margin-top:6px">' + CAN_MA + '</div></div>' +
   '<div class="card"><div class="step">Bước 1 · Tải phiếu Excel cả tiểu ban</div>' +
     '<button class="b-alt" id="dl" disabled>Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div>' + '</div>' +
@@ -64,15 +64,16 @@ function kiemMa(){
   var v = $('ma').value.trim().toLowerCase(), msg = $('maMsg'), ai = $('ai');
   MA = ''; TB = null; ai.disabled = $('dl').disabled = $('up').disabled = true; ai.innerHTML = '<option value="">Nhập mã cập nhật tiểu ban ở trên trước</option>';
   if (!v) { msg.textContent = CAN_MA; return; }
-  if (!/^[0-9a-f]{32}$/.test(v)) { msg.textContent = 'Mã gồm 32 ký tự (chữ a–f và số).'; return; }
+  if (v.length < 6) { msg.textContent = 'Mã cần có ít nhất 6 ký tự.'; return; }
   msg.textContent = 'Đang kiểm tra mã…';
   google.script.run.withSuccessHandler(function(r){
+    if ($('ma').value.trim().toLowerCase() !== v) return; // đã gõ tiếp trong lúc kiểm tra
     MA = v; TB = r.maTB;
     msg.innerHTML = '✓ Mã đúng: <b>' + esc(r.maTB + ' – ' + r.ten) + '</b>.';
     ai.innerHTML = (r.nguoi.length > 1 ? '<option value="">Chọn tên của anh/chị…</option>' : '') +
       r.nguoi.map(function(m){ return '<option value="' + esc(m.ma) + '">' + esc(m.ma + ' – ' + m.hoTen) + '</option>'; }).join('');
     ai.disabled = $('dl').disabled = $('up').disabled = false;
-  }).withFailureHandler(function(e){ msg.textContent = e.message || String(e); }).tbKiemMa(v);
+  }).withFailureHandler(function(e){ if ($('ma').value.trim().toLowerCase() === v) msg.textContent = e.message || String(e); }).tbKiemMa(v);
 }
 function luuFile(r){
   var bin = atob(r.b64), u8 = new Uint8Array(bin.length);
