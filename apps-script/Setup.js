@@ -492,6 +492,11 @@ function formats_() {
   tbSheet.getRange(2, col(SH.TIEU_BAN, 'Cấu phần chính'), 50, 1).setDataValidation(phaseCpRule);
   // Người báo cáo: có thể nhiều mã TV (cách nhau dấu phẩy), chọn qua menu "Chọn người báo cáo cho từng tiểu ban".
   tbSheet.getRange(2, col(SH.TIEU_BAN, 'Đầu mối cập nhật (Mã TV)'), 50, 1).clearDataValidations();
+  // Mã tiểu ban tự đặt: giữ dạng chữ (mã như 12-2026 không bị đổi thành ngày), từ chối mã quá ngắn hoặc trùng. Công thức không dùng dấu ngăn cách để chạy ở mọi locale.
+  var maCol = col(SH.TIEU_BAN, TB_COT_MA), mc = String.fromCharCode(64 + maCol);
+  tbSheet.getRange(2, maCol, 50, 1).setNumberFormat('@').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireFormulaSatisfied('=(LEN(TRIM(' + mc + '2))>=6)*(LEN(TRIM(' + mc + '2))<=64)*(SUMPRODUCT(--(' + mc + '$2:' + mc + '$51=' + mc + '2))=1)>0')
+    .setHelpText('Mã tiểu ban cần từ 6 đến 64 ký tự và không trùng tiểu ban khác. Đổi xong có hiệu lực ngay.').setAllowInvalid(false).build());
   tvSheet.getRange(2, col(SH.THANH_VIEN, 'Mã TB'), 200, 1).setDataValidation(rangeRule(tbRange));
   tvSheet.getRange(2, col(SH.THANH_VIEN, 'Ban Triển khai'), 200, 2).setDataValidation(listRule(['Có', 'Không']));
 

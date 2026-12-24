@@ -201,6 +201,8 @@ function load(opts = {}) {
       requireValueInList: (vals, showDrop = true) => { rule.kind = 'VALUE_IN_LIST'; rule.values = vals.slice(); rule.showDropdown = !!showDrop; return b; },
       requireValueInRange: (rng, showDrop = true) => { rule.kind = 'VALUE_IN_RANGE'; rule.range = `${rng.getSheet().getName()}!R${rng.r}C${rng.c}:R${rng.r + rng.nr - 1}C${rng.c + rng.nc - 1}`; rule.showDropdown = !!showDrop; return b; },
       requireNumberBetween: (mn, mx) => { rule.kind = 'NUMBER_BETWEEN'; rule.min = mn; rule.max = mx; return b; },
+      requireFormulaSatisfied: (f) => { rule.kind = 'CUSTOM_FORMULA'; rule.formula = f; return b; },
+      setHelpText: () => b,
       setAllowInvalid: (allow) => { rule.allowInvalid = !!allow; return b; },
       build: () => Object.assign({}, rule, {
         getCriteriaType: () => rule.kind,

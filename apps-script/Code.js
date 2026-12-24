@@ -2007,24 +2007,31 @@ function ghiPhieuCaNhan_(u, layPhieu) {
   return res;
 }
 // ───────────── phiếu Excel cả tiểu ban (mở từ War Room) ─────────────
-// Phiếu gồm mọi đầu việc đang mở của một tiểu ban. Cả tải và nộp đều cần "Mã cập nhật tiểu ban" (32 ký tự), chỉ gửi cho người báo cáo đã chọn và Trưởng tiểu ban.
+// Phiếu gồm mọi đầu việc đang mở của một tiểu ban. Cả tải và nộp đều cần "Mã cập nhật tiểu ban", chỉ gửi cho người báo cáo đã chọn và Trưởng tiểu ban.
 var TB_COT_MA = 'Mã cập nhật tiểu ban';
-/** Mã TB → mã cập nhật (tạo mới nếu chưa có). */
+// Mã tự sinh là 32 ký tự; Tổ Thư ký có thể gõ mã khác vào cột này (từ 6 ký tự, không trùng nhau) và mã có hiệu lực ngay vì mỗi yêu cầu đều đọc lại Sheet.
+/** Mã đã gõ → dạng so sánh (không phân biệt hoa thường); ngắn hơn 6 ký tự → ''. Giống chuanMa ở dashboard/cap-nhat.js. */
+function tbChuanMa_(v) {
+  var k = String(v == null ? '' : v).normalize('NFC').trim().toLowerCase();
+  return k.length >= 6 && k.length <= 64 ? k : '';
+}
+/** Mã TB → mã cập nhật như trong Sheet (chỉ tạo mới khi ô trống, không ghi đè mã tự đặt). */
 function tbTokens_() {
   var out = {};
   read_(SH.TIEU_BAN).forEach(function (t) {
     if (!t['Mã TB']) return;
     var k = String(t[TB_COT_MA] || '').trim();
-    if (!/^[0-9a-f]{32}$/.test(k)) { k = token_(); var o = {}; o[TB_COT_MA] = k; set_(SH.TIEU_BAN, t._row, o); }
+    if (!k) { k = token_(); var o = {}; o[TB_COT_MA] = k; set_(SH.TIEU_BAN, t._row, o); }
     out[t['Mã TB']] = k;
   });
   return out;
 }
-/** Mã cập nhật → dòng tiểu ban (hoặc null). */
+/** Mã cập nhật → dòng tiểu ban. Không có, hoặc hai tiểu ban trùng mã (không rõ là ai) → null. */
 function tbTheoMa_(k) {
-  k = String(k || '').trim();
-  if (!/^[0-9a-f]{32}$/.test(k)) return null;
-  return read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB'] && String(t[TB_COT_MA] || '').trim() === k; })[0] || null;
+  k = tbChuanMa_(k);
+  if (!k) return null;
+  var ds = read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB'] && tbChuanMa_(t[TB_COT_MA]) === k; });
+  return ds.length === 1 ? ds[0] : null;
 }
 /** Người giữ mã cập nhật tiểu ban: người báo cáo đã chọn + Trưởng tiểu ban (đang hoạt động, phải nhập liệu). */
 function tbNguoiGiuMa_(maTB) {
@@ -2150,6 +2157,7 @@ function tbMaData() {
 function tbEmailMa_(maTB) {
   var tok = tbTokens_(), t = read_(SH.TIEU_BAN).filter(function (x) { return x['Mã TB'] === maTB; })[0];
   if (!t) throw new Error('Không tìm thấy tiểu ban ' + maTB + '.');
+  if (!tbTheoMa_(tok[maTB])) throw new Error('Mã của ' + maTB + ' trong tab ' + SH.TIEU_BAN.name + ' chưa dùng được: cần từ 6 đến 64 ký tự và không trùng tiểu ban khác.');
   var ds = tbNguoiGiuMa_(maTB).filter(function (m) { return m.email; });
   if (!ds.length) throw new Error('Tiểu ban ' + maTB + ' chưa có người báo cáo hoặc Trưởng tiểu ban có email.');
   var web = webAppUrl_(), cfg = cfg_(), wr = warRoomLinks_(cfg);

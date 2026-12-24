@@ -150,6 +150,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   .charts,.two{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr;gap:10px}.kpi{padding:14px 12px}.kpi-v{font-size:30px}.kpi-b{flex-wrap:wrap}.kpi .ring{width:46px;height:46px}.segbar{width:100%}.kpi-h{font-size:12px;gap:8px}.kpi-i{width:28px;height:28px}input[type=search]{min-width:0;flex:1}
 }
 </style>
+<script src="cong.js"></script>
 </head>
 <body>
 <header class="hero">
@@ -252,7 +253,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   ];
   var BAO_CHUA = 'Chưa nhận được thông tin'; // cột BaoCao_Tuan
   var STC = {}; ST.forEach(function (s) { STC[s.k] = s; });
-  var D = {}, $ = function (id) { return document.getElementById(id); };
+  var webUrl = '', D = {}, $ = function (id) { return document.getElementById(id); };
   var TODAY = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
   if ($('ganttLink')) {
     if (SHEET_ID) $('ganttLink').setAttribute('href', '../gantt/?sheet=' + encodeURIComponent(SHEET_ID));
@@ -516,15 +517,22 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     hBars($('c4'), tb.filter(function (t) { return t.tyLeDuHop !== ''; }).map(function (t) { return { label: t.ten, v: num(t.tyLeDuHop) }; }).sort(function (a, b) { return b.v - a.v; }));
   }
 
+  /** Hai bảng Cập nhật / Lịch họp chỉ hoạt động khi đã qua cổng nhập mã; đang khóa thì yêu cầu mở bảng được giữ lại. */
+  function noiBang() {
+    var u = Cong.dangMo() ? webUrl : '';
+    CapNhat.cauHinh({ webUrl: u, onSaved: refresh });
+    LichHop.cauHinh({ webUrl: u, onSaved: refresh });
+  }
   var tbOnly = true;
   function render() {
     var tq = {}; (D.P_TongQuan || []).forEach(function (r) { tq[r['Khóa']] = r['Giá trị']; });
     if (GanttSync.isValidWebAppUrl(tq.webAppUrl)) {
       $('tbLink').style.display = '';
-      CapNhat.cauHinh({ webUrl: String(tq.webAppUrl).trim(), onSaved: refresh });
       $('lhBar').style.display = '';
-      LichHop.cauHinh({ webUrl: String(tq.webAppUrl).trim(), onSaved: refresh });
+      webUrl = String(tq.webAppUrl).trim();
+      noiBang();
     }
+    Cong.cauHinh(webUrl);
     $('upd').textContent = (LOCAL ? 'Dữ liệu mẫu · ' : 'Cập nhật ') + (tq.capNhatLuc || '—');
     $('live').classList.toggle('demo', LOCAL);
     $('banner').innerHTML = LOCAL ? '<div class="banner">Đang hiển thị dữ liệu mẫu. Mở trang với <code>?sheet=&lt;ID file Quản lý tiến độ SCP – Public&gt;</code> để xem dữ liệu thật.</div>' : '';
@@ -656,7 +664,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
     }
   }
   tabs.forEach(function (t) { t.addEventListener('click', function () { show(t.dataset.p, true); }); });
-  window.addEventListener('hashchange', function () { captureAdminHash(); if (CapNhat.nhanHash(location, history)) return; show(location.hash.slice(1)); });
+  window.addEventListener('hashchange', function () { captureAdminHash(); Cong.nhanLink(location.hash); if (CapNhat.nhanHash(location, history)) return; show(location.hash.slice(1)); });
   window.addEventListener('resize', function () { moveInd(); if (D.P_DauViec) renderCharts(); });
   ['fCP', 'fTB', 'fST'].forEach(function (id) { $(id).addEventListener('change', renderDV); });
   $('fQ').addEventListener('input', renderDV);
@@ -678,11 +686,13 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   $('lhMo').addEventListener('click', function () { LichHop.mo(); });
   captureAdminHash();
   CapNhat.nhanHash(location, history);
+  Cong.batDau(CapNhat, function () { noiBang(); window.dispatchEvent(new Event('resize')); }); // biểu đồ vẽ lúc đang che không có bề rộng: vẽ lại
   show(location.hash.slice(1) || 'tongquan');
   if (document.fonts) document.fonts.ready.then(moveInd);
 
   function refresh() {
     load().then(render).catch(function (e) {
+      Cong.loiMang();
       $('banner').innerHTML = '<div class="banner err">Không tải được dữ liệu (' + esc(e.message) + '). Kiểm tra file Public đã chia sẻ "Bất kỳ ai có đường liên kết – Người xem" và ID trong đường dẫn.</div>';
       if (!D.P_DauViec) $('upd').textContent = 'Chưa có dữ liệu';
     });
