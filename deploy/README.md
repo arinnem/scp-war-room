@@ -1,0 +1,90 @@
+# Run the SCP pages on a Linux VM (port 8765)
+
+The site is plain HTML, CSS and JavaScript. The VM only hands out files: there is no database, no build step and no Node.js or Python to keep running. The data stays in Google Sheets and updates still go through the Apps Script web app, straight from each person's browser.
+
+## What you need
+
+| Where | Needed |
+| --- | --- |
+| VM | Debian/Ubuntu or RHEL/Rocky/Alma with systemd, `sudo`, and `git`. The script installs `nginx` and `curl`. 1 vCPU, 1 GB RAM and 1 GB of free disk are plenty. |
+| Network to the VM | TCP 8765 open from your users to the VM, in the cloud security group or company firewall as well as on the VM. |
+| VM to the internet | Only for installing packages and `git pull` from github.com. |
+| Each user's browser | Must reach `docs.google.com`, `script.google.com` and `script.googleusercontent.com`. The Báo cáo page also loads fonts from `fonts.googleapis.com` and `fonts.gstatic.com`. |
+
+## Install
+
+```bash
+sudo apt-get update && sudo apt-get install -y git      # RHEL family: sudo dnf install -y git
+sudo git clone https://github.com/arinnem/scp-war-room.git /opt/scp-war-room
+cd /opt/scp-war-room
+sudo ./deploy/install.sh
+```
+
+The script installs nginx, copies only the web pages to `/var/www/scp-war-room`, serves them on port 8765, opens the port in `ufw` or `firewalld` if one is active, and checks that every page answers. nginx starts again by itself after a reboot.
+
+Then open this from another computer:
+
+```
+http://<VM name or IP>:8765/dashboard/?sheet=<PUBLIC_SHEET_ID>
+```
+
+`<PUBLIC_SHEET_ID>` is the ID in today's dashboard address. Without `?sheet=` the page shows sample data.
+
+If the page opens on the VM (`curl -I http://127.0.0.1:8765/dashboard/`) but not from another computer, the port is still closed in the cloud security group or company firewall.
+
+## Turn on HTTPS
+
+Do this before you send the new address to people. Reasons:
+
+- Apps Script only accepts `https://` addresses for the links it puts in emails.
+- The "Chép link Bookmark tự đồng bộ" button only works on HTTPS.
+- On plain HTTP, someone on the network could alter the page and capture the codes people type.
+
+You need a host name for the VM and a certificate for that name, usually from the IT team. The port stays 8765.
+
+```bash
+sudo TLS_CERT=/etc/ssl/scp/fullchain.pem TLS_KEY=/etc/ssl/scp/key.pem ./deploy/install.sh
+```
+
+After that the address is `https://<host name>:8765/...`, and `http://` on that port stops working. After renewing the certificate in the same place, run `sudo systemctl reload nginx`.
+
+If the company already has an HTTPS proxy, leave the VM on HTTP and point the proxy at `http://<VM>:8765`. Allow port 8765 from the proxy only.
+
+## Move people to the new address
+
+1. In the main Google Sheet, tab `CauHinh`, set:
+   - `DASHBOARD_URL` to `https://<host name>:8765/dashboard/?sheet=<PUBLIC_SHEET_ID>`
+   - `GANTT_URL` to `https://<host name>:8765/gantt/?sheet=<PUBLIC_SHEET_ID>`
+2. Run `setup` in Apps Script so the form descriptions carry the new link. No new web app deployment is needed.
+3. Keep GitHub Pages on for now. Links in emails already sent, and drafts already in `HopThuOutlook`, still point there.
+
+Until you have HTTPS, leave both values as they are. With an `http://` address, emails lose the dashboard link and personal links fall back to the old web app page.
+
+Browsers remember codes per address, so everyone enters their tiểu ban code once more on the new one. Admin bookmarks with `#key=` must be made again.
+
+## Update to a new version
+
+```bash
+cd /opt/scp-war-room
+sudo git pull
+sudo ./deploy/install.sh        # with the same PORT, TLS_CERT and TLS_KEY as before
+```
+
+Merging to `main` updates GitHub Pages by itself, but not the VM.
+
+To go back: `sudo git checkout <older commit>`, run the script again, and later return with `sudo git checkout main`.
+
+## Everyday commands
+
+| Task | Command |
+| --- | --- |
+| Is it running? | `systemctl status nginx` |
+| What is using port 8765? | `sudo ss -ltnp 'sport = :8765'` |
+| Errors | `sudo tail -50 /var/log/nginx/error.log` |
+| Use another port | `sudo PORT=9000 ./deploy/install.sh` |
+
+To remove the site: delete `/etc/nginx/conf.d/scp-war-room.conf` and `/var/www/scp-war-room`, then `sudo systemctl reload nginx`.
+
+## Who can read the data
+
+The code screen hides the pages, not the data. Anyone with the link to the Public Google Sheet can still read it, wherever the site is hosted. Moving to an internal VM does not change that.
