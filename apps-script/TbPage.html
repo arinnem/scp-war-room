@@ -33,7 +33,7 @@
   <div class="brand">Quản lý tiến độ SCP</div>
   <h1>Cập nhật tiến độ cả tiểu ban bằng Excel</h1>
   <div id="app"></div>
-  <p class="muted">Tải và nộp phiếu đều cần Mã cập nhật tiểu ban (chỉ người báo cáo và Trưởng tiểu ban có). Thành viên khác cập nhật đầu việc của mình bằng link phiếu cá nhân trong email hằng tuần.</p>
+  <p class="muted" id="canMa">Tải và nộp phiếu đều cần Mã cập nhật tiểu ban (chỉ người báo cáo và Trưởng tiểu ban có). Thành viên khác cập nhật đầu việc của mình bằng link phiếu cá nhân trong email hằng tuần.</p>
 </div>
 <script>
 var VM = <?!= vm ?>;
@@ -41,12 +41,14 @@ var CHO_TAI = 20000, CHO_NOP = 45000, MA = '', TB = null;
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function $(id){ return document.getElementById(id); }
 function busy(id, on, label){ var b = $(id); b.disabled = on; if (label) b.textContent = label; }
-var CAN_MA = 'Cần nhập mã trước khi tải hoặc nộp phiếu Excel.';
+var CAN_MA = VM.demo ? 'Chọn tiểu ban trước khi tải hoặc nộp phiếu Excel.' : 'Cần nhập mã trước khi tải hoặc nộp phiếu Excel.';
 $('app').innerHTML = !VM.tb.length ? '<div class="card warn">Chưa có tiểu ban nào có đầu việc đang mở.</div>' :
-  (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div><a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên trang Quản lý tiến độ SCP</a> <span class="muted">(cũng cần mã)</span></div>' : '') +
+  (VM.nhapUrl ? '<div class="card ok"><div class="step">Nhập trực tiếp, không cần Excel</div><a href="' + esc(VM.nhapUrl) + '">Mở bảng cập nhật trên trang Quản lý tiến độ SCP</a>' + (VM.demo ? '' : ' <span class="muted">(cũng cần mã)</span>') + '</div>' : '') +
   '<div class="card">' +
+    (VM.demo ? '<label for="ma">Tiểu ban (chế độ demo, không cần mã)</label><select id="ma"><option value="">Chọn tiểu ban…</option>' +
+      VM.tb.map(function(t){ return '<option value="' + esc('demo:' + t.ma.toLowerCase()) + '">' + esc(t.ma + ' – ' + t.ten) + '</option>'; }).join('') + '</select>' :
     '<label for="ma">Mã cập nhật tiểu ban</label>' +
-    '<input type="text" id="ma" autocomplete="off" spellcheck="false" style="width:100%" placeholder="Dán mã trong email của Tổ Thư ký">' +
+    '<input type="text" id="ma" autocomplete="off" spellcheck="false" style="width:100%" placeholder="Dán mã trong email của Tổ Thư ký">') +
     '<div id="maMsg" class="muted" style="margin-top:6px">' + CAN_MA + '</div></div>' +
   '<div class="card"><div class="step">Bước 1 · Tải phiếu Excel cả tiểu ban</div>' +
     '<button class="b-alt" id="dl" disabled>Tải phiếu Excel</button><div id="dlMsg" class="muted" style="margin-top:8px"></div>' + '</div>' +
@@ -54,6 +56,7 @@ $('app').innerHTML = !VM.tb.length ? '<div class="card warn">Chưa có tiểu ba
     '<label for="ai">Người nộp</label><select id="ai" style="width:100%" disabled><option value="">Nhập mã cập nhật tiểu ban ở trên trước</option></select>' +
     '<input type="file" id="f" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="margin-top:10px">' +
     '<button class="b-main" id="up" disabled>Nộp phiếu</button></div><div id="res"></div>';
+if (VM.demo) $('canMa').remove();
 if (VM.tb.length) {
   var hen;
   $('ma').addEventListener('input', function(){ clearTimeout(hen); hen = setTimeout(kiemMa, 400); });
@@ -65,11 +68,11 @@ function kiemMa(){
   MA = ''; TB = null; ai.disabled = $('dl').disabled = $('up').disabled = true; ai.innerHTML = '<option value="">Nhập mã cập nhật tiểu ban ở trên trước</option>';
   if (!v) { msg.textContent = CAN_MA; return; }
   if (v.length < 6) { msg.textContent = 'Mã cần có ít nhất 6 ký tự.'; return; }
-  msg.textContent = 'Đang kiểm tra mã…';
+  msg.textContent = VM.demo ? 'Đang mở…' : 'Đang kiểm tra mã…';
   google.script.run.withSuccessHandler(function(r){
     if ($('ma').value.trim().toLowerCase() !== v) return; // đã gõ tiếp trong lúc kiểm tra
     MA = v; TB = r.maTB;
-    msg.innerHTML = '✓ Mã đúng: <b>' + esc(r.maTB + ' – ' + r.ten) + '</b>.';
+    msg.innerHTML = '✓ ' + (VM.demo ? 'Đã chọn' : 'Mã đúng') + ': <b>' + esc(r.maTB + ' – ' + r.ten) + '</b>.';
     ai.innerHTML = (r.nguoi.length > 1 ? '<option value="">Chọn tên của anh/chị…</option>' : '') +
       r.nguoi.map(function(m){ return '<option value="' + esc(m.ma) + '">' + esc(m.ma + ' – ' + m.hoTen) + '</option>'; }).join('');
     ai.disabled = $('dl').disabled = $('up').disabled = false;

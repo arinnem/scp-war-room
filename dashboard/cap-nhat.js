@@ -5,7 +5,7 @@
  *  - Lịch sử cập nhật: xem lại các lần cập nhật trước, gồm cả đầu việc đã hoàn thành. Chỉ tải khi mở, chỉ giữ trong trang (không ghi vào localStorage).
  * Danh tính: link cá nhân trong email (#phieu=<mã>) hoặc Mã cập nhật tiểu ban. Mã được xóa khỏi thanh địa chỉ ngay khi đọc
  * và được ghi nhớ trên trình duyệt của máy này (localStorage) cho tới khi bấm Thoát. Nội dung đã nhập mà chưa lưu cũng được giữ
- * cùng chỗ, dưới dạng bản nháp. Gọi web app bằng POST text/plain (giống gantt-sync.js), không gửi cookie Google.
+ * cùng chỗ, dưới dạng bản nháp. Khi Google Sheet bật chế độ demo (opt.demo), chỗ nhập mã được thay bằng chọn tiểu ban. Gọi web app bằng POST text/plain (giống gantt-sync.js), không gửi cookie Google.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -96,7 +96,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   // ───────────── giao diện ─────────────
-  var opt = { webUrl: '', onSaved: function () {} };
+  var opt = { webUrl: '', demo: null, onSaved: function () {} }; // demo = [{ ma, ten }] khi đang bật chế độ demo
   var S = { u: '', k: '', d: null, ai: '', cach: '', nhap: {}, moc: {}, canh: {}, mo: {}, q: '', ls: null, moLs: {}, xem: {}, ql: '', ban: false, tai: false, ds: [], biThoat: false };
   // ban = đang lưu/nộp · tai = đang tải danh sách · ds = các mã đã mở trên máy này · moc[wbs] = thời điểm mở danh sách khi bắt đầu sửa dòng đó
   // ls = lịch sử đã tải { tai, loi, rows } (null: chưa tải) · moLs / xem = đầu việc đang mở lịch sử ở mục Lịch sử / ngay trong dòng nhập
@@ -293,6 +293,7 @@
         (d.loai === 'tieuban' ? '<label style="margin-top:10px">Người nộp<select id="cnNg">' + (d.nguoi.length > 1 ? '<option value="">Chọn tên của anh/chị…</option>' : '') +
           d.nguoi.map(function (n) { return '<option value="' + esc(n.ma) + '"' + (n.ma === S.ai ? ' selected' : '') + '>' + esc(n.ma + ' – ' + n.hoTen) + '</option>'; }).join('') + '</select></label>' : '') +
         '<div class="cn-act"><button type="button" class="cn-btn" data-a="doi">Đổi tiểu ban</button><button type="button" class="cn-btn" data-a="thoat">Thoát</button></div></div>'
+      : opt.demo ? '<div class="cn-c">' + veDemo() + '</div>'
       : '<div class="cn-c"><form id="cnF"><label>Mã cập nhật tiểu ban<input id="cnK" autocomplete="off" spellcheck="false" placeholder="Dán mã trong email của Tổ Thư ký"></label>' +
         '<button class="cn-btn m" data-a="ma" type="submit" style="margin-top:10px">Mở danh sách đầu việc</button></form>' +
         (S.ds.length ? '<div style="margin-top:14px"><b>Đã mở trước đó</b><div class="cn-act">' + S.ds.map(function (x) { return '<button type="button" class="cn-btn" data-a="molai" data-m="' + esc(x.ma) + '">' + esc(x.ma + ' – ' + x.ten) + '</button>'; }).join('') +
@@ -306,6 +307,17 @@
     $('cnMain').innerHTML = !d ? '' : (S.cach === 'excel' ? veExcel() : S.cach === 'lichsu' ? veLichSu() : veNhap());
     if (d && S.cach === 'lichsu' && !S.ls) taiLichSu();
     veChan();
+  }
+  /** Chế độ demo: chọn tiểu ban thay cho nhập mã (dùng chung với lich-hop.js). */
+  function maDemo(ma) { return chuanMa('demo:' + ma); }
+  function veDemo() {
+    return '<b>Chọn tiểu ban</b><div class="cn-act">' + opt.demo.map(function (t) { return '<button type="button" class="cn-btn" data-a="demo" data-m="' + esc(t.ma) + '">' + esc(t.ma + ' – ' + t.ten) + '</button>'; }).join('') + '</div>' +
+      '<p class="mu" style="margin:10px 0 0">Đang bật chế độ demo nên không cần mã. Nội dung anh/chị lưu vẫn được ghi vào Google Sheet.</p>';
+  }
+  /** Demo đã tắt: quên các tiểu ban đã chọn khi demo. */
+  function boDemo() {
+    var la = function (x) { return /^demo:/.test(x.k); }, p = docKho();
+    if (la(p) || p.ds.some(la)) ghiKho(function (q) { if (la(q)) q.k = ''; q.ds = q.ds.filter(function (x) { return !la(x); }); });
   }
   /** Đã có mã nhưng chưa tải được danh sách (mất mạng, hệ thống chậm): vẫn đang đăng nhập, không hỏi lại mã. */
   function veChuaTai() {
@@ -453,6 +465,7 @@
       if (!v) return bao('Mã cần có ít nhất 6 ký tự. Vui lòng chép lại mã trong email.', 'err');
       chuyen({ k: v });
     }
+    else if (a === 'demo') chuyen({ k: maDemo(b.dataset.m) });
     else if (a === 'lai') { if (roiDuoc()) taiDanhSach(); }
     else if (a === 'doi') { if (roiDuoc()) veNhapMa(); }
     else if (a === 'molai') chuyen(S.ds.filter(function (x) { return x.ma === b.dataset.m; })[0]);
@@ -588,5 +601,5 @@
   function cauHinh(o) { Object.assign(opt, o); if (opt.webUrl) moCho(); }
 
   return { docHash: docHash, thayDoi: thayDoi, loiDong: loiDong, napNhap: napNhap, dongBiVuot: dongBiVuot, doiPct: doiPct, pctLech: pctLech, chiaLichSu: chiaLichSu, nhanHash: nhanHash, cauHinh: cauHinh, mo: mo,
-    chuanMa: chuanMa, esc: esc, goiVoi: goiVoi, docKho: docKho, nhoMa: nhoMa, quenMa: quenMa, css: function (id) { return CSS.replace(/#cn\b/g, '#' + id); } };
+    chuanMa: chuanMa, esc: esc, goiVoi: goiVoi, docKho: docKho, nhoMa: nhoMa, quenMa: quenMa, maDemo: maDemo, veDemo: veDemo, boDemo: boDemo, css: function (id) { return CSS.replace(/#cn\b/g, '#' + id); } };
 });

@@ -519,20 +519,21 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
 
   /** Hai bảng Cập nhật / Lịch họp chỉ hoạt động khi đã qua cổng nhập mã; đang khóa thì yêu cầu mở bảng được giữ lại. */
   function noiBang() {
-    var u = Cong.dangMo() ? webUrl : '';
-    CapNhat.cauHinh({ webUrl: u, onSaved: refresh });
-    LichHop.cauHinh({ webUrl: u, onSaved: refresh });
+    var o = { webUrl: Cong.dangMo() ? webUrl : '', demo: demo ? (D.P_TieuBan || []).map(function (t) { return { ma: t.ma, ten: t.ten }; }) : null, onSaved: refresh };
+    CapNhat.cauHinh(o);
+    LichHop.cauHinh(o);
   }
-  var tbOnly = true;
+  var tbOnly = true, demo = false;
   function render() {
     var tq = {}; (D.P_TongQuan || []).forEach(function (r) { tq[r['Khóa']] = r['Giá trị']; });
+    demo = tq.cheDoDemo === '1';
     if (GanttSync.isValidWebAppUrl(tq.webAppUrl)) {
       $('tbLink').style.display = '';
       $('lhBar').style.display = '';
       webUrl = String(tq.webAppUrl).trim();
       noiBang();
     }
-    Cong.cauHinh(webUrl);
+    Cong.cauHinh(webUrl, demo);
     $('upd').textContent = (LOCAL ? 'Dữ liệu mẫu · ' : 'Cập nhật ') + (tq.capNhatLuc || '—');
     $('live').classList.toggle('demo', LOCAL);
     $('banner').innerHTML = LOCAL ? '<div class="banner">Đang hiển thị dữ liệu mẫu. Mở trang với <code>?sheet=&lt;ID file Quản lý tiến độ SCP – Public&gt;</code> để xem dữ liệu thật.</div>' : '';

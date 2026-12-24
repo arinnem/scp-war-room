@@ -38,7 +38,7 @@
   function homNay() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); }
 
   // ───────────── giao diện ─────────────
-  var opt = { webUrl: '', onSaved: function () {} };
+  var opt = { webUrl: '', demo: null, onSaved: function () {} };
   var S = { ai: null, d: null, form: null, goc: '', tuChonTP: false, khoaLoai: false, tai: false, ban: false, them: false };
   // ai = { u, k } đang dùng · form = mục đang thêm/sửa · goc = nội dung form lúc mở (để biết đã sửa chưa) · them = mở xong thì vào thẳng form thêm
   var dlg = null, luot = 0;
@@ -114,6 +114,7 @@
     else m.innerHTML = veNhapMa();
   }
   function veNhapMa() {
+    if (opt.demo) return '<div class="cn-c">' + CN.veDemo() + '</div>';
     var ds = CN.docKho().ds;
     return '<div class="cn-c"><form><label>Mã cập nhật tiểu ban<input id="lhK" autocomplete="off" spellcheck="false" placeholder="Dán mã trong email của Tổ Thư ký"></label>' +
       '<button class="cn-btn m" type="submit" style="margin-top:10px">Mở lịch họp</button></form>' +
@@ -223,6 +224,7 @@
     else if (a === 'huy') { if (roiDuoc()) { S.form = null; bao(''); ve(); } }
     else if (a === 'lai') { if (roiDuoc()) { S.form = null; bao(''); tai(); } }
     else if (a === 'doi') { dat(null); bao(''); ve(); }
+    else if (a === 'demo') { bao(''); dat({ u: '', k: CN.maDemo(b.dataset.m) }); tai(); }
     else if (a === 'molai') { var x = CN.docKho().ds[Number(b.dataset.i)]; bao(''); dat({ u: x.u, k: x.k }); tai(); }
     else if (a === 'thoat') { if (CN.quenMa({ u: S.ai.u, k: S.ai.k, ma: S.d.ma })) { var t = S.d.ma; dat(null); ve(); bao('Đã thoát <b>' + esc(t) + '</b> trên máy này.', 'ok'); } }
     else if (a === 'them') moForm(null);

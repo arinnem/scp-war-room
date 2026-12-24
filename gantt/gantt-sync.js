@@ -194,7 +194,7 @@
       throw new Error('Web App URL không hợp lệ (phải có dạng https://script.google.com/macros/s/.../exec).');
     }
     const syncKey = str(p.syncKey);
-    if (!syncKey) {
+    if (!syncKey && !p.demo) { // chế độ demo: máy chủ không đòi mã
       throw new Error('Vui lòng nhập Mã đồng bộ (GANTT_SYNC_KEY trong tab CauHinh của Google Sheet).');
     }
     const fetchFn = p.fetchImpl ? p.fetchImpl : (typeof fetch === 'function' ? fetch : null);

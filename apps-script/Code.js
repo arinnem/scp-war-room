@@ -151,6 +151,24 @@ function cfg_() {
   read_(SH.CAU_HINH).forEach(function (r) { m[r['Khóa']] = r['Giá trị']; });
   return m;
 }
+/**
+ * Công tắc demo: CauHinh → CHE_DO_DEMO = Bật. Khi bật, không nơi nào phải nhập mã: trang web cho chọn tiểu ban (mã dạng "demo:<Mã TB>"),
+ * đồng bộ Gantt không cần GANTT_SYNC_KEY. Dữ liệu vẫn ghi vào Sheet thật. Vì ai có link cũng gọi được, họ tên được thay bằng vai trò.
+ */
+function demoBat_(cfg) { return /^(bật|bat|on)$/i.test(String((cfg || cfg_())['CHE_DO_DEMO'] || '').normalize('NFC').trim()); }
+function laMaDemo_(k) { return /^demo:/i.test(String(k || '').trim()); }
+/** Tên hiện cho người gọi: mở bằng mã demo thì chỉ hiện vai trò. */
+function tenHien_(m, demo) { return demo ? String(m.vaiTro || 'Thành viên') : m.hoTen; }
+/** Menu: bật / tắt chế độ demo rồi cập nhật trang web ngay. */
+function menuCheDoDemo() {
+  var ui = SpreadsheetApp.getUi(), bat = demoBat_();
+  var hoi = bat ? 'Chế độ demo đang BẬT. Tắt để yêu cầu nhập mã trở lại?'
+    : 'Chế độ demo đang TẮT. Bật thì ai có link trang web cũng xem và sửa được dữ liệu trong Google Sheet này mà không cần mã. Bật?';
+  if (ui.alert('Chế độ demo', hoi, ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
+  setCfg_('CHE_DO_DEMO', bat ? 'Tắt' : 'Bật');
+  publishPublic();
+  ui.alert('Đã ' + (bat ? 'tắt' : 'bật') + ' chế độ demo. Trang đang mở sẽ đổi theo sau khi tải lại.');
+}
 function setCfg_(key, val) {
   var r = read_(SH.CAU_HINH).filter(function (x) { return x['Khóa'] === key; })[0];
   if (r) set_(SH.CAU_HINH, r._row, { 'Giá trị': val });
@@ -922,6 +940,7 @@ function onOpen() {
     .addItem('Báo cáo từng tiểu ban (tuần / công việc)', 'menuBaoCaoTB')
     .addSeparator()
     .addItem('Cập nhật dashboard & Gantt ngay', 'hourlyJob')
+    .addItem('Bật / tắt chế độ demo (không cần mã)', 'menuCheDoDemo')
     .addItem('Tính điểm đóng góp tuần này', 'weeklyScore')
     .addItem('Làm mới danh sách chọn trong Form', 'refreshFormChoices')
     .addSeparator()
@@ -1049,12 +1068,13 @@ function doPost(e) {
     if (!body || body.action !== 'syncGantt') {
       return jsonOut_({ ok: false, error: 'Hành động không được hỗ trợ.' });
     }
-    var expectedKey = String(cfg_()['GANTT_SYNC_KEY'] || '').trim();
-    if (!expectedKey) {
+    var cfg = cfg_(), demo = demoBat_(cfg);
+    var expectedKey = String(cfg['GANTT_SYNC_KEY'] || '').trim();
+    if (!demo && !expectedKey) {
       return jsonOut_({ ok: false, error: 'Chưa thiết lập GANTT_SYNC_KEY trong tab CauHinh của Google Sheet.' });
     }
     var providedKey = String(body.syncKey || '').trim();
-    if (!safeEqual_(providedKey, expectedKey)) {
+    if (!demo && !safeEqual_(providedKey, expectedKey)) {
       return jsonOut_({ ok: false, error: 'Mã đồng bộ (GANTT_SYNC_KEY) không chính xác.' });
     }
     if (!body.dataset || !Array.isArray(body.dataset.items) || !body.dataset.items.length) {
@@ -1425,6 +1445,7 @@ function publishPublic() {
   ];
   var wUrl = webUrl_();
   if (wUrl) tqRows.push(['webAppUrl', wUrl]);
+  if (demoBat_()) tqRows.push(['cheDoDemo', '1']); // trang web bỏ màn hình nhập mã
   put('P_TongQuan', ['Khóa', 'Giá trị'], tqRows);
 
   // 2. P_Gantt_Database (đọc chung cho cả Dashboard và Gantt — tuyệt đối không chứa mã TV/email/tên cá nhân/link nội bộ)
@@ -1543,6 +1564,7 @@ function onSheetEditHandler(e) {
   watched[SH.WEEKLY_MEETINGS.name] = 1;
   watched[SH.TIEU_BAN.name] = 1;
   watched[SH.CONFIG_META.name] = 1;
+  if (tab === SH.CAU_HINH.name && String(sh.getRange(e.range.getRow(), 1, 1, 1).getValues()[0][0]).trim() === 'CHE_DO_DEMO') watched[tab] = 1;
   if (!watched[tab]) return;
 
   var lock = LockService.getScriptLock();
@@ -2026,10 +2048,11 @@ function tbTokens_() {
   });
   return out;
 }
-/** Mã cập nhật → dòng tiểu ban. Không có, hoặc hai tiểu ban trùng mã (không rõ là ai) → null. */
+/** Mã cập nhật → dòng tiểu ban. Không có, hoặc hai tiểu ban trùng mã (không rõ là ai) → null. Mã demo chỉ dùng được khi công tắc demo đang bật. */
 function tbTheoMa_(k) {
   k = tbChuanMa_(k);
   if (!k) return null;
+  if (laMaDemo_(k)) return demoBat_() && read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB'] && tbChuanMa_('demo:' + t['Mã TB']) === k; })[0] || null;
   var ds = read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB'] && tbChuanMa_(t[TB_COT_MA]) === k; });
   return ds.length === 1 ? ds[0] : null;
 }
@@ -2072,7 +2095,7 @@ function tbSoViec_() {
 /** Trang web "Cập nhật tiểu ban": nhập mã cập nhật tiểu ban → tải phiếu, nộp phiếu. */
 function tbPage_() {
   var web = webAppUrl_(), so = tbSoViec_();
-  var vm = { webUrl: web, tb: read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB']; }).map(function (t) {
+  var vm = { webUrl: web, demo: demoBat_(), tb: read_(SH.TIEU_BAN).filter(function (t) { return t['Mã TB']; }).map(function (t) {
     return { ma: t['Mã TB'], ten: t['Tên tiểu ban'], soViec: so[t['Mã TB']] || 0 };
   }).filter(function (t) { return t.soViec > 0; }) };
   var wr = warRoomLinks_();
@@ -2100,7 +2123,7 @@ function tbTaiPhieu(maTB, k) {
 function tbKiemMa(k) {
   var t = tbTheoMa_(k);
   if (!t) throw new Error('Mã cập nhật tiểu ban không đúng hoặc đã được cấp lại. Vui lòng liên hệ Tổ Thư ký.');
-  return { maTB: t['Mã TB'], ten: t['Tên tiểu ban'], nguoi: tbNguoiGiuMa_(t['Mã TB']).map(function (m) { return { ma: m.ma, hoTen: m.hoTen }; }) };
+  return { maTB: t['Mã TB'], ten: t['Tên tiểu ban'], nguoi: tbNguoiGiuMa_(t['Mã TB']).map(function (m) { return { ma: m.ma, hoTen: tenHien_(m, laMaDemo_(k)) }; }) };
 }
 /** Nộp phiếu tiểu ban: mã đúng, người nộp là người giữ mã, phiếu đúng tiểu ban; bỏ qua dòng đã có cập nhật sau lúc tải. */
 function nopPhieuTB(k, maTV, b64) {
@@ -2127,7 +2150,7 @@ function ghiPhieuTB_(k, maTV, layPhieu) {
     tbDauViec_(maTB).forEach(function (r) { allowed[r.wbs] = r; });
     res = apDungPhieu_(p, allowed, ai.ma, p.moc);
     res.tb = maTB;
-    res.nguoiNop = ai.hoTen;
+    res.nguoiNop = tenHien_(ai, laMaDemo_(k));
   } finally { lock.releaseLock(); }
   if (res.capNhat.length) { try { publishPublic(); } catch (e) { Logger.log('publishPublic sau phiếu tiểu ban: ' + e.message); } }
   return res;
@@ -2212,7 +2235,7 @@ var CAP_NHAT_API = {
       }) };
     }
     var maTB = tbKiemMa(b.k).maTB;
-    return { ok: true, rows: lichSuDauViec_(function (r) { return r['MaTB'] === maTB; }) };
+    return { ok: true, rows: lichSuDauViec_(function (r) { return r['MaTB'] === maTB; }, laMaDemo_(b.k)) };
   },
   /** Lưu các dòng nhập trực tiếp: rows = [{ wbs, tt?, pct?, viec?, buoc?, ngay?, rui?, vuong?, link? }]. */
   cnLuu: function (b) {
@@ -2245,7 +2268,7 @@ function thoiDiemCapNhat_(v) {
  * Đầu việc lá thỏa loc(dòng Gantt_Database), kèm các lần cập nhật (CapNhatNgay), mới nhất trước.
  * pctTruoc = % gần nhất đã báo trước lần đó. Không trả cột "Đóng góp thêm" vì dùng để đánh giá cá nhân.
  */
-function lichSuDauViec_(loc) {
+function lichSuDauViec_(loc, demo) {
   var pctFmts = function (def, cot) {
     var sh = sheet_(def), last = sh.getLastRow();
     var f = last >= 2 ? sh.getRange(2, def.head.indexOf(cot) + 1, last - 1, 1).getNumberFormats() : [];
@@ -2254,7 +2277,7 @@ function lichSuDauViec_(loc) {
   var fmtG = pctFmts(SH.GANTT_DB, 'Pct_HoanThanh'), fmtC = pctFmts(SH.CAP_NHAT, '% hoàn thành');
   var chu = function (v) { return String(v == null ? '' : v).trim(); };
   var ten = {}, theo = {}, hasChild = {};
-  members_().forEach(function (m) { ten[m.ma] = m.hoTen; });
+  members_().forEach(function (m) { ten[m.ma] = demo ? m.ma + ' – ' + tenHien_(m, true) : m.hoTen; });
   var all = read_(SH.GANTT_DB);
   all.forEach(function (r) { if (r['Parent']) hasChild[chu(r['Parent'])] = true; });
   var rows = all.filter(function (r) {

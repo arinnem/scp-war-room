@@ -48,6 +48,7 @@
         { tongQuanCsv: got[0], ganttCsv: got[1], meetingsCsv: got[2], blocksCsv: got[3], configCsv: got[4] },
         Core, { allowEmpty: true }
       );
+      if (window.Cong) window.Cong.trangCon('report', Boolean(imported.demo));
       data = { items: imported.items, meetings: imported.meetings || [], config: imported.config, holidays: imported.holidays || [] };
       Core.recomputeScheduleAndValidate(data);
       srcLabel = (isLocal ? 'Dữ liệu cục bộ' : 'Google Sheet') + ' · ' + (imported.updatedAt || 'đã tải') + ' · ' + data.items.length + ' dòng';

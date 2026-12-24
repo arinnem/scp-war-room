@@ -403,6 +403,7 @@ function ensureDefaultConfig_() {
     ['GIO_HAN_CAP_NHAT_TUAN', GIO_HAN_CAP_NHAT_TUAN, 'Hạn nộp Form "Cập nhật tuần" vào thứ Sáu hằng tuần (HH:mm); dùng để tính "đúng deadline"'],
     ['NHAN_BAO_CAO_TIEU_BAN', 'Cả hai', 'Ai nhận báo cáo và email nhắc của cả tiểu ban: Cả hai (Trưởng + người báo cáo) | Người báo cáo | Trưởng tiểu ban'],
     ['GANTT_SYNC_KEY', token_(), 'Mã bí mật đồng bộ Gantt từ web trang Quản lý tiến độ SCP lên Google Sheet (CHỈ lưu nội bộ, KHÔNG công khai)'],
+    ['CHE_DO_DEMO', 'Tắt', 'Bật = trang web không hỏi mã ở bất kỳ đâu: ai có link cũng xem và SỬA được dữ liệu thật. Tắt = cần mã như bình thường. Đổi xong có hiệu lực ngay'],
   ];
   var missing = defaults.filter(function (r) { return existing[r[0]] === undefined; });
   if (missing.length) {
@@ -442,6 +443,9 @@ function formats_() {
   var rangeRule = function (rng) { return SpreadsheetApp.newDataValidation().requireValueInRange(rng, true).setAllowInvalid(false).build(); };
   var pctRule = SpreadsheetApp.newDataValidation().requireNumberBetween(0, 100).setAllowInvalid(false).build();
   var col = function (def, name) { return def.head.indexOf(name) + 1; };
+
+  var demo = read_(SH.CAU_HINH).filter(function (r) { return r['Khóa'] === 'CHE_DO_DEMO'; })[0];
+  if (demo) sheet_(SH.CAU_HINH).getRange(demo._row, col(SH.CAU_HINH, 'Giá trị'), 1, 1).setDataValidation(listRule(['Bật', 'Tắt']));
 
   var tbSheet = sheet_(SH.TIEU_BAN);
   var tvSheet = sheet_(SH.THANH_VIEN);
