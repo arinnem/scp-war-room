@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Install or update the SCP pages on a Linux VM (Debian/Ubuntu or RHEL/Rocky/Alma), served by nginx.
 #
-#   sudo ./deploy/install.sh                                             # http, port 8765
-#   sudo TLS_CERT=/path/fullchain.pem TLS_KEY=/path/key.pem ./deploy/install.sh   # https, port 8765
+#   sudo ./deploy/install.sh                                             # http, port 8080
+#   sudo TLS_CERT=/path/fullchain.pem TLS_KEY=/path/key.pem ./deploy/install.sh   # https, port 8080
 #   sudo PORT=9000 ./deploy/install.sh                                   # another port
 #
 # Safe to run again: after `git pull`, run it with the same settings to publish the new version.
 set -euo pipefail
 
-PORT="${PORT:-8765}"
+PORT="${PORT:-8080}"
 TLS_CERT="${TLS_CERT:-}"
 TLS_KEY="${TLS_KEY:-}"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
