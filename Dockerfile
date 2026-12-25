@@ -15,6 +15,8 @@ COPY dashboard /srv/www/dashboard
 COPY gantt /srv/www/gantt
 COPY report /srv/www/report
 COPY dtxd-flow /srv/www/dtxd-flow
+# Same pages under /tien-do-scp/, for a proxy that forwards that path without removing it
+RUN ln -s . /srv/www/tien-do-scp
 ARG APP_VERSION=dev
 RUN chmod -R u=rwX,go=rX /srv/www && mkdir -p /srv/health && printf '{"ok":true,"version":"%s"}\n' "$APP_VERSION" > /srv/health/health.json
 EXPOSE 8080
