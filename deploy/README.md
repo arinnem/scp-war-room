@@ -15,9 +15,9 @@ A pipeline builds the image, pushes it to a registry, and runs `deploy/docker/vm
 
 | Name | Meaning |
 | --- | --- |
-| `APP_NAME` | Container name, different for the live and the test copy |
+| `APP_NAME` | Container name |
 | `DEPLOY_DIR` | Folder on the VM for this app's `docker-compose.yml` and `.env` |
-| `HOST_PORT` | 8080 for live, 8083 for the test copy |
+| `HOST_PORT` | 8080 |
 | `IMAGE` | Image name without the tag |
 
 The script stops before changing anything if another program holds the port. After starting the new version it checks `GET /api/health`, which returns the running version, and goes back to the previous version if that fails. `GET /` also answers `200` for a health check.
