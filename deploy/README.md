@@ -2,6 +2,30 @@
 
 The site is plain HTML, CSS and JavaScript. The VM only hands out files: there is no database, no build step and no Node.js or Python to keep running. The data stays in Google Sheets and updates still go through the Apps Script web app, straight from each person's browser.
 
+There are two ways to run it. Use one of them on a VM, not both, because both use port 8080:
+
+- **Container, updated by a pipeline:** see the next section.
+- **nginx installed directly with `install.sh`:** see everything after it.
+
+## Container
+
+`Dockerfile` runs the tests, then packs only the web pages with nginx. A failing test stops the build.
+
+A pipeline builds the image, pushes it to a registry, and runs `deploy/docker/vm-update.sh <tag>` on the VM with these settings:
+
+| Name | Meaning |
+| --- | --- |
+| `APP_NAME` | Container name |
+| `DEPLOY_DIR` | Folder on the VM for this app's `docker-compose.yml` and `.env` |
+| `HOST_PORT` | 8080 |
+| `IMAGE` | Image name without the tag |
+
+The script stops before changing anything if another program holds the port. After starting the new version it checks `GET /api/health`, which returns the running version, and goes back to the previous version if that fails. `GET /` also answers `200` for a health check.
+
+The pipeline definition is kept in the company's own repository, not here, because this repository is public. The container itself speaks plain HTTP, so put it behind the company's HTTPS proxy before sending people the address.
+
+To try it on any computer with Docker: `docker build -t scp-war-room . && docker run --rm -p 8080:8080 scp-war-room`
+
 ## What you need
 
 | Where | Needed |
