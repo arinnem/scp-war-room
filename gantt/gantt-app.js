@@ -2021,8 +2021,7 @@
       if (isLocalCsv) {
         return '../dashboard/data/' + tab + '.csv?v=' + Date.now();
       }
-      return 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(sheetId) +
-        '/gviz/tq?tqx=out:csv&sheet=' + encodeURIComponent(tab) + '&t=' + Date.now();
+      return Nguon.bang(sheetId, tab);
     }
 
     async function fetchTabCsv(tab) {

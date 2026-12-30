@@ -29,8 +29,7 @@
   // ───────── nạp dữ liệu (cùng nguồn với Gantt/Dashboard) ─────────
   function csvUrl(tab) {
     if (isLocal) return '../dashboard/data/' + tab + '.csv?v=' + Date.now();
-    return 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(sheetId) +
-      '/gviz/tq?tqx=out:csv&sheet=' + encodeURIComponent(tab) + '&t=' + Date.now();
+    return Nguon.bang(sheetId, tab);
   }
   async function fetchTab(tab) {
     const res = await fetch(csvUrl(tab), { cache: 'no-store' });
@@ -563,6 +562,8 @@
     try { css = await (await fetch('report.css')).text(); } catch (e) { /* bỏ qua */ }
     const doc = document.documentElement.cloneNode(true);
     doc.querySelectorAll('script, #gen-bar, .tpl-toast, .ed-x, .ed-row, .ed-menu, link[rel=stylesheet][href="report.css"], #btnSaveHtml, #homeLink').forEach(function (n) { n.remove(); });
+    const phong = doc.querySelector('link[href="fonts/fonts.css"]'); // file tải về không có thư mục fonts/ bên cạnh
+    if (phong) phong.setAttribute('href', 'https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap');
     doc.querySelectorAll('[contenteditable]').forEach(function (n) { n.removeAttribute('contenteditable'); });
     doc.querySelectorAll('.ph').forEach(function (n) { if (!n.textContent.trim()) n.remove(); else n.classList.add('filled'); });
     doc.querySelectorAll('ul.ed-ul > li, .tb-parts > .tbp').forEach(function (n) { if (!n.textContent.replace(/−/g, '').trim()) n.remove(); });

@@ -173,7 +173,8 @@
   function goiVoi(ai, action, data, giay, url) {
     var ctl = new AbortController(), hen = setTimeout(function () { ctl.abort(); }, giay * 1000);
     var body = Object.assign({ action: action }, ai.u ? { u: ai.u } : (ai.k ? { k: ai.k } : {}), data || {});
-    return fetch(url || opt.webUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), credentials: 'omit', redirect: 'follow', signal: ctl.signal })
+    var dich = url || opt.webUrl;
+    return fetch(typeof Nguon === 'undefined' ? dich : Nguon.webApp(dich), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), credentials: 'omit', redirect: 'follow', signal: ctl.signal })
       .then(function (r) { return r.text(); })
       .then(function (t) {
         var j;

@@ -17,6 +17,10 @@ COPY report /srv/www/report
 COPY dtxd-flow /srv/www/dtxd-flow
 # Same pages under /tien-do-scp/, for a proxy that forwards that path without removing it
 RUN ln -s . /srv/www/tien-do-scp
+# Google relay: off unless GOOGLE_SHEET_ID and GOOGLE_WEBAPP_ID are set when the container starts
+COPY deploy/docker/google-relay.conf /etc/nginx/google-relay.conf
+COPY deploy/docker/google-relay.sh /docker-entrypoint.d/40-google-relay.sh
+RUN mkdir -p /etc/nginx/relay && chmod 755 /docker-entrypoint.d/40-google-relay.sh
 ARG APP_VERSION=dev
 RUN chmod -R u=rwX,go=rX /srv/www && mkdir -p /srv/health && printf '{"ok":true,"version":"%s"}\n' "$APP_VERSION" > /srv/health/health.json
 EXPOSE 8080

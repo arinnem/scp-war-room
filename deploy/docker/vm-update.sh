@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run by the pipeline agent on the VM. Pulls the new image, restarts this app only, checks it, and goes back to the previous version if the check fails.
 # It touches no other app on the VM: own container, port and folder.
-#   APP_NAME, DEPLOY_DIR, HOST_PORT, IMAGE come from the pipeline.   Usage: vm-update.sh <tag>
+#   APP_NAME, DEPLOY_DIR, HOST_PORT, IMAGE come from the pipeline; GOOGLE_SHEET_ID and GOOGLE_WEBAPP_ID are optional (Google relay).   Usage: vm-update.sh <tag>
 set -euo pipefail
 TAG="${1:?image tag missing}"; : "${APP_NAME:?}" "${DEPLOY_DIR:?}" "${HOST_PORT:?}" "${IMAGE:?}"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ENV_FILE="$DEPLOY_DIR/.env"
@@ -10,7 +10,7 @@ mkdir -p "$DEPLOY_DIR"
 DOCKER=(docker); docker info >/dev/null 2>&1 || DOCKER=(sudo -n -E docker)
 healthy() { for _ in $(seq 1 "${TRIES:-30}"); do curl -fsS "http://127.0.0.1:$HOST_PORT/api/health" 2>/dev/null | grep -q "\"version\":\"$1\"" && return 0; sleep 2; done; return 1; }
 up() {
-  printf 'APP_NAME=%s\nHOST_PORT=%s\nIMAGE=%s\nIMAGE_TAG=%s\n' "$APP_NAME" "$HOST_PORT" "$IMAGE" "$1" > "$ENV_FILE"
+  printf 'APP_NAME=%s\nHOST_PORT=%s\nIMAGE=%s\nIMAGE_TAG=%s\nGOOGLE_SHEET_ID=%s\nGOOGLE_WEBAPP_ID=%s\n' "$APP_NAME" "$HOST_PORT" "$IMAGE" "$1" "${GOOGLE_SHEET_ID:-}" "${GOOGLE_WEBAPP_ID:-}" > "$ENV_FILE"
   "${DOCKER[@]}" compose -p "$APP_NAME" --env-file "$ENV_FILE" -f "$DEPLOY_DIR/docker-compose.yml" up -d
 }
 

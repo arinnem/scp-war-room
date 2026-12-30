@@ -204,7 +204,7 @@
     const dataset = buildSyncDataset(p.data, { overwriteStatus: Boolean(p.overwriteStatus) });
 
     // Use text/plain so browsers skip CORS OPTIONS preflight (Google Apps Script does not serve doOptions)
-    const res = await fetchFn(url, {
+    const res = await fetchFn(typeof Nguon === 'undefined' ? url : Nguon.webApp(url), {
       method: 'POST',
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
