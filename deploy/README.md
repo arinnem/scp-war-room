@@ -1,6 +1,6 @@
 # Run the SCP pages on a Linux VM (port 8080)
 
-The site is plain HTML, CSS and JavaScript. The VM only hands out files: there is no database, no build step and no Node.js or Python to keep running. The data stays in Google Sheets and updates still go through the Apps Script web app, straight from each person's browser.
+The site is plain HTML, CSS and JavaScript. The VM only hands out files: there is no database, no build step and no Node.js or Python to keep running. The data stays in Google Sheets and updates still go through the Apps Script web app, straight from each person's browser unless the container's [Google relay](#google-relay-off-by-default) is on.
 
 There are two ways to run it. Use one of them on a VM, not both, because both use port 8080:
 
@@ -27,6 +27,19 @@ The pages answer both at `/` and under `/tien-do-scp/`, so a shared host name ca
 The pipeline definition is kept in the company's own repository, not here, because this repository is public. The container itself speaks plain HTTP, so put it behind the company's HTTPS proxy before sending people the address.
 
 To try it on any computer with Docker: `docker build -t scp-war-room . && docker run --rm -p 8080:8080 scp-war-room`
+
+### Google relay (off by default)
+
+Normally each person's browser reads the Google Sheet and calls the Apps Script web app itself. Where the network blocks Google for people but not for the VM, the container can do it for them, so browsers only contact the site's own address. Get the network owner's agreement first, because this goes around that block.
+
+Set both of these for `vm-update.sh` (or `docker run -e`). With neither, nothing changes; with only one, the container refuses to start.
+
+| Name | Meaning |
+| --- | --- |
+| `GOOGLE_SHEET_ID` | ID of the Public Sheet, the same one as in `?sheet=` |
+| `GOOGLE_WEBAPP_ID` | The part between `/s/` and `/exec` in the web app address |
+
+The relay only reads the `P_...` tabs of that one Sheet and only posts to that one web app. It checks Google's certificates, and drops cookies in both directions. If the web app gets a new address, change `GOOGLE_WEBAPP_ID` and deploy again, otherwise codes and updates stop working. Links that open a Google page, such as the Sheet itself or an Apps Script form, are not relayed.
 
 ## What you need
 

@@ -150,6 +150,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   .charts,.two{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr;gap:10px}.kpi{padding:14px 12px}.kpi-v{font-size:30px}.kpi-b{flex-wrap:wrap}.kpi .ring{width:46px;height:46px}.segbar{width:100%}.kpi-h{font-size:12px;gap:8px}.kpi-i{width:28px;height:28px}input[type=search]{min-width:0;flex:1}
 }
 </style>
+<script src="nguon.js"></script>
 <script src="cong.js"></script>
 </head>
 <body>
@@ -283,7 +284,7 @@ footer{color:var(--muted);font-size:12px;margin-top:32px;line-height:1.6}
   }
   function url(tab) {
     return LOCAL ? 'data/' + tab + '.csv?v=' + Date.now()
-      : 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(SHEET_ID) + '/gviz/tq?tqx=out:csv&sheet=' + tab + '&t=' + Date.now();
+      : Nguon.bang(SHEET_ID, tab);
   }
   function load() {
     return Promise.all(TABS.map(function (t) {
